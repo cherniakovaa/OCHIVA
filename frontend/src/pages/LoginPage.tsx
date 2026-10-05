@@ -1,11 +1,52 @@
-import { type FormEvent } from 'react'
-import { Link } from 'react-router'
+import { type FormEvent, useState } from 'react'
+import { Link, useNavigate } from 'react-router'
 import ochivaLogo from '../assets/ochiva-logo.png'
 
 export default function LoginPage() {
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    // Formularz jest na razie tylko frontendowym widokiem, bez logowania do backendu.
+  const navigate = useNavigate()
+
+  const [identifier, setIdentifier] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [isLoading, setIsLoading] = useState(false)
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+
+    setError('')
+    setIsLoading(true)
+
+    try {
+      const response = await fetch('http://localhost:8000/api/auth/login', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          identifier,
+          password,
+        }),
+      })
+
+      if (!response.ok) {
+        const data = await response.json()
+        throw new Error(data.detail || 'Nie udało się zalogować')
+      }
+
+      const data = await response.json()
+
+      localStorage.setItem('access_token', data.access_token)
+
+      navigate('/')
+    } catch (error) {
+      if (error instanceof Error) {
+        setError(error.message)
+      } else {
+        setError('Wystąpił nieoczekiwany błąd')
+      }
+    } finally {
+      setIsLoading(false)
+    }
   }
 
   return (
@@ -19,16 +60,24 @@ export default function LoginPage() {
       <section className="auth-card" aria-labelledby="login-title">
         <span className="eyebrow">WITAJ PONOWNIE</span>
         <h1 id="login-title">Zaloguj się do OCHIVA</h1>
-        <p className="auth-intro">Wprowadź dane, aby przejść do swojego konta.</p>
+        <p className="auth-intro">
+          Wprowadź dane, aby przejść do swojego konta.
+        </p>
 
         <form className="auth-form" onSubmit={handleSubmit}>
-          <label htmlFor="login-identifier">E-mail lub nazwa użytkownika</label>
+          {error && <p className="auth-error">{error}</p>}
+
+          <label htmlFor="login-identifier">
+            E-mail lub nazwa użytkownika
+          </label>
           <input
             id="login-identifier"
             name="identifier"
             type="text"
             autoComplete="username"
             placeholder="E-mail lub nazwa użytkownika"
+            value={identifier}
+            onChange={(event) => setIdentifier(event.target.value)}
             required
           />
 
@@ -39,11 +88,17 @@ export default function LoginPage() {
             type="password"
             autoComplete="current-password"
             placeholder="Wpisz hasło"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
             required
           />
 
-          <button className="button button-primary auth-submit" type="submit">
-            Zaloguj się
+          <button
+            className="button button-primary auth-submit"
+            type="submit"
+            disabled={isLoading}
+          >
+            {isLoading ? 'Logowanie...' : 'Zaloguj się'}
           </button>
         </form>
 

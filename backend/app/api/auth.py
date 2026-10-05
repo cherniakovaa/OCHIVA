@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.core.jwt import create_access_token
@@ -25,19 +25,30 @@ def register(
     user_data: UserCreate,
     db: Session = Depends(get_db),
 ):
-    existing_user = db.scalar(
+    existing_email = db.scalar(
         select(User).where(User.email == user_data.email)
     )
 
-    if existing_user:
+    if existing_email:
         raise HTTPException(
             status_code=409,
             detail="Email already registered",
         )
 
+    existing_username = db.scalar(
+        select(User).where(User.username == user_data.username)
+    )
+
+    if existing_username:
+        raise HTTPException(
+            status_code=409,
+            detail="Username already registered",
+        )
+
     password_hash = hash_password(user_data.password)
 
     user = User(
+        username=user_data.username,
         email=user_data.email,
         password_hash=password_hash,
     )
@@ -55,7 +66,12 @@ def login(
     db: Session = Depends(get_db),
 ):
     user = db.scalar(
-        select(User).where(User.email == login_data.email)
+        select(User).where(
+            or_(
+                User.email == login_data.identifier,
+                User.username == login_data.identifier,
+            )
+        )
     )
 
     if not user or not verify_password(
@@ -64,7 +80,7 @@ def login(
     ):
         raise HTTPException(
             status_code=401,
-            detail="Invalid email or password",
+            detail="Invalid email or username or password",
         )
 
     access_token = create_access_token(user.id)
