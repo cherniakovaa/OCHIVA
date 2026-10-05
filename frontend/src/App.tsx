@@ -1,12 +1,14 @@
 import { Route, Routes } from 'react-router'
 import PreLoginPage from './pages/PreLoginPage'
 import LoginPage from './pages/LoginPage'
+import RegisterPage from './pages/RegisterPage'
 
 export default function App() {
   return (
     <Routes>
       <Route path="/" element={<PreLoginPage />} />
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/register" element={<RegisterPage />} />
       <Route path="*" element={<PreLoginPage />} />
     </Routes>
   )
