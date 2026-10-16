@@ -12,10 +12,10 @@ export default function PreLoginPage() {
         <FeaturesSection />
       </main>
       <footer className="site-footer">
-        <a className="brand footer-brand" href="#top" aria-label="OCHIVA — strona główna">
+        <a className="brand footer-brand" href="#top" aria-label="OCHIVA home">
           <img className="brand-image" src={ochivaLogo} alt="OCHIVA" />
         </a>
-        <p>Projekty i komunikacja. W jednym miejscu.</p>
+        <p>Projects and team chat. All in one place.</p>
         <span>© 2026 OCHIVA</span>
       </footer>
     </>
