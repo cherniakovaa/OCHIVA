@@ -18,3 +18,7 @@ typing-inspection==0.4.4
 typing_extensions==4.16.0
 tzdata==2026.5
 uvicorn==0.54.0
+alembic==1.20.0
+pwdlib[argon2]==0.3.1
+email-validator==2.3.0
+PyJWT==2.10.1
