@@ -13,6 +13,14 @@ export default function App() {
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/onboarding" element={<OnboardingPage />} />
       <Route path="/dashboard" element={<DashboardPage />} />
+      <Route path="/projects" element={<DashboardPage />} />
+      <Route path="/projects/:projectId" element={<DashboardPage />} />
+      <Route path="/users" element={<DashboardPage />} />
+      <Route path="/reports" element={<DashboardPage />} />
+      <Route path="/settings" element={<DashboardPage />} />
+      <Route path="/notifications" element={<DashboardPage />} />
+      <Route path="/chat" element={<DashboardPage />} />
+      <Route path="/calendar" element={<DashboardPage />} />
       <Route path="*" element={<PreLoginPage />} />
     </Routes>
   )

@@ -1,10 +1,31 @@
-import { type FormEvent, type ReactNode, useEffect, useState } from 'react'
+import { type CSSProperties, type FormEvent, type ReactNode, useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import ochivaLogo from '../assets/ochiva-logo.png'
 
 type View = 'dashboard' | 'projects' | 'users' | 'reports' | 'settings' | 'notifications' | 'chat' | 'calendar'
 type Workspace = { id: number; name: string }
 type WorkspaceState = { workspaceName?: string }
+type ProjectStatus = 'In progress' | 'On hold' | 'Completed'
+type ProjectTask = { id: string; title: string; done: boolean; description?: string; dueDate?: string; assignee?: string; priority?: 'Low' | 'Medium' | 'High' }
+type Project = { id: string; name: string; description?: string; status: ProjectStatus; progress: number; deadline: string; archived: boolean; tasks?: ProjectTask[] }
+
+function getStoredProjects() {
+  try {
+    const stored = localStorage.getItem('ochiva_projects_by_workspace')
+    return stored ? JSON.parse(stored) as Record<string, Project[]> : {}
+  } catch {
+    return {}
+  }
+}
+
+function getStoredWorkers() {
+  try {
+    const stored = localStorage.getItem('ochiva_workers_by_workspace')
+    return stored ? JSON.parse(stored) as Record<string, string[]> : {}
+  } catch {
+    return {}
+  }
+}
 
 const sidebarItems: { id: View; label: string; icon: IconName }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
@@ -13,6 +34,17 @@ const sidebarItems: { id: View; label: string; icon: IconName }[] = [
   { id: 'reports', label: 'Reports', icon: 'reports' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
 ]
+
+const routeViews: Record<string, View> = {
+  '/dashboard': 'dashboard',
+  '/projects': 'projects',
+  '/users': 'users',
+  '/reports': 'reports',
+  '/settings': 'settings',
+  '/notifications': 'notifications',
+  '/chat': 'chat',
+  '/calendar': 'calendar',
+}
 
 function getInitialWorkspace(locationName: string) {
   const fallback = [{ id: 1, name: 'OCHIVA Studio' }]
@@ -32,6 +64,7 @@ function getInitialWorkspace(locationName: string) {
 export default function DashboardPage() {
   const location = useLocation()
   const navigate = useNavigate()
+  const projectId = location.pathname.match(/^\/projects\/([^/]+)$/)?.[1]
   const locationState = location.state as WorkspaceState | null
   const onboardingWorkspace = locationState?.workspaceName?.trim() ?? ''
   const [workspaces, setWorkspaces] = useState<Workspace[]>(() => getInitialWorkspace(onboardingWorkspace))
@@ -43,15 +76,30 @@ export default function DashboardPage() {
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false)
   const [creatingWorkspace, setCreatingWorkspace] = useState(false)
   const [newWorkspaceName, setNewWorkspaceName] = useState('')
-  const [activeView, setActiveView] = useState<View>('dashboard')
+  const activeView = projectId ? 'projects' : routeViews[location.pathname] ?? 'dashboard'
   const [workspaceSearch, setWorkspaceSearch] = useState('')
   const [timerRunning, setTimerRunning] = useState(false)
   const [timerSeconds, setTimerSeconds] = useState(0)
+  const [projectsByWorkspace, setProjectsByWorkspace] = useState<Record<string, Project[]>>(getStoredProjects)
+  const [workersByWorkspace, setWorkersByWorkspace] = useState<Record<string, string[]>>(getStoredWorkers)
+  const projects = projectsByWorkspace[workspaceName] ?? []
+  const workers = Array.from(new Set([
+    ...(workersByWorkspace[workspaceName] ?? []),
+    ...projects.flatMap((project) => (project.tasks ?? []).map((task) => task.assignee).filter((name): name is string => Boolean(name?.trim()))),
+  ]))
 
   useEffect(() => {
     localStorage.setItem('ochiva_workspaces', JSON.stringify(workspaces))
     localStorage.setItem('ochiva_active_workspace', workspaceName)
   }, [workspaces, workspaceName])
+
+  useEffect(() => {
+    localStorage.setItem('ochiva_projects_by_workspace', JSON.stringify(projectsByWorkspace))
+  }, [projectsByWorkspace])
+
+  useEffect(() => {
+    localStorage.setItem('ochiva_workers_by_workspace', JSON.stringify(workersByWorkspace))
+  }, [workersByWorkspace])
 
   useEffect(() => {
     if (!timerRunning) return
@@ -74,6 +122,45 @@ export default function DashboardPage() {
   function logOut() {
     localStorage.removeItem('access_token')
     navigate('/login')
+  }
+
+  function navigateToView(view: View) {
+    const destination = view === 'dashboard' ? '/dashboard' : `/${view}`
+    if (location.pathname !== destination) navigate(destination)
+  }
+
+  function addProject(project: Omit<Project, 'id' | 'archived'>) {
+    setProjectsByWorkspace((current) => ({
+      ...current,
+      [workspaceName]: [...(current[workspaceName] ?? []), { ...project, id: crypto.randomUUID(), archived: false }],
+    }))
+  }
+
+  function updateProject(projectId: string, updates: Partial<Project>) {
+    setProjectsByWorkspace((current) => ({
+      ...current,
+      [workspaceName]: (current[workspaceName] ?? []).map((project) =>
+        project.id === projectId ? { ...project, ...updates } : project,
+      ),
+    }))
+  }
+
+  function deleteProject(projectId: string) {
+    setProjectsByWorkspace((current) => ({
+      ...current,
+      [workspaceName]: (current[workspaceName] ?? []).filter((project) => project.id !== projectId),
+    }))
+    navigate('/projects')
+  }
+
+  function addWorker(workerName: string) {
+    const normalizedName = workerName.trim()
+    if (!normalizedName) return
+    setWorkersByWorkspace((current) => {
+      const existing = current[workspaceName] ?? []
+      if (existing.some((worker) => worker.toLocaleLowerCase() === normalizedName.toLocaleLowerCase())) return current
+      return { ...current, [workspaceName]: [...existing, normalizedName] }
+    })
   }
 
   const formattedTime = [Math.floor(timerSeconds / 3600), Math.floor((timerSeconds % 3600) / 60), timerSeconds % 60]
@@ -162,14 +249,14 @@ export default function DashboardPage() {
         </div>
 
         <div className="topbar-tools" aria-label="Workspace tools">
-          <button className={`icon-button topbar-icon${activeView === 'notifications' ? ' is-active' : ''}`} type="button" aria-label="Notifications" onClick={() => setActiveView('notifications')}>
+          <button className={`icon-button topbar-icon${activeView === 'notifications' ? ' is-active' : ''}`} type="button" aria-label="Notifications" onClick={() => navigateToView('notifications')}>
             <Icon name="bell" />
             <span className="notification-dot" />
           </button>
-          <button className={`icon-button topbar-icon${activeView === 'chat' ? ' is-active' : ''}`} type="button" aria-label="Chat" onClick={() => setActiveView('chat')}>
+          <button className={`icon-button topbar-icon${activeView === 'chat' ? ' is-active' : ''}`} type="button" aria-label="Chat" onClick={() => navigateToView('chat')}>
             <Icon name="chat" />
           </button>
-          <button className={`icon-button topbar-icon${activeView === 'calendar' ? ' is-active' : ''}`} type="button" aria-label="Calendar" onClick={() => setActiveView('calendar')}>
+          <button className={`icon-button topbar-icon${activeView === 'calendar' ? ' is-active' : ''}`} type="button" aria-label="Calendar" onClick={() => navigateToView('calendar')}>
             <Icon name="calendar" />
           </button>
         </div>
@@ -185,7 +272,7 @@ export default function DashboardPage() {
                 key={item.id}
                 type="button"
                 aria-current={activeView === item.id ? 'page' : undefined}
-                onClick={() => setActiveView(item.id)}
+                onClick={() => navigateToView(item.id)}
               >
                 <Icon name={item.icon} />
                 <span>{item.label}</span>
@@ -202,7 +289,7 @@ export default function DashboardPage() {
               </div>
               <button className="icon-button profile-menu-button" type="button" aria-label="Profile options"><Icon name="more" /></button>
             </div>
-            <button className="sidebar-link" type="button" onClick={() => setActiveView('settings')}><Icon name="sliders" /><span>Personalize</span></button>
+            <button className="sidebar-link" type="button" onClick={() => navigateToView('settings')}><Icon name="sliders" /><span>Personalize</span></button>
             <button className="sidebar-link" type="button" onClick={logOut}><Icon name="logout" /><span>Log out</span></button>
           </div>
         </aside>
@@ -212,6 +299,19 @@ export default function DashboardPage() {
             <DashboardOverview
               workspaceName={workspaceName}
             />
+          ) : activeView === 'projects' ? (
+            projectId ? (
+              <ProjectDetailView
+                project={projects.find((project) => project.id === projectId)}
+                workers={workers}
+                onAddWorker={addWorker}
+                onBack={() => navigate('/projects')}
+                onUpdate={(updates) => updateProject(projectId, updates)}
+                onDelete={() => deleteProject(projectId)}
+              />
+            ) : (
+              <ProjectsView projects={projects} onCreateProject={addProject} onUpdateProject={updateProject} />
+            )
           ) : activeView === 'users' ? (
             <UsersView />
           ) : (
@@ -261,6 +361,291 @@ function UsersView() {
         <div><span className="eyebrow">ADMIN TOOLS</span><h1>Workspace members</h1><p>Member management is planned for this section.</p></div>
       </div>
       <FutureDashboardCard title="Members & access" label="PEOPLE & ACCESS" description="The workspace member list, roles, and access controls will appear here." icon="users" />
+    </div>
+  )
+}
+
+function ProjectsView({
+  projects,
+  onCreateProject,
+  onUpdateProject,
+}: {
+  projects: Project[]
+  onCreateProject: (project: Omit<Project, 'id' | 'archived'>) => void
+  onUpdateProject: (projectId: string, updates: Partial<Project>) => void
+}) {
+  const [query, setQuery] = useState('')
+  const [statusFilter, setStatusFilter] = useState<'All statuses' | ProjectStatus>('All statuses')
+  const [showArchived, setShowArchived] = useState(false)
+  const [filterOpen, setFilterOpen] = useState(false)
+  const [createOpen, setCreateOpen] = useState(false)
+  const activeProjects = projects.filter((project) => !project.archived)
+  const archivedCount = projects.filter((project) => project.archived).length
+  const visibleProjects = projects.filter((project) => {
+    const matchesArchive = project.archived === showArchived
+    const matchesQuery = project.name.toLowerCase().includes(query.trim().toLowerCase())
+    const matchesStatus = statusFilter === 'All statuses' || project.status === statusFilter
+    return matchesArchive && matchesQuery && matchesStatus
+  })
+  const statusCounts = {
+    'In progress': activeProjects.filter((project) => project.status === 'In progress').length,
+    'On hold': activeProjects.filter((project) => project.status === 'On hold').length,
+    Completed: activeProjects.filter((project) => project.status === 'Completed').length,
+  }
+
+  function createProject(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const formData = new FormData(event.currentTarget)
+    const name = String(formData.get('name') ?? '').trim()
+    if (!name) return
+    onCreateProject({
+      name,
+      description: String(formData.get('description') ?? '').trim(),
+      status: String(formData.get('status') ?? 'In progress') as ProjectStatus,
+      progress: 0,
+      deadline: String(formData.get('deadline') ?? ''),
+    })
+    setCreateOpen(false)
+  }
+
+  return (
+    <div className="projects-page">
+      <div className="project-summary-grid">
+        <section className="panel project-summary-card project-status-summary" aria-labelledby="project-status-summary-title">
+          <h2 id="project-status-summary-title">Project status</h2>
+          <div className="project-active-total"><strong>{statusCounts['In progress']}</strong><span>In progress</span></div>
+          <div className="project-status-rows">
+            <div><span className="project-status-dot on-hold" /><span>On hold</span><strong>{statusCounts['On hold']}</strong></div>
+            <div><span className="project-status-dot completed" /><span>Completed</span><strong>{statusCounts.Completed}</strong></div>
+          </div>
+        </section>
+
+        <section className="panel project-summary-card" aria-labelledby="project-time-summary-title">
+          <div className="project-summary-heading"><h2 id="project-time-summary-title">Work time</h2><span>THIS WEEK</span></div>
+          <div className="project-summary-empty"><Icon name="clock" /><p>No tracked time yet</p></div>
+        </section>
+
+        <section className="panel project-summary-card" aria-labelledby="project-task-summary-title">
+          <div className="project-summary-heading"><h2 id="project-task-summary-title">Task health</h2><span>THIS WEEK</span></div>
+          <div className="project-summary-empty"><Icon name="dashboard" /><p>Task data will appear here</p></div>
+        </section>
+      </div>
+
+      <div className="projects-heading">
+        <div><span className="eyebrow">WORKSPACE</span><h1>Projects</h1></div>
+      </div>
+
+      <div className="project-toolbar">
+        <div className="project-search-wrap">
+          <label className="project-search">
+            <Icon name="search" />
+            <input data-testid="projects-search" aria-label="Search projects" placeholder="Search projects..." value={query} onChange={(event) => setQuery(event.currentTarget.value)} />
+          </label>
+          <div className="project-filter-wrap">
+            <button className={`project-filter-button${filterOpen ? ' is-active' : ''}`} type="button" aria-label="Filter projects by status" aria-expanded={filterOpen} onClick={() => setFilterOpen((open) => !open)}><Icon name="filter" /></button>
+            {filterOpen && (
+              <div className="project-filter-menu" role="group" aria-label="Project status filter">
+                {(['All statuses', 'In progress', 'On hold', 'Completed'] as const).map((status) => (
+                  <button key={status} type="button" aria-pressed={statusFilter === status} onClick={() => { setStatusFilter(status); setFilterOpen(false) }}>{status}</button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+        <div className="project-toolbar-actions">
+          <button className={`button button-outline archived-toggle${showArchived ? ' is-selected' : ''}`} type="button" aria-pressed={showArchived} onClick={() => setShowArchived((archived) => !archived)}>
+            <Icon name="projects" />{showArchived ? 'Back to projects' : `Archived${archivedCount ? ` (${archivedCount})` : ''}`}
+          </button>
+          <button className="button button-primary" type="button" data-testid="project-create-open" onClick={() => setCreateOpen(true)}><Icon name="plus" />Create a project</button>
+        </div>
+      </div>
+
+      {visibleProjects.length ? (
+        <div className="project-card-grid">
+          {visibleProjects.map((project) => (
+            <article className="panel project-card" key={project.id}>
+              <Link className="project-card-overlay" to={`/projects/${project.id}`} aria-label={`Open project ${project.name}`}><span className="visually-hidden">Open project {project.name}</span></Link>
+              <div className="project-card-heading">
+                <div className="project-open-link" aria-hidden="true">
+                  <h2>{project.name}</h2><span>Open project <Icon name="arrow" /></span>
+                </div>
+                <label className={`project-status-select status-${project.status.toLowerCase().replace(' ', '-')}`}>
+                  <span className="visually-hidden">Status for {project.name}</span>
+                  <select aria-label={`Status for ${project.name}`} value={project.status} onChange={(event) => onUpdateProject(project.id, { status: event.currentTarget.value as ProjectStatus })}>
+                    <option>In progress</option><option>On hold</option><option>Completed</option>
+                  </select>
+                  <Icon name="chevron" />
+                </label>
+              </div>
+              <label className="project-progress-label" htmlFor={`progress-${project.id}`}>
+                <span>Project progress</span><output>{project.progress}%</output>
+              </label>
+              <input id={`progress-${project.id}`} className="project-progress-input" aria-label={`Progress for ${project.name}`} type="range" min="0" max="100" value={project.progress} onChange={(event) => onUpdateProject(project.id, { progress: Number(event.currentTarget.value) })} style={{ '--progress': `${project.progress}%` } as CSSProperties} />
+              <div className="project-card-footer">
+                <div><span>Deadline</span><strong>{project.deadline ? new Date(`${project.deadline}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Not set'}</strong></div>
+                <button className="project-archive-button" type="button" onClick={() => onUpdateProject(project.id, { archived: !project.archived })}>{project.archived ? 'Restore' : 'Archive'}</button>
+              </div>
+            </article>
+          ))}
+        </div>
+      ) : (
+        <section className="panel project-empty-state">
+          <span className="future-card-icon"><Icon name="projects" /></span>
+          <h2>{showArchived ? 'No archived projects' : query || statusFilter !== 'All statuses' ? 'No matching projects' : 'No projects yet'}</h2>
+          <p>{showArchived ? 'Archived projects will appear here.' : query || statusFilter !== 'All statuses' ? 'Try a different search or status filter.' : 'Create a project to start tracking its status, progress, and deadline.'}</p>
+          {!showArchived && !query && statusFilter === 'All statuses' && <button className="button button-primary" type="button" onClick={() => setCreateOpen(true)}><Icon name="plus" />Create a project</button>}
+        </section>
+      )}
+
+      {createOpen && (
+        <div className="dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setCreateOpen(false) }}>
+          <section className="project-dialog" role="dialog" aria-modal="true" aria-labelledby="project-dialog-title">
+            <button className="icon-button dialog-close" type="button" aria-label="Close dialog" onClick={() => setCreateOpen(false)}><Icon name="close" /></button>
+            <span className="panel-kicker">PROJECTS</span>
+            <h2 id="project-dialog-title">Create a project</h2>
+            <p>Add the project details you know. You can update them later.</p>
+            <form data-testid="project-create-form" onSubmit={createProject}>
+              <label htmlFor="project-name">Project name</label>
+              <input id="project-name" data-testid="project-name" name="name" autoFocus required maxLength={80} placeholder="Enter a project name" />
+              <label htmlFor="project-description">Description <span>(optional)</span></label>
+              <textarea id="project-description" name="description" maxLength={500} placeholder="What is this project about?" />
+              <label htmlFor="project-status">Status</label>
+              <select id="project-status" name="status" defaultValue="In progress"><option>In progress</option><option>On hold</option><option>Completed</option></select>
+              <label htmlFor="project-deadline">Deadline <span>(optional)</span></label>
+              <input id="project-deadline" name="deadline" type="date" />
+              <div className="dialog-actions">
+                <button className="button button-outline" type="button" onClick={() => setCreateOpen(false)}>Cancel</button>
+                <button className="button button-primary" type="submit" data-testid="project-submit">Create project</button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function ProjectDetailView({
+  project,
+  workers,
+  onAddWorker,
+  onBack,
+  onUpdate,
+  onDelete,
+}: {
+  project: Project | undefined
+  workers: string[]
+  onAddWorker: (workerName: string) => void
+  onBack: () => void
+  onUpdate: (updates: Partial<Project>) => void
+  onDelete: () => void
+}) {
+  const [editing, setEditing] = useState(false)
+  const [taskEditorOpen, setTaskEditorOpen] = useState(false)
+  const [taskBeingEdited, setTaskBeingEdited] = useState<ProjectTask | null>(null)
+  const [taskQuery, setTaskQuery] = useState('')
+  const [taskFilter, setTaskFilter] = useState<'All tasks' | 'Open' | 'Completed'>('All tasks')
+  if (!project) return <section className="panel project-empty-state"><h1>Project not found</h1><p>It may have been deleted or moved.</p><button className="button button-primary" type="button" onClick={onBack}>Back to projects</button></section>
+  const projectName = project.name
+  const tasks = project.tasks ?? []
+  const visibleTasks = tasks.filter((task) => {
+    const matchesText = `${task.title} ${task.description ?? ''} ${task.assignee ?? ''}`.toLowerCase().includes(taskQuery.trim().toLowerCase())
+    const matchesFilter = taskFilter === 'All tasks' || (taskFilter === 'Completed' ? task.done : !task.done)
+    return matchesText && matchesFilter
+  })
+
+  function saveTask(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const data = new FormData(event.currentTarget)
+    const title = String(data.get('title') ?? '').trim()
+    if (!title) return
+    const newAssignee = String(data.get('newAssignee') ?? '').trim()
+    const assignee = newAssignee || String(data.get('assignee') ?? '').trim()
+    if (newAssignee) onAddWorker(newAssignee)
+    const task = {
+      id: taskBeingEdited?.id ?? crypto.randomUUID(),
+      title,
+      description: String(data.get('description') ?? '').trim(),
+      dueDate: String(data.get('dueDate') ?? ''),
+      assignee,
+      priority: String(data.get('priority') ?? 'Medium') as ProjectTask['priority'],
+      done: taskBeingEdited?.done ?? false,
+    }
+    onUpdate({ tasks: taskBeingEdited ? tasks.map((item) => item.id === task.id ? task : item) : [...tasks, task] })
+    setTaskEditorOpen(false)
+    setTaskBeingEdited(null)
+  }
+
+  function confirmDelete() {
+    if (window.confirm(`Delete “${projectName}” and its tasks? This cannot be undone.`)) onDelete()
+  }
+
+  return (
+    <div className="project-detail-page">
+      <button className="project-back-button" type="button" onClick={onBack}><Icon name="arrow" /> All projects</button>
+      <section className="panel project-detail-card">
+        <div className="project-detail-heading">
+          <div><span className="eyebrow">PROJECT</span><h1>{project.name}</h1></div>
+          <div className="project-detail-actions">
+            <button className="button button-outline" type="button" onClick={() => setEditing(true)}>Edit project</button>
+            <button className="button button-outline" type="button" onClick={() => onUpdate({ archived: !project.archived })}>{project.archived ? 'Restore' : 'Archive'}</button>
+            <button className="button button-danger" type="button" onClick={confirmDelete}>Delete</button>
+          </div>
+        </div>
+        {project.description && <p className="project-detail-description">{project.description}</p>}
+        <div className="project-detail-meta">
+          <span className={`project-detail-status status-${project.status.toLowerCase().replace(' ', '-')}`}>{project.status}</span>
+          <span>Deadline: {project.deadline ? new Date(`${project.deadline}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Not set'}</span>
+          {project.archived && <span className="project-archived-label">Archived</span>}
+        </div>
+        <label className="project-progress-label" htmlFor="detail-project-progress"><span>Project progress</span><output>{project.progress}%</output></label>
+        <input id="detail-project-progress" className="project-progress-input" aria-label="Project progress" type="range" min="0" max="100" value={project.progress} onChange={(event) => onUpdate({ progress: Number(event.currentTarget.value) })} style={{ '--progress': `${project.progress}%` } as CSSProperties} />
+      </section>
+      <section className="panel project-tasks-card" aria-labelledby="project-tasks-title">
+        <div className="project-tasks-heading"><div><span className="eyebrow">PROJECT WORK</span><h2 id="project-tasks-title">Tasks <span>{tasks.filter((task) => task.done).length} completed · {tasks.length} total</span></h2></div><button className="button button-primary" type="button" onClick={() => { setTaskBeingEdited(null); setTaskEditorOpen(true) }}><Icon name="plus" />Add task</button></div>
+        <div className="project-task-controls"><label className="project-task-search"><Icon name="search" /><input aria-label="Search tasks" placeholder="Search tasks..." value={taskQuery} onChange={(event) => setTaskQuery(event.currentTarget.value)} /></label><label className="project-task-filter"><span className="visually-hidden">Filter tasks</span><select value={taskFilter} onChange={(event) => setTaskFilter(event.currentTarget.value as typeof taskFilter)}><option>All tasks</option><option>Open</option><option>Completed</option></select></label></div>
+        {tasks.length ? visibleTasks.length ? <ul className="project-task-list">{visibleTasks.map((task) => <li key={task.id}>
+          <label className="project-task-main"><input type="checkbox" checked={task.done} aria-label={`Mark ${task.title} ${task.done ? 'open' : 'complete'}`} onChange={(event) => onUpdate({ tasks: tasks.map((item) => item.id === task.id ? { ...item, done: event.currentTarget.checked } : item) })} /><span className="project-task-copy"><strong className={task.done ? 'is-done' : ''}>{task.title}</strong>{task.description && <small>{task.description}</small>}</span></label>
+          {task.assignee && <span className="task-assignee" title={`Assigned to ${task.assignee}`}>{task.assignee}</span>}
+          <span className={`task-priority priority-${(task.priority ?? 'Medium').toLowerCase()}`}>{task.priority ?? 'Medium'}</span>
+          {task.dueDate && <time className="project-task-date" dateTime={task.dueDate}>{new Date(`${task.dueDate}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</time>}
+          <button className="project-task-action" type="button" aria-label={`Edit task ${task.title}`} onClick={() => { setTaskBeingEdited(task); setTaskEditorOpen(true) }}>Edit</button>
+          <button className="project-task-delete" type="button" aria-label={`Delete task ${task.title}`} onClick={() => onUpdate({ tasks: tasks.filter((item) => item.id !== task.id) })}><Icon name="close" /></button>
+        </li>)}</ul> : <p className="project-no-tasks">No tasks match this search or filter.</p> : <p className="project-no-tasks">No tasks yet. Add the first task to start planning this project.</p>}
+      </section>
+      {editing && <div className="dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setEditing(false) }}>
+        <section className="project-dialog" role="dialog" aria-modal="true" aria-labelledby="edit-project-title">
+          <button className="icon-button dialog-close" type="button" aria-label="Close dialog" onClick={() => setEditing(false)}><Icon name="close" /></button>
+          <span className="panel-kicker">PROJECTS</span><h2 id="edit-project-title">Edit project</h2><p>Update the project details.</p>
+          <form onSubmit={(event) => { event.preventDefault(); const data = new FormData(event.currentTarget); onUpdate({ name: String(data.get('name')).trim(), description: String(data.get('description') ?? '').trim(), status: String(data.get('status')) as ProjectStatus, deadline: String(data.get('deadline') ?? '') }); setEditing(false) }}>
+            <label htmlFor="edit-project-name">Project name</label><input id="edit-project-name" name="name" required maxLength={80} defaultValue={project.name} />
+            <label htmlFor="edit-project-description">Description <span>(optional)</span></label><textarea id="edit-project-description" name="description" maxLength={500} defaultValue={project.description ?? ''} />
+            <label htmlFor="edit-project-status">Status</label><select id="edit-project-status" name="status" defaultValue={project.status}><option>In progress</option><option>On hold</option><option>Completed</option></select>
+            <label htmlFor="edit-project-deadline">Deadline <span>(optional)</span></label><input id="edit-project-deadline" name="deadline" type="date" defaultValue={project.deadline} />
+            <div className="dialog-actions"><button className="button button-outline" type="button" onClick={() => setEditing(false)}>Cancel</button><button className="button button-primary" type="submit">Save changes</button></div>
+          </form>
+        </section>
+      </div>}
+      {taskEditorOpen && <div className="dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) { setTaskEditorOpen(false); setTaskBeingEdited(null) } }}>
+        <section className="project-dialog" role="dialog" aria-modal="true" aria-labelledby="task-dialog-title">
+          <button className="icon-button dialog-close" type="button" aria-label="Close dialog" onClick={() => { setTaskEditorOpen(false); setTaskBeingEdited(null) }}><Icon name="close" /></button>
+          <span className="panel-kicker">{project.name}</span><h2 id="task-dialog-title">{taskBeingEdited ? 'Edit task' : 'Add a task'}</h2><p>Keep the task details and deadline in one place.</p>
+          <form onSubmit={saveTask}>
+            <label htmlFor="task-title">Task name</label><input id="task-title" name="title" autoFocus required maxLength={120} defaultValue={taskBeingEdited?.title ?? ''} />
+            <label htmlFor="task-description">Description <span>(optional)</span></label><textarea id="task-description" name="description" maxLength={500} defaultValue={taskBeingEdited?.description ?? ''} />
+            <label htmlFor="task-assignee">Assign to a worker</label>
+            <select id="task-assignee" name="assignee" defaultValue={taskBeingEdited?.assignee ?? ''}>
+              <option value="">Unassigned</option>
+              {workers.map((worker) => <option key={worker} value={worker}>{worker}</option>)}
+            </select>
+            <label htmlFor="new-task-worker">Add a worker by name <span>(optional)</span></label>
+            <input id="new-task-worker" name="newAssignee" maxLength={120} placeholder="Enter worker name" defaultValue="" />
+            <label htmlFor="task-priority">Priority</label><select id="task-priority" name="priority" defaultValue={taskBeingEdited?.priority ?? 'Medium'}><option>Low</option><option>Medium</option><option>High</option></select>
+            <label htmlFor="task-due-date">Due date <span>(optional)</span></label><input id="task-due-date" name="dueDate" type="date" defaultValue={taskBeingEdited?.dueDate ?? ''} />
+            <div className="dialog-actions"><button className="button button-outline" type="button" onClick={() => { setTaskEditorOpen(false); setTaskBeingEdited(null) }}>Cancel</button><button className="button button-primary" type="submit">{taskBeingEdited ? 'Save task' : 'Add task'}</button></div>
+          </form>
+        </section>
+      </div>}
     </div>
   )
 }
