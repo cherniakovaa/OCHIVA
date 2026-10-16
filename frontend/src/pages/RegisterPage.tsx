@@ -1,11 +1,17 @@
 import { type FormEvent } from 'react'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import ochivaLogo from '../assets/ochiva-logo.png'
 
 export default function RegisterPage() {
+  const navigate = useNavigate()
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    // Rejestracja jest na razie tylko widokiem frontendowym, bez tworzenia konta.
     event.preventDefault()
+
+    // Run browser validation explicitly so the submit handler always gets a chance to route.
+    if (!event.currentTarget.reportValidity()) return
+
+    navigate('/onboarding')
   }
 
   return (
@@ -19,10 +25,12 @@ export default function RegisterPage() {
       <section className="auth-card" aria-labelledby="register-title">
         <span className="eyebrow">DOŁĄCZ DO OCHIVA</span>
         <h1 id="register-title">Utwórz konto</h1>
-        <p className="auth-intro">Wypełnij dane, aby dołączyć do swojego zespołu.</p>
+        <p className="auth-intro">Wypełnij wszystkie pola, aby przejść do konfiguracji konta.</p>
 
-        <form className="auth-form" onSubmit={handleSubmit}>
-          <label htmlFor="register-username">Nazwa użytkownika</label>
+        <form className="auth-form" noValidate onSubmit={handleSubmit}>
+          <label htmlFor="register-username">
+            Nazwa użytkownika <span className="required-mark" aria-hidden="true">*</span>
+          </label>
           <input
             id="register-username"
             name="username"
@@ -32,7 +40,9 @@ export default function RegisterPage() {
             required
           />
 
-          <label htmlFor="register-email">Adres e-mail</label>
+          <label htmlFor="register-email">
+            Adres e-mail <span className="required-mark" aria-hidden="true">*</span>
+          </label>
           <input
             id="register-email"
             name="email"
@@ -42,7 +52,9 @@ export default function RegisterPage() {
             required
           />
 
-          <label htmlFor="register-password">Hasło</label>
+          <label htmlFor="register-password">
+            Hasło <span className="required-mark" aria-hidden="true">*</span>
+          </label>
           <input
             id="register-password"
             name="password"
