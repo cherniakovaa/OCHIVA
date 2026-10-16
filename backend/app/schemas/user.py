@@ -1,12 +1,27 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, EmailStr
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
 class UserCreate(BaseModel):
-    username: str
+    username: str = Field(min_length=3, max_length=30, pattern=r"^[A-Za-z0-9_-]+$")
     email: EmailStr
-    password: str
+    password: str = Field(min_length=8)
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, value: str) -> str:
+        if " " in value:
+            raise ValueError("Password must not contain spaces")
+        if not any(character.isupper() for character in value):
+            raise ValueError("Password must contain an uppercase letter")
+        if not any(character.islower() for character in value):
+            raise ValueError("Password must contain a lowercase letter")
+        if not any(character.isdigit() for character in value):
+            raise ValueError("Password must contain a number")
+        if not any(not character.isalnum() for character in value):
+            raise ValueError("Password must contain a special character")
+        return value
 
 
 class UserResponse(BaseModel):
