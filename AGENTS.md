@@ -1,0 +1,382 @@
+# OCHIVA — Repository Instructions
+
+## Project Overview
+
+OCHIVA is a web application developed as a Computer
+Science engineering diploma project at Collegium Da Vinci.
+
+Diploma topic:
+System wspomagający zarządzanie projektami
+i komunikacją w zespołach IT.
+
+The application supports project management,
+task tracking, team communication, meetings,
+bug reporting, and analytics.
+
+The goal is to develop a functional, maintainable
+application suitable for an engineering thesis.
+
+## Technology Stack
+
+Frontend:
+
+- React
+- TypeScript
+- Vite
+- React Router
+
+Backend:
+
+- Python
+- FastAPI
+- SQLAlchemy
+- REST API
+- WebSocket
+
+Database:
+
+- PostgreSQL
+
+Infrastructure:
+
+- Docker
+- Docker Compose
+- GitHub Actions
+
+Do not introduce additional frameworks or major
+dependencies without explaining why they are necessary.
+
+## Team Responsibilities
+
+Karina:
+
+- Docker and infrastructure
+- CI/CD
+- Testing
+- Integration
+- Architecture and UML
+- Frontend and backend development
+
+Alina:
+
+- Primary backend development
+- Database design
+- Authentication
+- SQLAlchemy models
+- API development
+
+Nastya:
+
+- Primary frontend development
+- React and TypeScript
+- UI design
+- Figma
+- Authentication pages
+- Onboarding
+
+Responsibilities are flexible.
+
+Avoid unnecessary changes to components owned
+by other team members.
+
+## Core Architecture
+
+### Users and Workspaces
+
+Each newly registered user automatically receives
+a personal Workspace.
+
+Example:
+Karina's Workspace
+
+The creator becomes the Workspace Admin.
+
+Users can belong to multiple Workspaces.
+
+Each Workspace can contain multiple projects.
+
+### Critical Access Control Rule
+
+Workspace membership DOES NOT grant access
+to every project in that Workspace.
+
+Users can access only projects in which they
+are explicitly included as project members.
+
+Project membership must be represented
+through the project_members relationship.
+
+This restriction applies to:
+
+- Projects
+- Tasks
+- Project chats
+- Meetings
+- Bugs
+- Statistics
+- Dashboard data
+
+Authorization MUST be enforced by the backend.
+
+Never rely only on frontend visibility restrictions.
+
+### Roles
+
+Workspace roles:
+
+- Admin
+- Member
+
+Project roles:
+
+- PM
+- Employee
+- Tester
+
+A user may have different roles in different projects.
+
+Project roles belong to project_members,
+not directly to users.
+
+The complete permissions matrix is not finalized.
+
+Do not invent administrative permissions.
+
+## Invitations
+
+Workspace Admin manages Workspace invitations.
+
+Project Manager can add existing Workspace members
+to their projects.
+
+Email-based invitations are planned.
+
+For new users, secure registration links are preferred
+over sending temporary passwords.
+
+One email address corresponds to one user account.
+
+## Main Modules
+
+### Dashboard
+
+Displays:
+
+- My Tasks
+- My Projects
+- Upcoming Deadlines
+- Upcoming Meetings
+- Notifications
+- Statistics
+
+Only data accessible to the current user
+should be included.
+
+### Projects
+
+Projects belong to Workspaces.
+
+Project sections:
+
+- Overview
+- Tasks
+- Members
+- Chat
+- Meetings
+- Bugs
+- Statistics
+
+A Project Chat is automatically created
+when a project is created.
+
+### Tasks
+
+Tasks belong to projects.
+
+Main task workflow:
+
+New -> In Progress -> In Testing -> Done
+
+If testing fails:
+
+In Testing -> Needs Fixes -> In Progress
+
+A comment explaining the problem is required
+when a task is returned for fixes.
+
+Tasks support:
+
+- Assignees
+- Optional testers
+- Priorities
+- Deadlines
+- Comments
+- Status history
+- Attachments
+
+### Time Tracking
+
+Users manually record time spent working on tasks.
+
+Deadline and Time Spent are separate concepts.
+
+Use individual time entries rather than storing
+only the total duration in the task record.
+
+Time entries should include:
+
+- Task
+- User
+- Duration in minutes
+- Work date
+- Optional description
+
+Total Time Spent is calculated from time entries.
+
+### Chat
+
+Supported chat types:
+
+- Project Chat
+- Group Chat
+- Private Chat
+
+Use WebSocket for real-time message delivery.
+
+Persist messages in PostgreSQL.
+
+Always validate chat access on the backend.
+
+### Meetings
+
+Meetings belong to projects.
+
+They contain:
+
+- Title
+- Date and time
+- Participants
+- External meeting link
+
+Built-in video conferencing is not planned.
+
+### Calendar
+
+Displays task deadlines and project meetings.
+
+### Bugs
+
+Use one Bug entity for:
+
+- Report Bug
+- Report Problem
+
+Bugs may optionally reference tasks.
+
+Returning a task to Needs Fixes does not
+automatically require creating a Bug.
+
+### Notifications
+
+In-app notifications are planned.
+
+Email and push notifications are optional extensions.
+
+### Statistics
+
+Statistics should be derived from existing data
+where practical.
+
+Avoid unnecessary duplicated data.
+
+## Database Design
+
+Expected entities include:
+
+- users
+- workspaces
+- workspace_members
+- invitations
+- projects
+- project_members
+- tasks
+- task_comments
+- task_status_history
+- time_entries
+- attachments
+- bugs
+- chats
+- chat_members
+- chat_messages
+- meetings
+- meeting_participants
+- notifications
+
+This list is preliminary.
+
+Inspect existing SQLAlchemy models before
+proposing or implementing new database structures.
+
+Consider migrations, constraints, relationships,
+and authorization requirements.
+
+## Development Workflow
+
+Git branches:
+
+- main: stable
+- develop: integration
+- feature/\*: new functionality
+- fix/\*: bug fixes
+- chore/\*: infrastructure and maintenance
+
+Changes are integrated through Pull Requests
+into develop.
+
+Do not commit, push, merge, or switch branches
+unless explicitly requested.
+
+## Implementation Guidelines
+
+- Inspect relevant code before modifying it.
+- Respect existing project conventions.
+- Prefer simple and readable implementations.
+- Avoid unnecessary dependencies.
+- Do not rewrite unrelated components.
+- Validate user input.
+- Handle errors appropriately.
+- Enforce authorization on the backend.
+- Keep API contracts consistent.
+- Consider frontend and backend dependencies.
+- Add or suggest appropriate tests.
+- Do not claim tests passed unless they were executed.
+
+## Project Status
+
+The repository already contains the initial
+frontend, backend, Docker configuration,
+PostgreSQL setup, and basic CI.
+
+Authentication and onboarding development
+have been in progress.
+
+This status may be outdated.
+
+Always inspect the current repository before
+assuming a feature is implemented.
+
+## Important
+
+Distinguish between:
+
+- Confirmed requirements
+- Planned features
+- Proposed ideas
+
+Do not treat planned functionality as implemented.
+
+When requirements are unclear, ask questions
+before introducing architectural decisions.
+
+Keep the implementation appropriate for
+a three-person engineering diploma project.
