@@ -6,12 +6,14 @@ export default function HeroSection() {
     <section className="hero" id="o-systemie">
       <div className="hero-inner">
         <div className="hero-copy">
-          <span className="eyebrow"><span className="eyebrow-dot" /> PRZESTRZEŃ DLA ZESPOŁÓW IT</span>
-          <h1>Zarządzaj projektami.<br />Komunikuj się.<br /><span>Pracuj efektywniej.</span></h1>
-          <p className="hero-description">Jedno miejsce do zarządzania projektami, zadaniami, spotkaniami i komunikacją zespołu IT.</p>
+          <span className="eyebrow"><span className="eyebrow-dot" /> A BETTER SPACE FOR IT TEAMS</span>
+          <h1>Build projects.<br />Stay in sync.<br /><span>Get more done.</span></h1>
+          <p className="hero-description">One place for your projects, tasks, meetings, and team chats.</p>
           <div className="hero-actions">
-            <Link className="button button-primary" to="/login">Zaloguj się <span aria-hidden="true">↗</span></Link>
-            <a className="text-link" href="#funkcje">Poznaj funkcje <span aria-hidden="true">↓</span></a>
+            <Link className="button button-primary" to="/login">Log in</Link>
+            <a className="button button-small text-link" href="#funkcje">
+              Explore features <span aria-hidden="true">↓</span>
+            </a>
           </div>
         </div>
 
@@ -19,7 +21,7 @@ export default function HeroSection() {
           <img
             className="product-preview-image"
             src={platformPreview}
-            alt="Podgląd platformy OCHIVA: czas pracy, zadania zespołu i postęp ich realizacji."
+            alt="OCHIVA preview showing team tasks and project progress."
           />
         </div>
       </div>

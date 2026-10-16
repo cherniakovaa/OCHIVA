@@ -5,14 +5,17 @@ export default function Header() {
   return (
     <header className="site-header" id="top">
       <div className="header-inner">
-        <Link className="brand" to="/" aria-label="OCHIVA — strona główna">
+        <Link className="brand" to="/" aria-label="OCHIVA home">
           <img className="brand-image" src={ochivaLogo} alt="OCHIVA" />
         </Link>
-        <nav className="main-nav" aria-label="Nawigacja główna">
-          <a href="#funkcje">Funkcje</a>
-          <a href="#o-systemie">O systemie</a>
+        <nav className="main-nav" aria-label="Main navigation">
+          <a href="#funkcje">Features</a>
+          <a href="#o-systemie">About</a>
         </nav>
-        <Link className="button button-small" to="/login">Zaloguj się <span aria-hidden="true">↗</span></Link>
+        <div className="header-actions">
+          <Link className="button button-small" to="/register">Sign up</Link>
+          <Link className="button button-primary button-small" to="/login">Log in</Link>
+        </div>
       </div>
     </header>
   )

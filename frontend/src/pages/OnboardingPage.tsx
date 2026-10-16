@@ -36,82 +36,82 @@ type Step = {
 const steps: Step[] = [
   {
     id: 'identity',
-    section: 'TWOJE DANE',
-    question: 'Jak masz na imię i nazwisko?',
-    help: 'Podaj dane, których będziemy używać w Twoim profilu.',
+    section: 'YOUR DETAILS',
+    question: 'What should we call you?',
+    help: 'Add the name you’d like to use on your profile.',
   },
   {
     id: 'photo',
-    section: 'PROFIL',
-    question: 'Czy chcesz dodać zdjęcie profilowe?',
-    help: 'Zdjęcie pomoże zespołowi łatwiej Cię rozpoznać.',
+    section: 'YOUR PROFILE',
+    question: 'Want to add a profile photo?',
+    help: 'A photo makes it easier for your team to recognize you.',
   },
   {
     id: 'about',
-    section: 'PROFIL',
-    question: 'Chcesz napisać kilka słów o sobie?',
-    help: 'Możesz krótko opisać swoją rolę lub zainteresowania.',
+    section: 'YOUR PROFILE',
+    question: 'Want to tell us a little about yourself?',
+    help: 'Share a bit about your role or interests.',
   },
   {
     id: 'purposes',
-    section: 'TWOJE CELE',
-    question: 'Do czego chcesz używać OCHIVA?',
-    help: 'Wybierz wszystkie odpowiedzi, które pasują.',
+    section: 'YOUR GOALS',
+    question: 'What do you want to use OCHIVA for?',
+    help: 'Pick all that apply.',
   },
   {
     id: 'teamType',
-    section: 'TWÓJ ZESPÓŁ',
-    question: 'Jakiego typu zespół reprezentujesz?',
-    help: 'Pomoże nam to lepiej dopasować przestrzeń do Twojej pracy.',
+    section: 'YOUR TEAM',
+    question: 'What kind of team are you part of?',
+    help: 'This helps us tailor your workspace to the way you work.',
   },
   {
     id: 'teamSize',
-    section: 'TWÓJ ZESPÓŁ',
-    question: 'Ile osób zwykle pracuje w Twoim zespole?',
-    help: 'Wybierz przybliżoną wielkość zespołu.',
+    section: 'YOUR TEAM',
+    question: 'How big is your team?',
+    help: 'Choose the closest team size.',
   },
   {
     id: 'workspaceName',
-    section: 'PRZESTRZEŃ ROBOCZA',
-    question: 'Jak chcesz nazwać swoją przestrzeń roboczą?',
-    help: 'Możesz na przykład wpisać „OCHIVA Team”.',
+    section: 'YOUR WORKSPACE',
+    question: 'What should we call your workspace?',
+    help: 'Something like “OCHIVA Team” works great.',
   },
   {
     id: 'workspaceType',
-    section: 'PRZESTRZEŃ ROBOCZA',
-    question: 'Jaki jest typ tej przestrzeni?',
-    help: 'Wybierz typ, który najlepiej opisuje tę przestrzeń.',
+    section: 'YOUR WORKSPACE',
+    question: 'What kind of workspace is this?',
+    help: 'Choose the option that fits best.',
   },
   {
     id: 'workspaceDescription',
-    section: 'PRZESTRZEŃ ROBOCZA',
-    question: 'Czy chcesz dodać krótki opis przestrzeni?',
-    help: 'Ten opis możesz uzupełnić także później.',
+    section: 'YOUR WORKSPACE',
+    question: 'Want to add a short workspace description?',
+    help: 'You can always add this later.',
   },
 ]
 
 const purposes = [
-  'Zarządzanie projektami',
-  'Zarządzanie zadaniami',
-  'Praca zespołowa',
-  'Testowanie i zgłaszanie błędów',
-  'Komunikacja zespołu',
-  'Organizacja spotkań',
-  'Projekty studenckie',
-  'Inne',
+  'Project management',
+  'Task management',
+  'Team collaboration',
+  'Testing and bug tracking',
+  'Team communication',
+  'Meeting planning',
+  'Student projects',
+  'Other',
 ]
 
 const teamTypes = [
-  'Firma',
+  'Company',
   'Startup',
-  'Zespół projektowy',
-  'Zespół studencki',
+  'Project team',
+  'Student team',
   'Freelancer',
-  'Inne',
+  'Other',
 ]
 
 const teamSizes = ['1', '2–5', '6–10', '11–25', '26+']
-const workspaceTypes = ['Firma', 'Startup', 'Zespół', 'Projekt studencki', 'Inne']
+const workspaceTypes = ['Company', 'Startup', 'Team', 'Student project', 'Other']
 
 const initialAnswers: Answers = {
   firstName: '',
@@ -139,8 +139,8 @@ export default function OnboardingPage() {
   const isLastStep = stepIndex === steps.length - 1
   const progress = ((stepIndex + 1) / steps.length) * 100
   const actionLabel = isLastStep
-    ? answered ? 'Gotowe' : 'Pomiń'
-    : isRequired || answered ? 'Dalej' : 'Pomiń'
+    ? answered ? 'Finish' : 'Skip'
+    : isRequired || answered ? 'Next' : 'Skip'
   const canContinue = !isRequired || answered
 
   useEffect(() => {
@@ -195,7 +195,7 @@ export default function OnboardingPage() {
   return (
     <main className="auth-page onboarding-page">
       <div className="auth-page-top">
-        <Link className="brand" to="/" aria-label="OCHIVA — strona główna">
+        <Link className="brand" to="/" aria-label="OCHIVA home">
           <img className="brand-image" src={ochivaLogo} alt="OCHIVA" />
         </Link>
       </div>
@@ -203,25 +203,28 @@ export default function OnboardingPage() {
       {isFinished ? (
         <section className="auth-card onboarding-card onboarding-complete" aria-labelledby="onboarding-done-title">
           <span className="onboarding-check" aria-hidden="true">✓</span>
-          <span className="eyebrow">KONFIGURACJA KONTA</span>
-          <h1 id="onboarding-done-title">Wszystko gotowe!</h1>
+          <span className="eyebrow">ACCOUNT SETUP</span>
+          <h1 id="onboarding-done-title">You’re all set!</h1>
           <p className="auth-intro">
-            Twoja przestrzeń „{answers.workspaceName.trim()}” jest przygotowana do pracy.
+            Your “{answers.workspaceName.trim()}” workspace is ready to go.
           </p>
-          <button className="button button-primary onboarding-home" onClick={() => navigate('/')}>
-            Wróć na stronę główną
+          <button
+            className="button button-primary onboarding-home"
+            onClick={() => navigate('/dashboard', { state: { workspaceName: answers.workspaceName.trim() } })}
+          >
+            Open your dashboard
           </button>
         </section>
       ) : (
         <section className="auth-card onboarding-card" aria-labelledby="onboarding-question">
           <div className="onboarding-progress-labels">
-            <span className="eyebrow">KONFIGURACJA KONTA</span>
+            <span className="eyebrow">ACCOUNT SETUP</span>
             <span className="onboarding-step-count">{stepIndex + 1} / {steps.length}</span>
           </div>
           <div
             className="onboarding-progress"
             role="progressbar"
-            aria-label="Postęp konfiguracji konta"
+            aria-label="Account setup progress"
             aria-valuemin={1}
             aria-valuemax={steps.length}
             aria-valuenow={stepIndex + 1}
@@ -237,24 +240,24 @@ export default function OnboardingPage() {
             {currentStep.id === 'identity' && (
               <div className="onboarding-name-fields">
                 <div className="onboarding-field">
-                  <label htmlFor="profile-first-name">Imię</label>
+                  <label htmlFor="profile-first-name">First name</label>
                   <input
                     id="profile-first-name"
                     autoComplete="given-name"
                     value={answers.firstName}
                     onChange={(event) => updateAnswer('firstName', event.currentTarget.value)}
-                    placeholder="Wpisz imię"
+                    placeholder="Your first name"
                     required
                   />
                 </div>
                 <div className="onboarding-field">
-                  <label htmlFor="profile-last-name">Nazwisko</label>
+                  <label htmlFor="profile-last-name">Last name</label>
                   <input
                     id="profile-last-name"
                     autoComplete="family-name"
                     value={answers.lastName}
                     onChange={(event) => updateAnswer('lastName', event.currentTarget.value)}
-                    placeholder="Wpisz nazwisko"
+                    placeholder="Your last name"
                     required
                   />
                 </div>
@@ -264,17 +267,17 @@ export default function OnboardingPage() {
             {currentStep.id === 'photo' && (
               <div className="onboarding-photo-field">
                 {photoPreview ? (
-                  <img className="onboarding-avatar-preview" src={photoPreview} alt="Podgląd zdjęcia profilowego" />
+                  <img className="onboarding-avatar-preview" src={photoPreview} alt="Profile photo preview" />
                 ) : (
                   <span className="onboarding-avatar-placeholder" aria-hidden="true">O</span>
                 )}
                 <label className="button button-outline onboarding-upload">
-                  Wybierz zdjęcie
+                  Choose a photo
                   <input type="file" accept="image/*" onChange={handlePhotoChange} />
                 </label>
                 {answers.photo && (
                   <button className="onboarding-clear-photo" type="button" onClick={() => updateAnswer('photo', null)}>
-                    Usuń zdjęcie
+                    Remove photo
                   </button>
                 )}
               </div>
@@ -282,14 +285,14 @@ export default function OnboardingPage() {
 
             {currentStep.id === 'about' && (
               <div className="onboarding-field">
-                <label htmlFor="profile-about">O mnie</label>
+                <label htmlFor="profile-about">About you</label>
                 <textarea
                   id="profile-about"
                   rows={5}
                   maxLength={300}
                   value={answers.about}
                   onChange={(event) => updateAnswer('about', event.currentTarget.value)}
-                  placeholder="Napisz kilka słów o sobie..."
+                  placeholder="A few words about you..."
                 />
                 <span className="onboarding-character-count">{answers.about.length} / 300</span>
               </div>
@@ -342,12 +345,12 @@ export default function OnboardingPage() {
 
             {currentStep.id === 'workspaceName' && (
               <div className="onboarding-field">
-                <label htmlFor="workspace-name">Nazwa przestrzeni</label>
+                <label htmlFor="workspace-name">Workspace name</label>
                 <input
                   id="workspace-name"
                   value={answers.workspaceName}
                   onChange={(event) => updateAnswer('workspaceName', event.currentTarget.value)}
-                  placeholder="Na przykład OCHIVA Team"
+                  placeholder="For example, OCHIVA Team"
                   required
                 />
               </div>
@@ -368,14 +371,14 @@ export default function OnboardingPage() {
 
             {currentStep.id === 'workspaceDescription' && (
               <div className="onboarding-field">
-                <label htmlFor="workspace-description">Opis</label>
+                <label htmlFor="workspace-description">Description</label>
                 <textarea
                   id="workspace-description"
                   rows={4}
                   maxLength={300}
                   value={answers.workspaceDescription}
                   onChange={(event) => updateAnswer('workspaceDescription', event.currentTarget.value)}
-                  placeholder="Krótko opisz, do czego będzie służyć przestrzeń..."
+                  placeholder="What will your workspace be used for?"
                 />
                 <span className="onboarding-character-count">{answers.workspaceDescription.length} / 300</span>
               </div>
@@ -383,7 +386,7 @@ export default function OnboardingPage() {
 
             <div className="onboarding-actions">
               <button className="button button-outline onboarding-back" type="button" onClick={handleBack}>
-                Wstecz
+                Back
               </button>
               <button className="button button-primary onboarding-next" type="submit" disabled={!canContinue}>
                 {actionLabel}

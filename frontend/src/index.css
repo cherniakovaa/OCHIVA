@@ -37,10 +37,14 @@ button { color: inherit; }
 .main-nav { display: flex; align-items: center; gap: 39px; margin-left: 95px; }
 .main-nav a { color: var(--muted); font-size: 13px; font-weight: 500; transition: color .2s ease; }
 .main-nav a:hover, .text-link:hover { color: var(--accent); }
+.header-actions { display: flex; align-items: center; gap: 10px; }
 .button { min-height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 15px; padding: 0 21px; border: 1px solid transparent; border-radius: 8px; font-size: 13px; font-weight: 700; transition: background .2s ease, transform .2s ease, box-shadow .2s ease; }
 .button:hover { transform: translateY(-1px); }
 .button-small { min-height: 39px; padding: 0 16px; gap: 12px; color: var(--accent); border-color: rgba(255, 215, 166, .39); background: rgba(255, 215, 166, .07); font-size: 12px; }
 .button-small:hover { border-color: var(--accent); background: rgba(255, 215, 166, .13); }
+.hero-actions .button-small { min-height: 48px; }
+.header-actions .button-primary.button-small { color: var(--accent-ink); border-color: transparent; background: var(--accent); }
+.header-actions .button-primary.button-small:hover { background: #ffe0b8; }
 .button-primary { color: var(--accent-ink); background: var(--accent); box-shadow: 0 6px 18px rgba(255, 215, 166, .12); }
 .button-primary:hover { background: #ffe0b8; box-shadow: 0 8px 22px rgba(255, 215, 166, .19); }
 
@@ -175,6 +179,7 @@ button { color: inherit; }
   .hero-description { font-size: 13px; line-height: 1.75; }
   .hero-actions { gap: 17px; margin-top: 23px; }
   .hero-actions .button { min-width: 137px; }
+  .hero-actions .button-small { min-height: 44px; }
   .button { min-height: 44px; padding: 0 16px; font-size: 12px; }
   .product-visual { width: 100%; margin: 0; }
   .features-section { padding: 50px 20px 54px; }
