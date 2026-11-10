@@ -1,6 +1,8 @@
 import { type CSSProperties, type FormEvent, type ReactNode, useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import ochivaLogo from '../assets/ochiva-logo.png'
+import { getCurrentUser, getMyWorkspaces } from '../api/users'
+import UsersPage from './UsersPage'
 
 type View = 'dashboard' | 'projects' | 'users' | 'reports' | 'settings' | 'notifications' | 'chat' | 'calendar'
 type Workspace = { id: number; name: string }
@@ -8,6 +10,7 @@ type WorkspaceState = { workspaceName?: string }
 type ProjectStatus = 'In progress' | 'On hold' | 'Completed'
 type ProjectTask = { id: string; title: string; done: boolean; description?: string; dueDate?: string; assignee?: string; priority?: 'Low' | 'Medium' | 'High' }
 type Project = { id: string; name: string; description?: string; status: ProjectStatus; progress: number; deadline: string; archived: boolean; tasks?: ProjectTask[] }
+type CurrentUser = { id: number; username: string; email: string }
 
 function getStoredProjects() {
   try {
@@ -80,6 +83,7 @@ export default function DashboardPage() {
   const [workspaceSearch, setWorkspaceSearch] = useState('')
   const [timerRunning, setTimerRunning] = useState(false)
   const [timerSeconds, setTimerSeconds] = useState(0)
+  const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null)
   const [projectsByWorkspace, setProjectsByWorkspace] = useState<Record<string, Project[]>>(getStoredProjects)
   const [workersByWorkspace, setWorkersByWorkspace] = useState<Record<string, string[]>>(getStoredWorkers)
   const projects = projectsByWorkspace[workspaceName] ?? []
@@ -87,6 +91,33 @@ export default function DashboardPage() {
     ...(workersByWorkspace[workspaceName] ?? []),
     ...projects.flatMap((project) => (project.tasks ?? []).map((task) => task.assignee).filter((name): name is string => Boolean(name?.trim()))),
   ]))
+
+  useEffect(() => {
+    const token = localStorage.getItem('access_token')
+    if (!token) return
+    const controller = new AbortController()
+    Promise.all([getCurrentUser(token, controller.signal), getMyWorkspaces(token, controller.signal)])
+      .then(([user, memberships]) => {
+        const storedTimer = localStorage.getItem(`ochiva_work_timer_${user.id}`)
+        if (storedTimer) {
+          try {
+            const timer = JSON.parse(storedTimer) as { seconds?: number; running?: boolean }
+            setTimerSeconds(Number.isFinite(timer.seconds) ? timer.seconds! : 0)
+            setTimerRunning(Boolean(timer.running))
+          } catch {
+            localStorage.removeItem(`ochiva_work_timer_${user.id}`)
+          }
+        }
+        setCurrentUser(user)
+        const actualWorkspaces = memberships.map(({ workspace }) => ({ id: workspace.id, name: workspace.name }))
+        setWorkspaces(actualWorkspaces)
+        if (actualWorkspaces.length) {
+          setWorkspaceName((selectedName) => actualWorkspaces.some((workspace) => workspace.name === selectedName) ? selectedName : actualWorkspaces[0].name)
+        }
+      })
+      .catch(() => undefined)
+    return () => controller.abort()
+  }, [])
 
   useEffect(() => {
     localStorage.setItem('ochiva_workspaces', JSON.stringify(workspaces))
@@ -100,6 +131,10 @@ export default function DashboardPage() {
   useEffect(() => {
     localStorage.setItem('ochiva_workers_by_workspace', JSON.stringify(workersByWorkspace))
   }, [workersByWorkspace])
+
+  useEffect(() => {
+    if (currentUser) localStorage.setItem(`ochiva_work_timer_${currentUser.id}`, JSON.stringify({ seconds: timerSeconds, running: timerRunning }))
+  }, [currentUser, timerRunning, timerSeconds])
 
   useEffect(() => {
     if (!timerRunning) return
@@ -313,7 +348,7 @@ export default function DashboardPage() {
               <ProjectsView projects={projects} onCreateProject={addProject} onUpdateProject={updateProject} />
             )
           ) : activeView === 'users' ? (
-            <UsersView />
+            <UsersPage workspaceName={workspaceName} />
           ) : (
             <WorkspaceSection view={activeView} workspaceName={workspaceName} />
           )}
@@ -351,17 +386,6 @@ function FutureDashboardCard({ title, label, description, icon }: { title: strin
       <h2>{title}</h2>
       <p>{description}</p>
     </section>
-  )
-}
-
-function UsersView() {
-  return (
-    <div className="dashboard-overview">
-      <div className="content-heading">
-        <div><span className="eyebrow">ADMIN TOOLS</span><h1>Workspace members</h1><p>Member management is planned for this section.</p></div>
-      </div>
-      <FutureDashboardCard title="Members & access" label="PEOPLE & ACCESS" description="The workspace member list, roles, and access controls will appear here." icon="users" />
-    </div>
   )
 }
 
