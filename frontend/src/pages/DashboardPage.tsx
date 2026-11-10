@@ -1,6 +1,7 @@
 import { type CSSProperties, type FormEvent, type ReactNode, useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import ochivaLogo from '../assets/ochiva-logo.png'
+import ProjectsBackendView from './ProjectsBackendView'
 
 type View = 'dashboard' | 'projects' | 'users' | 'reports' | 'settings' | 'notifications' | 'chat' | 'calendar'
 type Workspace = { id: number; name: string }
@@ -8,24 +9,6 @@ type WorkspaceState = { workspaceName?: string }
 type ProjectStatus = 'In progress' | 'On hold' | 'Completed'
 type ProjectTask = { id: string; title: string; done: boolean; description?: string; dueDate?: string; assignee?: string; priority?: 'Low' | 'Medium' | 'High' }
 type Project = { id: string; name: string; description?: string; status: ProjectStatus; progress: number; deadline: string; archived: boolean; tasks?: ProjectTask[] }
-
-function getStoredProjects() {
-  try {
-    const stored = localStorage.getItem('ochiva_projects_by_workspace')
-    return stored ? JSON.parse(stored) as Record<string, Project[]> : {}
-  } catch {
-    return {}
-  }
-}
-
-function getStoredWorkers() {
-  try {
-    const stored = localStorage.getItem('ochiva_workers_by_workspace')
-    return stored ? JSON.parse(stored) as Record<string, string[]> : {}
-  } catch {
-    return {}
-  }
-}
 
 const sidebarItems: { id: View; label: string; icon: IconName }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
@@ -80,13 +63,8 @@ export default function DashboardPage() {
   const [workspaceSearch, setWorkspaceSearch] = useState('')
   const [timerRunning, setTimerRunning] = useState(false)
   const [timerSeconds, setTimerSeconds] = useState(0)
-  const [projectsByWorkspace, setProjectsByWorkspace] = useState<Record<string, Project[]>>(getStoredProjects)
-  const [workersByWorkspace, setWorkersByWorkspace] = useState<Record<string, string[]>>(getStoredWorkers)
-  const projects = projectsByWorkspace[workspaceName] ?? []
-  const workers = Array.from(new Set([
-    ...(workersByWorkspace[workspaceName] ?? []),
-    ...projects.flatMap((project) => (project.tasks ?? []).map((task) => task.assignee).filter((name): name is string => Boolean(name?.trim()))),
-  ]))
+  const [projectWorkspaceId, setProjectWorkspaceId] = useState<number | null>(null)
+  const [databaseWorkspaceIds, setDatabaseWorkspaceIds] = useState<Set<number>>(() => new Set())
 
   useEffect(() => {
     localStorage.setItem('ochiva_workspaces', JSON.stringify(workspaces))
@@ -94,12 +72,26 @@ export default function DashboardPage() {
   }, [workspaces, workspaceName])
 
   useEffect(() => {
-    localStorage.setItem('ochiva_projects_by_workspace', JSON.stringify(projectsByWorkspace))
-  }, [projectsByWorkspace])
-
-  useEffect(() => {
-    localStorage.setItem('ochiva_workers_by_workspace', JSON.stringify(workersByWorkspace))
-  }, [workersByWorkspace])
+    const token = localStorage.getItem('access_token')
+    if (!token) return
+    fetch('http://localhost:8000/api/users/me/workspaces', { headers: { Authorization: `Bearer ${token}` } })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Could not load workspaces')
+        return response.json() as Promise<{ workspace: Workspace }[]>
+      })
+      .then((memberships) => {
+        const available = memberships.map((membership) => membership.workspace)
+        if (!available.length) return
+        setWorkspaces(available)
+        setDatabaseWorkspaceIds(new Set(available.map((workspace) => workspace.id)))
+        const selected = available.find((workspace) => workspace.name === onboardingWorkspace)
+          ?? available.find((workspace) => workspace.name === workspaceName)
+          ?? available[0]
+        setWorkspaceName(selected.name)
+        setProjectWorkspaceId(selected.id)
+      })
+      .catch(() => setProjectWorkspaceId(null))
+  }, [])
 
   useEffect(() => {
     if (!timerRunning) return
@@ -114,6 +106,7 @@ export default function DashboardPage() {
     const workspace = { id: Date.now(), name }
     setWorkspaces((current) => [...current, workspace])
     setWorkspaceName(name)
+    setProjectWorkspaceId(null)
     setNewWorkspaceName('')
     setCreatingWorkspace(false)
     setWorkspaceMenuOpen(false)
@@ -127,40 +120,6 @@ export default function DashboardPage() {
   function navigateToView(view: View) {
     const destination = view === 'dashboard' ? '/dashboard' : `/${view}`
     if (location.pathname !== destination) navigate(destination)
-  }
-
-  function addProject(project: Omit<Project, 'id' | 'archived'>) {
-    setProjectsByWorkspace((current) => ({
-      ...current,
-      [workspaceName]: [...(current[workspaceName] ?? []), { ...project, id: crypto.randomUUID(), archived: false }],
-    }))
-  }
-
-  function updateProject(projectId: string, updates: Partial<Project>) {
-    setProjectsByWorkspace((current) => ({
-      ...current,
-      [workspaceName]: (current[workspaceName] ?? []).map((project) =>
-        project.id === projectId ? { ...project, ...updates } : project,
-      ),
-    }))
-  }
-
-  function deleteProject(projectId: string) {
-    setProjectsByWorkspace((current) => ({
-      ...current,
-      [workspaceName]: (current[workspaceName] ?? []).filter((project) => project.id !== projectId),
-    }))
-    navigate('/projects')
-  }
-
-  function addWorker(workerName: string) {
-    const normalizedName = workerName.trim()
-    if (!normalizedName) return
-    setWorkersByWorkspace((current) => {
-      const existing = current[workspaceName] ?? []
-      if (existing.some((worker) => worker.toLocaleLowerCase() === normalizedName.toLocaleLowerCase())) return current
-      return { ...current, [workspaceName]: [...existing, normalizedName] }
-    })
   }
 
   const formattedTime = [Math.floor(timerSeconds / 3600), Math.floor((timerSeconds % 3600) / 60), timerSeconds % 60]
@@ -194,6 +153,7 @@ export default function DashboardPage() {
                   type="button"
                   onClick={() => {
                     setWorkspaceName(workspace.name)
+                    setProjectWorkspaceId(databaseWorkspaceIds.has(workspace.id) ? workspace.id : null)
                     setWorkspaceMenuOpen(false)
                   }}
                 >
@@ -300,17 +260,8 @@ export default function DashboardPage() {
               workspaceName={workspaceName}
             />
           ) : activeView === 'projects' ? (
-            projectId ? (
-              <ProjectDetailView
-                project={projects.find((project) => project.id === projectId)}
-                workers={workers}
-                onAddWorker={addWorker}
-                onBack={() => navigate('/projects')}
-                onUpdate={(updates) => updateProject(projectId, updates)}
-                onDelete={() => deleteProject(projectId)}
-              />
-            ) : (
-              <ProjectsView projects={projects} onCreateProject={addProject} onUpdateProject={updateProject} />
+            projectWorkspaceId ? <ProjectsBackendView workspaceId={projectWorkspaceId} /> : (
+              <section className="panel project-empty-state"><h1>Projects unavailable</h1><p>{databaseWorkspaceIds.size === 0 ? 'Sign in to load a workspace and its projects.' : 'This workspace is not connected to the database yet. Select a workspace from your account to manage its projects.'}</p></section>
             )
           ) : activeView === 'users' ? (
             <UsersView />
@@ -365,7 +316,7 @@ function UsersView() {
   )
 }
 
-function ProjectsView({
+export function ProjectsView({
   projects,
   onCreateProject,
   onUpdateProject,
@@ -525,7 +476,7 @@ function ProjectsView({
   )
 }
 
-function ProjectDetailView({
+export function ProjectDetailView({
   project,
   workers,
   onAddWorker,
