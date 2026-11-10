@@ -1,6 +1,7 @@
 import { type CSSProperties, type FormEvent, type ReactNode, useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import ochivaLogo from '../assets/ochiva-logo.png'
+import StatisticsPage from '../features/statistics/StatisticsPage'
 
 type View = 'dashboard' | 'projects' | 'users' | 'reports' | 'settings' | 'notifications' | 'chat' | 'calendar'
 type Workspace = { id: number; name: string }
@@ -314,6 +315,8 @@ export default function DashboardPage() {
             )
           ) : activeView === 'users' ? (
             <UsersView />
+          ) : activeView === 'reports' ? (
+            <StatisticsPage workspaceName={workspaceName} projects={projects} />
           ) : (
             <WorkspaceSection view={activeView} workspaceName={workspaceName} />
           )}
