@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router'
 import ochivaLogo from '../assets/ochiva-logo.png'
 import { getCurrentUser, getMyWorkspaces } from '../api/users'
 import UsersPage from './UsersPage'
+import StatisticsPage from '../features/statistics/StatisticsPage'
 
 type View = 'dashboard' | 'projects' | 'users' | 'reports' | 'settings' | 'notifications' | 'chat' | 'calendar'
 type Workspace = { id: number; name: string }
@@ -349,6 +350,8 @@ export default function DashboardPage() {
             )
           ) : activeView === 'users' ? (
             <UsersPage workspaceName={workspaceName} />
+          ) : activeView === 'reports' ? (
+            <StatisticsPage workspaceName={workspaceName} projects={projects} />
           ) : (
             <WorkspaceSection view={activeView} workspaceName={workspaceName} />
           )}
