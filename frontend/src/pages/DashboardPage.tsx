@@ -4,6 +4,9 @@ import ochivaLogo from '../assets/ochiva-logo.png'
 import { getCurrentUser, getMyWorkspaces } from '../api/users'
 import UsersPage from './UsersPage'
 import StatisticsPage from '../features/statistics/StatisticsPage'
+import CalendarPage from '../features/calendar/CalendarPage'
+import { calendarMockEvents } from '../features/calendar/calendarMockData'
+import { getTaskUrgency } from '../features/calendar/calendarUtils'
 
 type View = 'dashboard' | 'projects' | 'users' | 'reports' | 'settings' | 'notifications' | 'chat' | 'calendar'
 type Workspace = { id: number; name: string }
@@ -334,6 +337,7 @@ export default function DashboardPage() {
           {activeView === 'dashboard' ? (
             <DashboardOverview
               workspaceName={workspaceName}
+              onOpenCalendar={() => navigateToView('calendar')}
             />
           ) : activeView === 'projects' ? (
             projectId ? (
@@ -352,6 +356,8 @@ export default function DashboardPage() {
             <UsersPage workspaceName={workspaceName} />
           ) : activeView === 'reports' ? (
             <StatisticsPage workspaceName={workspaceName} projects={projects} />
+          ) : activeView === 'calendar' ? (
+            <CalendarPage workspaceName={workspaceName} />
           ) : (
             <WorkspaceSection view={activeView} workspaceName={workspaceName} />
           )}
@@ -361,7 +367,7 @@ export default function DashboardPage() {
   )
 }
 
-function DashboardOverview({ workspaceName }: { workspaceName: string }) {
+function DashboardOverview({ workspaceName, onOpenCalendar }: { workspaceName: string; onOpenCalendar: () => void }) {
   return (
     <div className="dashboard-overview">
       <div className="content-heading">
@@ -376,9 +382,14 @@ function DashboardOverview({ workspaceName }: { workspaceName: string }) {
         <FutureDashboardCard title="Activity" label="TEAM PULSE" description="Team activity and active member insights will appear here." icon="dashboard" />
         <FutureDashboardCard title="Work time" label="TEAM EFFORT" description="Tracked hours and workload reports will appear here." icon="clock" />
         <FutureDashboardCard title="Manage members" label="PEOPLE & ACCESS" description="Workspace members, roles, and access controls will appear here." icon="users" />
+        <CalendarPreview onOpenCalendar={onOpenCalendar} />
       </div>
     </div>
   )
+}
+
+function CalendarPreview({ onOpenCalendar }: { onOpenCalendar: () => void }) {
+  return <section className="panel dashboard-calendar-preview" aria-labelledby="dashboard-calendar-title"><div className="dashboard-calendar-heading"><div><span className="panel-kicker">UPCOMING</span><h2 id="dashboard-calendar-title">Calendar</h2></div><button className="statistics-link-button" type="button" onClick={onOpenCalendar}>View all</button></div><div className="dashboard-calendar-events">{calendarMockEvents.slice(0, 3).map((event) => { const urgency = event.type === 'task' ? getTaskUrgency(event.date) : null; return <button className="dashboard-calendar-event" type="button" key={event.id} onClick={onOpenCalendar}><span className={`dashboard-calendar-event-date is-${event.type}${urgency ? ` is-${urgency}` : ''}`}>{new Date(`${event.date}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</span><span className="dashboard-calendar-event-copy"><strong>{event.title}</strong><small>{event.projectName}{event.time ? ` · ${event.time}` : ''}</small></span><span className={`dashboard-calendar-event-dot is-${event.type}${urgency ? ` is-${urgency}` : ''}`} /></button> })}</div></section>
 }
 
 function FutureDashboardCard({ title, label, description, icon }: { title: string; label: string; description: string; icon: IconName }) {
