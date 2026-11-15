@@ -1,7 +1,7 @@
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import ochivaLogo from '../assets/ochiva-logo.png'
-import { getCurrentUser, getMyWorkspaces } from '../api/users'
+import { ApiError, getCurrentUser, getMyWorkspaces } from '../api/users'
 import UsersPage from './UsersPage'
 import StatisticsPage from '../features/statistics/StatisticsPage'
 import CalendarPage from '../features/calendar/CalendarPage'
@@ -68,16 +68,26 @@ export default function DashboardPage() {
   const [timerRunning, setTimerRunning] = useState(false)
   const [timerSeconds, setTimerSeconds] = useState(0)
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null)
+  const [authLoading, setAuthLoading] = useState(true)
+  const [authError, setAuthError] = useState('')
   const [databaseWorkspaceIds, setDatabaseWorkspaceIds] = useState<Set<number>>(() => new Set())
   const [projectWorkspaceId, setProjectWorkspaceId] = useState<number | null>(null)
   const [statisticsProjects, setStatisticsProjects] = useState<{ id: string; name: string }[]>([])
 
   useEffect(() => {
     const token = localStorage.getItem('access_token')
-    if (!token) return
+    if (!token) {
+      navigate('/login', { replace: true })
+      return
+    }
+    const authToken = token
     const controller = new AbortController()
-    Promise.all([getCurrentUser(token, controller.signal), getMyWorkspaces(token, controller.signal)])
-      .then(([user, memberships]) => {
+    async function loadSession() {
+      try {
+        const user = await getCurrentUser(authToken, controller.signal)
+        if (controller.signal.aborted) return
+        const memberships = await getMyWorkspaces(authToken, controller.signal)
+        if (controller.signal.aborted) return
         const storedTimer = localStorage.getItem(`ochiva_work_timer_${user.id}`)
         if (storedTimer) {
           try {
@@ -99,8 +109,19 @@ export default function DashboardPage() {
           setWorkspaceName(selected.name)
           setProjectWorkspaceId(selected.id)
         }
-      })
-      .catch(() => undefined)
+      } catch (requestError) {
+        if (controller.signal.aborted) return
+        if (requestError instanceof ApiError && requestError.status === 401) {
+          localStorage.removeItem('access_token')
+          navigate('/login', { replace: true })
+          return
+        }
+        setAuthError(requestError instanceof Error ? requestError.message : 'Could not verify your session.')
+      } finally {
+        if (!controller.signal.aborted) setAuthLoading(false)
+      }
+    }
+    void loadSession()
     return () => controller.abort()
   }, [])
 
@@ -156,7 +177,7 @@ export default function DashboardPage() {
 
   function logOut() {
     localStorage.removeItem('access_token')
-    navigate('/login')
+    navigate('/login', { replace: true })
   }
 
   function navigateToView(view: View) {
@@ -167,6 +188,19 @@ export default function DashboardPage() {
   const formattedTime = [Math.floor(timerSeconds / 3600), Math.floor((timerSeconds % 3600) / 60), timerSeconds % 60]
     .map((value) => String(value).padStart(2, '0'))
     .join(':')
+
+  if (authLoading) {
+    return <main className="admin-shell" role="status">Checking your session…</main>
+  }
+
+  if (authError) {
+    return (
+      <main className="admin-shell" role="alert">
+        <p>{authError}</p>
+        <Link to="/login">Return to Login</Link>
+      </main>
+    )
+  }
 
   return (
     <main className="admin-shell">
