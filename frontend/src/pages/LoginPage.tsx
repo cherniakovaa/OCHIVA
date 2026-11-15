@@ -26,7 +26,8 @@ export default function LoginPage() {
 
     setIsLoading(true)
     try {
-      const response = await fetch('http://localhost:8000/api/auth/login', {
+      const apiBaseUrl = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
+      const response = await fetch(`${apiBaseUrl}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifier, password }),
@@ -40,7 +41,7 @@ export default function LoginPage() {
 
       const data = await response.json()
       localStorage.setItem('access_token', data.access_token)
-      navigate('/')
+      navigate('/dashboard', { replace: true })
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Something went wrong. Please try again.')
     } finally {
