@@ -23,6 +23,9 @@ class User(Base):
         nullable=False,
     )
 
+    first_name: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    last_name: Mapped[str | None] = mapped_column(String(80), nullable=True)
+
     password_hash: Mapped[str] = mapped_column(
         String(255),
         nullable=False,
@@ -39,4 +42,9 @@ class User(Base):
         default=datetime.utcnow,
         onupdate=datetime.utcnow,
         nullable=False,
+    )
+
+    last_login_at: Mapped[datetime | None] = mapped_column(
+        DateTime,
+        nullable=True,
     )

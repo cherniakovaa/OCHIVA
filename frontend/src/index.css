@@ -458,6 +458,7 @@ button { color: inherit; }
 .workspace-role-badge { display: inline-flex; min-height: 24px; align-items: center; padding: 0 10px; border: 1px solid rgba(255,215,166,.32); border-radius: 99px; color: #f0c99e; background: rgba(255,215,166,.07); font-size: 10px; font-weight: 600; }
 .workspace-role-badge.member { border-color: rgba(131,199,205,.3); color: #a9d4d7; background: rgba(131,199,205,.07); }
 .users-status { display: inline-flex; min-height: 24px; align-items: center; padding: 0 10px; border: 1px solid rgba(179,177,184,.4); border-radius: 99px; color: #aaa8b0; background: rgba(151,149,157,.1); font-size: 10px; }
+.users-status.is-active { border-color: rgba(0, 196, 83, .65); color: #49df83; background: rgba(0, 196, 83, .1); }
 .users-state { min-height: 190px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; text-align: center; }
 .users-state h2 { margin: 0 0 6px; color: #eeebf0; font-size: 15px; font-weight: 550; }
 .users-state p { max-width: 500px; margin: 0; color: #9c9aa6; font-size: 11px; line-height: 1.6; }
@@ -482,6 +483,8 @@ button { color: inherit; }
 .users-invite-workspace { display: grid; gap: 4px; margin-top: 5px; padding: 9px 10px; border-radius: 6px; color: #9c9aa6; background: rgba(255,255,255,.035); font-size: 10px; }
 .users-invite-workspace strong { color: #e4e1e8; font-weight: 500; }
 .users-invite-error { margin: 0; color: #ff9a8b; font-size: 10px; }
+.users-success { margin: 0; color: #72e69c; font-size: 12px; }
+.auth-success { color: #72e69c; }
 .project-summary-card { min-height: 145px; padding: 14px 16px; }
 .project-summary-card h2 { margin: 0; color: #f1eff1; font-size: 14px; font-weight: 600; }
 .project-summary-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

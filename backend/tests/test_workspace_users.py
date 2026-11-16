@@ -1,0 +1,223 @@
+import os
+import unittest
+from datetime import datetime
+from urllib.parse import urlparse
+from unittest.mock import patch
+
+os.environ.setdefault("POSTGRES_HOST", "localhost")
+os.environ.setdefault("POSTGRES_DB", "ochiva_test")
+os.environ.setdefault("POSTGRES_USER", "ochiva_test")
+os.environ.setdefault("POSTGRES_PASSWORD", "test")
+os.environ.setdefault("POSTGRES_PORT", "5432")
+os.environ.setdefault("JWT_SECRET_KEY", "test-only-secret")
+
+from fastapi import HTTPException
+from sqlalchemy import create_engine, func, select
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
+
+from app.api.auth import register_with_invitation
+from app.api.workspace_users import (
+    accept_invitation,
+    create_invitation,
+    remove_workspace_member,
+    revoke_invitation,
+    update_workspace_member_role,
+    validate_invitation,
+    workspace_activity_stats,
+)
+from app.core.email import EmailNotConfiguredError
+from app.core.security import hash_password
+from app.db.base import Base
+from app.models.invitation import WorkspaceInvitation
+from app.models.project import Project
+from app.models.project_member import ProjectMember
+from app.models.user import User
+from app.models.workspace import Workspace
+from app.models.workspace_member import WorkspaceMember
+from app.schemas.user import UserCreateWithInvitation
+from app.schemas.workspace_users import InvitationCreate, RoleUpdate
+
+
+class WorkspaceUsersTest(unittest.TestCase):
+    def setUp(self):
+        self.engine = create_engine(
+            "sqlite+pysqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        Base.metadata.create_all(self.engine)
+        self.db = Session(self.engine)
+        self.admin = self.make_user("admin", "admin@example.com")
+        self.member = self.make_user("member", "member@example.com")
+        self.workspace = Workspace(name="Test Workspace", created_by=self.admin.id)
+        self.db.add(self.workspace)
+        self.db.flush()
+        self.admin_membership = WorkspaceMember(
+            workspace_id=self.workspace.id, user_id=self.admin.id, role="Admin"
+        )
+        self.member_membership = WorkspaceMember(
+            workspace_id=self.workspace.id, user_id=self.member.id, role="Member"
+        )
+        self.db.add_all([self.admin_membership, self.member_membership])
+        self.db.commit()
+
+    def tearDown(self):
+        self.db.close()
+        Base.metadata.drop_all(self.engine)
+        self.engine.dispose()
+
+    def make_user(self, username: str, email: str) -> User:
+        user = User(username=username, email=email, password_hash=hash_password("Validpass1!"))
+        self.db.add(user)
+        self.db.flush()
+        return user
+
+    def create_invite(self, email: str):
+        with patch("app.api.workspace_users.send_workspace_invitation") as send_email:
+            result = create_invitation(
+                self.workspace.id,
+                InvitationCreate(email=email),
+                self.admin,
+                self.db,
+            )
+        return result, urlparse(send_email.call_args.kwargs["invitation_url"]).path.rsplit("/", 1)[-1]
+
+    def test_workspace_activity_uses_membership_and_real_logins(self):
+        self.admin.last_login_at = datetime.utcnow()
+        stats = workspace_activity_stats(self.workspace.id, self.admin, self.db)
+        self.assertEqual(stats["member_count"], 2)
+        self.assertEqual(stats["recently_active_count"], 1)
+        self.assertEqual(stats["role_counts"], {"Admin": 1, "Member": 1})
+
+    def test_member_cannot_create_invitation(self):
+        with self.assertRaises(HTTPException) as raised:
+            create_invitation(
+                self.workspace.id,
+                InvitationCreate(email="new@example.com"),
+                self.member,
+                self.db,
+            )
+        self.assertEqual(raised.exception.status_code, 403)
+
+    def test_invitation_is_not_left_pending_when_email_is_not_configured(self):
+        with patch(
+            "app.api.workspace_users.send_workspace_invitation",
+            side_effect=EmailNotConfiguredError("Email delivery is not configured"),
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                create_invitation(
+                    self.workspace.id,
+                    InvitationCreate(email="new@example.com"),
+                    self.admin,
+                    self.db,
+                )
+        self.assertEqual(raised.exception.status_code, 503)
+        invitation = self.db.scalar(select(WorkspaceInvitation).where(
+            WorkspaceInvitation.email == "new@example.com"
+        ))
+        self.assertEqual(invitation.status, "Revoked")
+
+    def test_new_invited_user_registers_as_workspace_member(self):
+        _, token = self.create_invite("new@example.com")
+        invitation_info = validate_invitation(token, self.db)
+        self.assertEqual(invitation_info["workspace_name"], self.workspace.name)
+
+        user = register_with_invitation(
+            UserCreateWithInvitation(
+                username="newperson",
+                email="new@example.com",
+                password="Validpass1!",
+                token=token,
+                first_name="New",
+                last_name="Person",
+            ),
+            self.db,
+        )
+
+        membership = self.db.scalar(select(WorkspaceMember).where(
+            WorkspaceMember.workspace_id == self.workspace.id,
+            WorkspaceMember.user_id == user.id,
+        ))
+        invitation = self.db.scalar(select(WorkspaceInvitation).where(
+            WorkspaceInvitation.email == "new@example.com"
+        ))
+        self.assertIsNotNone(membership)
+        self.assertEqual(membership.role, "Member")
+        self.assertEqual(user.first_name, "New")
+        self.assertEqual(user.last_name, "Person")
+        self.assertEqual(invitation.status, "Accepted")
+        self.assertEqual(self.db.scalar(select(WorkspaceMember).where(
+            WorkspaceMember.user_id == user.id, WorkspaceMember.role == "Admin"
+        )).role, "Admin")
+
+    def test_existing_invited_user_can_accept_and_repeat_safely(self):
+        existing_user = self.make_user("existing", "existing@example.com")
+        _, token = self.create_invite("existing@example.com")
+        self.assertEqual(accept_invitation(token, existing_user, self.db)["message"], "Invitation accepted")
+        self.assertEqual(accept_invitation(token, existing_user, self.db)["message"], "Invitation already accepted")
+        self.assertEqual(self.db.scalar(select(func.count()).select_from(WorkspaceMember).where(
+            WorkspaceMember.workspace_id == self.workspace.id,
+            WorkspaceMember.user_id == existing_user.id,
+        )), 1)
+
+    def test_last_admin_cannot_be_demoted_or_removed(self):
+        self.db.delete(self.member_membership)
+        self.db.commit()
+        with self.assertRaises(HTTPException) as demotion:
+            update_workspace_member_role(
+                self.workspace.id,
+                self.admin_membership.id,
+                RoleUpdate(role="Member"),
+                self.admin,
+                self.db,
+            )
+        self.assertEqual(demotion.exception.status_code, 409)
+        with self.assertRaises(HTTPException) as removal:
+            remove_workspace_member(self.workspace.id, self.admin_membership.id, self.admin, self.db)
+        self.assertEqual(removal.exception.status_code, 409)
+
+    def test_admin_can_remove_membership_without_deleting_account(self):
+        project = Project(
+            workspace_id=self.workspace.id,
+            name="Scoped project",
+            created_by=self.admin.id,
+        )
+        self.db.add(project)
+        self.db.flush()
+        project_membership = ProjectMember(
+            project_id=project.id,
+            user_id=self.member.id,
+            role="Employee",
+        )
+        self.db.add(project_membership)
+        self.db.commit()
+        project_membership_id = project_membership.id
+        remove_workspace_member(self.workspace.id, self.member_membership.id, self.admin, self.db)
+        self.assertIsNone(self.db.scalar(select(WorkspaceMember).where(
+            WorkspaceMember.workspace_id == self.workspace.id,
+            WorkspaceMember.user_id == self.member.id,
+        )))
+        self.assertIsNotNone(self.db.get(User, self.member.id))
+        self.assertIsNone(self.db.get(ProjectMember, project_membership_id))
+
+    def test_revoked_and_expired_invitations_are_rejected(self):
+        created, revoked_token = self.create_invite("revoked@example.com")
+        revoke_invitation(self.workspace.id, created["id"], self.admin, self.db)
+        with self.assertRaises(HTTPException) as revoked:
+            validate_invitation(revoked_token, self.db)
+        self.assertEqual(revoked.exception.status_code, 410)
+
+        _, expired_token = self.create_invite("expired@example.com")
+        expired = self.db.scalar(select(WorkspaceInvitation).where(
+            WorkspaceInvitation.email == "expired@example.com"
+        ))
+        expired.expires_at = datetime(2000, 1, 1)
+        self.db.commit()
+        with self.assertRaises(HTTPException) as expiry:
+            validate_invitation(expired_token, self.db)
+        self.assertEqual(expiry.exception.status_code, 410)
+        self.db.refresh(expired)
+        self.assertEqual(expired.status, "Expired")
+if __name__ == "__main__":
+    unittest.main()

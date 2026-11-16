@@ -341,7 +341,7 @@ export default function DashboardPage() {
               <section className="panel project-empty-state"><h1>Workspace unavailable</h1><p>Sign in and select a workspace to load its projects.</p></section>
             )
           ) : activeView === 'users' ? (
-            <UsersPage workspaceName={workspaceName} />
+            <UsersPage workspaceName={workspaceName} workspaceId={workspaces.find((workspace) => workspace.name === workspaceName)?.id} />
           ) : activeView === 'reports' ? (
             <StatisticsPage workspaceName={workspaceName} projects={statisticsProjects} />
           ) : activeView === 'calendar' ? (
