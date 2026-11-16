@@ -24,12 +24,28 @@ class UserCreate(BaseModel):
         return value
 
 
+class UserCreateWithInvitation(UserCreate):
+    token: str = Field(min_length=20, max_length=200)
+    first_name: str = Field(min_length=1, max_length=80)
+    last_name: str = Field(min_length=1, max_length=80)
+
+    @field_validator("first_name", "last_name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Name cannot be empty")
+        return value
+
+
 class UserResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     username: str
     email: EmailStr
+    first_name: str | None
+    last_name: str | None
     created_at: datetime
     updated_at: datetime
 

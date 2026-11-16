@@ -1,0 +1,377 @@
+from datetime import datetime, timedelta
+import smtplib
+import hashlib
+import secrets
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import delete, func, select
+from sqlalchemy.orm import Session
+
+from app.api.dependencies import get_current_user
+from app.core.config import settings
+from app.core.email import EmailNotConfiguredError, send_workspace_invitation
+from app.db.session import get_db
+from app.models.invitation import WorkspaceInvitation
+from app.models.project import Project
+from app.models.project_member import ProjectMember
+from app.models.user import User
+from app.models.workspace import Workspace
+from app.models.workspace_member import WorkspaceMember
+from app.schemas.workspace_users import (
+    InvitationCreate,
+    InvitationCreated,
+    InvitationResponse,
+    InvitationValidation,
+    RoleUpdate,
+    TimeSpentStats,
+    WorkspaceActivityStats,
+    WorkspaceMemberResponse,
+)
+from app.schemas.workspace_users import InvitationAcceptance
+
+router = APIRouter(tags=["workspace users"])
+TOKEN_LIFETIME = timedelta(days=7)
+RECENT_ACTIVITY_DAYS = 30
+
+
+def _member_or_404(db: Session, workspace_id: int, user_id: int) -> WorkspaceMember:
+    member = db.scalar(select(WorkspaceMember).where(
+        WorkspaceMember.workspace_id == workspace_id,
+        WorkspaceMember.user_id == user_id,
+    ))
+    if member is None:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    return member
+
+
+def _require_admin(db: Session, workspace_id: int, user_id: int) -> WorkspaceMember:
+    member = _member_or_404(db, workspace_id, user_id)
+    if member.role != "Admin":
+        raise HTTPException(status_code=403, detail="Workspace Admin role required")
+    return member
+
+
+def _lock_admin_change(db: Session, workspace_id: int, user_id: int) -> None:
+    workspace = db.scalar(
+        select(Workspace).where(Workspace.id == workspace_id).with_for_update()
+    )
+    if workspace is None:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    _require_admin(db, workspace_id, user_id)
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _get_invitation(db: Session, token: str, *, require_pending: bool = True) -> WorkspaceInvitation:
+    invitation = db.scalar(select(WorkspaceInvitation).where(
+        WorkspaceInvitation.token_hash == _token_hash(token)
+    ))
+    if invitation is None:
+        raise HTTPException(status_code=404, detail="Invitation is invalid")
+    if invitation.status == "Pending" and invitation.expires_at <= datetime.utcnow():
+        invitation.status = "Expired"
+        db.commit()
+    if require_pending and invitation.status != "Pending":
+        raise HTTPException(status_code=410, detail=f"Invitation is {invitation.status.lower()}")
+    return invitation
+
+
+@router.get("/api/workspaces/{workspace_id}/members", response_model=list[WorkspaceMemberResponse])
+def list_workspace_members(
+    workspace_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _member_or_404(db, workspace_id, current_user.id)
+    rows = db.execute(
+        select(WorkspaceMember, User)
+        .join(User, User.id == WorkspaceMember.user_id)
+        .where(WorkspaceMember.workspace_id == workspace_id)
+        .order_by(func.lower(User.username), User.id)
+    ).all()
+    return [
+        {
+            "id": membership.id,
+            "user_id": user.id,
+            "username": user.username,
+            "first_name": user.first_name,
+            "last_name": user.last_name,
+            "email": user.email,
+            "role": membership.role,
+            "joined_at": membership.joined_at,
+            "last_login_at": user.last_login_at,
+        }
+        for membership, user in rows
+    ]
+
+
+@router.get("/api/workspaces/{workspace_id}/members/{member_id}", response_model=WorkspaceMemberResponse)
+def get_workspace_member(
+    workspace_id: int,
+    member_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _member_or_404(db, workspace_id, current_user.id)
+    row = db.execute(
+        select(WorkspaceMember, User)
+        .join(User, User.id == WorkspaceMember.user_id)
+        .where(WorkspaceMember.workspace_id == workspace_id, WorkspaceMember.id == member_id)
+    ).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Workspace member not found")
+    membership, user = row
+    return {
+        "id": membership.id,
+        "user_id": user.id,
+        "username": user.username,
+        "first_name": user.first_name,
+        "last_name": user.last_name,
+        "email": user.email,
+        "role": membership.role,
+        "joined_at": membership.joined_at,
+        "last_login_at": user.last_login_at,
+    }
+
+
+@router.patch("/api/workspaces/{workspace_id}/members/{member_id}/role", response_model=WorkspaceMemberResponse)
+def update_workspace_member_role(
+    workspace_id: int,
+    member_id: int,
+    payload: RoleUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _lock_admin_change(db, workspace_id, current_user.id)
+    membership = db.scalar(select(WorkspaceMember).where(
+        WorkspaceMember.workspace_id == workspace_id,
+        WorkspaceMember.id == member_id,
+    ))
+    if membership is None:
+        raise HTTPException(status_code=404, detail="Workspace member not found")
+    if membership.role == "Admin" and payload.role != "Admin":
+        admins = db.scalar(select(func.count()).select_from(WorkspaceMember).where(
+            WorkspaceMember.workspace_id == workspace_id,
+            WorkspaceMember.role == "Admin",
+        )) or 0
+        if admins <= 1:
+            raise HTTPException(status_code=409, detail="The last Workspace Admin cannot be demoted")
+    membership.role = payload.role
+    db.commit()
+    return get_workspace_member(workspace_id, member_id, current_user, db)
+
+
+@router.delete("/api/workspaces/{workspace_id}/members/{member_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_workspace_member(
+    workspace_id: int,
+    member_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _lock_admin_change(db, workspace_id, current_user.id)
+    membership = db.scalar(select(WorkspaceMember).where(
+        WorkspaceMember.workspace_id == workspace_id,
+        WorkspaceMember.id == member_id,
+    ))
+    if membership is None:
+        raise HTTPException(status_code=404, detail="Workspace member not found")
+    if membership.role == "Admin":
+        admins = db.scalar(select(func.count()).select_from(WorkspaceMember).where(
+            WorkspaceMember.workspace_id == workspace_id,
+            WorkspaceMember.role == "Admin",
+        )) or 0
+        if admins <= 1:
+            raise HTTPException(status_code=409, detail="The last Workspace Admin cannot be removed")
+    project_ids = select(Project.id).where(Project.workspace_id == workspace_id)
+    db.execute(delete(ProjectMember).where(
+        ProjectMember.project_id.in_(project_ids),
+        ProjectMember.user_id == membership.user_id,
+    ))
+    db.delete(membership)
+    db.commit()
+
+
+@router.post("/api/workspaces/{workspace_id}/invitations", response_model=InvitationCreated, status_code=201)
+def create_invitation(
+    workspace_id: int,
+    payload: InvitationCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _require_admin(db, workspace_id, current_user.id)
+    email = str(payload.email).strip().lower()
+    if db.scalar(select(WorkspaceMember.id).join(User).where(
+        WorkspaceMember.workspace_id == workspace_id, func.lower(User.email) == email
+    )):
+        raise HTTPException(status_code=409, detail="This user is already a Workspace member")
+    existing = db.scalar(select(WorkspaceInvitation).where(
+        WorkspaceInvitation.workspace_id == workspace_id,
+        func.lower(WorkspaceInvitation.email) == email,
+        WorkspaceInvitation.status == "Pending",
+    ))
+    if existing and existing.expires_at > datetime.utcnow():
+        raise HTTPException(status_code=409, detail="A pending invitation already exists for this email")
+    if existing:
+        existing.status = "Expired"
+    token = secrets.token_urlsafe(32)
+    invitation = WorkspaceInvitation(
+        workspace_id=workspace_id,
+        email=email,
+        invited_by=current_user.id,
+        token_hash=_token_hash(token),
+        status="Pending",
+        expires_at=datetime.utcnow() + TOKEN_LIFETIME,
+    )
+    db.add(invitation)
+    db.commit()
+    db.refresh(invitation)
+    invitation_url = f"{settings.frontend_url.rstrip('/')}/invite/{token}"
+    workspace = db.get(Workspace, workspace_id)
+    try:
+        send_workspace_invitation(
+            recipient=email,
+            workspace_name=workspace.name if workspace else "OCHIVA Workspace",
+            invitation_url=invitation_url,
+        )
+    except EmailNotConfiguredError as exc:
+        invitation.status = "Revoked"
+        db.commit()
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except (OSError, smtplib.SMTPException) as exc:
+        invitation.status = "Revoked"
+        db.commit()
+        raise HTTPException(status_code=502, detail="Invitation email could not be delivered. Check SMTP settings and try again.") from exc
+    return {
+        "id": invitation.id,
+        "workspace_id": workspace_id,
+        "email": invitation.email,
+        "status": invitation.status,
+        "created_at": invitation.created_at,
+        "expires_at": invitation.expires_at,
+        "email_sent": True,
+    }
+
+
+@router.get("/api/workspaces/{workspace_id}/invitations", response_model=list[InvitationResponse])
+def list_invitations(
+    workspace_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _require_admin(db, workspace_id, current_user.id)
+    invitations = db.scalars(select(WorkspaceInvitation).where(
+        WorkspaceInvitation.workspace_id == workspace_id
+    ).order_by(WorkspaceInvitation.created_at.desc())).all()
+    now = datetime.utcnow()
+    for item in invitations:
+        if item.status == "Pending" and item.expires_at <= now:
+            item.status = "Expired"
+    db.commit()
+    return invitations
+
+
+@router.post("/api/workspaces/{workspace_id}/invitations/{invitation_id}/revoke", response_model=InvitationResponse)
+def revoke_invitation(
+    workspace_id: int,
+    invitation_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _require_admin(db, workspace_id, current_user.id)
+    invitation = db.scalar(select(WorkspaceInvitation).where(
+        WorkspaceInvitation.workspace_id == workspace_id,
+        WorkspaceInvitation.id == invitation_id,
+    ))
+    if invitation is None:
+        raise HTTPException(status_code=404, detail="Invitation not found")
+    if invitation.status != "Pending":
+        raise HTTPException(status_code=409, detail=f"Invitation is already {invitation.status.lower()}")
+    invitation.status = "Revoked"
+    db.commit()
+    db.refresh(invitation)
+    return invitation
+
+
+@router.get("/api/invitations/{token}", response_model=InvitationValidation)
+def validate_invitation(token: str, db: Session = Depends(get_db)):
+    invitation = _get_invitation(db, token)
+    workspace = db.get(Workspace, invitation.workspace_id)
+    if workspace is None:
+        raise HTTPException(status_code=410, detail="Invitation workspace is no longer available")
+    return {
+        "workspace_id": workspace.id,
+        "workspace_name": workspace.name,
+        "email": invitation.email,
+        "expires_at": invitation.expires_at,
+        "status": invitation.status,
+    }
+
+
+@router.post("/api/invitations/{token}/accept", response_model=InvitationAcceptance)
+def accept_invitation(
+    token: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    invitation = _get_invitation(db, token, require_pending=False)
+    if current_user.email.lower() != invitation.email.lower():
+        raise HTTPException(status_code=403, detail="Sign in with the email address invited to this Workspace")
+    membership = db.scalar(select(WorkspaceMember).where(
+        WorkspaceMember.workspace_id == invitation.workspace_id,
+        WorkspaceMember.user_id == current_user.id,
+    ))
+    if invitation.status == "Accepted":
+        if membership is None:
+            raise HTTPException(status_code=410, detail="Invitation has already been used")
+        return {"message": "Invitation already accepted"}
+    if invitation.status != "Pending":
+        raise HTTPException(status_code=410, detail=f"Invitation is {invitation.status.lower()}")
+    if membership is None:
+        db.add(WorkspaceMember(
+            workspace_id=invitation.workspace_id,
+            user_id=current_user.id,
+            role="Member",
+        ))
+    invitation.status = "Accepted"
+    invitation.accepted_at = datetime.utcnow()
+    db.commit()
+    return {"message": "Invitation accepted"}
+
+
+@router.get("/api/workspaces/{workspace_id}/stats/activity", response_model=WorkspaceActivityStats)
+def workspace_activity_stats(
+    workspace_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _member_or_404(db, workspace_id, current_user.id)
+    memberships = db.execute(
+        select(WorkspaceMember.role, User.last_login_at)
+        .join(User, User.id == WorkspaceMember.user_id)
+        .where(WorkspaceMember.workspace_id == workspace_id)
+    ).all()
+    cutoff = datetime.utcnow() - timedelta(days=RECENT_ACTIVITY_DAYS)
+    counts = {"Admin": 0, "Member": 0}
+    recently_active = 0
+    for role, last_login_at in memberships:
+        counts[role] = counts.get(role, 0) + 1
+        if last_login_at is not None and last_login_at >= cutoff:
+            recently_active += 1
+    return {
+        "member_count": len(memberships),
+        "recently_active_count": recently_active,
+        "role_counts": counts,
+    }
+
+
+@router.get("/api/workspaces/{workspace_id}/stats/time", response_model=TimeSpentStats)
+def workspace_time_stats(
+    workspace_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _member_or_404(db, workspace_id, current_user.id)
+    # Time entries are not part of the current database schema yet.
+    return {"tracking_available": False, "entries": []}

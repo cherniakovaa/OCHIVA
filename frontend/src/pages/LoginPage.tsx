@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import ochivaLogo from '../assets/ochiva-logo.png'
+import { acceptInvitation } from '../api/users'
 
 type LoginField = 'identifier' | 'password'
 type FieldErrors = Partial<Record<LoginField, string>>
@@ -26,7 +27,8 @@ export default function LoginPage() {
 
     setIsLoading(true)
     try {
-      const response = await fetch('http://localhost:8000/api/auth/login', {
+      const apiBaseUrl = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
+      const response = await fetch(`${apiBaseUrl}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifier, password }),
@@ -40,7 +42,11 @@ export default function LoginPage() {
 
       const data = await response.json()
       localStorage.setItem('access_token', data.access_token)
-      navigate('/')
+      const invitationToken = new URLSearchParams(window.location.search).get('invitationToken')
+      if (invitationToken) {
+        await acceptInvitation(invitationToken, data.access_token)
+      }
+      navigate('/dashboard', { replace: true })
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Something went wrong. Please try again.')
     } finally {
