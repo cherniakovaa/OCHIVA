@@ -6,6 +6,8 @@ export interface ApiUser {
   email: string
   created_at: string
   updated_at: string
+  last_login_at?: string | null
+  avatar_url?: string | null
 }
 
 export interface ApiWorkspace {
@@ -49,6 +51,28 @@ export interface ApiWorkspaceStats {
   role_counts: Record<string, number>
 }
 
+export interface ApiWorkspaceSettings extends ApiWorkspace {
+  current_user_role: 'Admin' | 'Member'
+  member_count: number
+  admin_count: number
+  regular_member_count: number
+  pending_invitation_count: number | null
+}
+
+export interface ApiNotificationPreferences {
+  task_assignments: boolean
+  task_status_changes: boolean
+  tasks_returned_for_correction: boolean
+  deadline_reminders: boolean
+  meetings: boolean
+  project_membership_changes: boolean
+  workspace_invitations: boolean
+}
+
+export interface ApiUserPreferences {
+  notifications: ApiNotificationPreferences
+}
+
 export class ApiError extends Error {
   constructor(message: string, readonly status?: number) {
     super(message)
@@ -64,7 +88,7 @@ async function request<T>(path: string, token?: string, init: RequestInit = {}):
     response = await fetch(`${API_BASE_URL}${path}`, {
       ...init,
       headers: {
-        ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(init.body && !(init.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...init.headers,
       },
@@ -95,8 +119,67 @@ export function getCurrentUser(token: string, signal?: AbortSignal) {
   return request<ApiUser>('/api/users/me', token, { signal })
 }
 
+export function uploadCurrentAvatar(file: File, token: string) {
+  const form = new FormData()
+  form.append('file', file)
+  return request<ApiUser>('/api/users/me/avatar', token, { method: 'POST', body: form })
+}
+
+export function deleteCurrentAvatar(token: string) {
+  return request<ApiUser>('/api/users/me/avatar', token, { method: 'DELETE' })
+}
+
+export async function fetchCurrentAvatar(token: string, signal?: AbortSignal): Promise<Blob> {
+  let response: Response
+  try {
+    response = await fetch(`${API_BASE_URL}/api/users/me/avatar`, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store',
+      signal,
+    })
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error
+    throw new ApiError('Could not connect to the server. Check your connection and try again.')
+  }
+  if (!response.ok) {
+    let message = response.status === 401 ? 'Your session has expired. Please sign in again.' : 'Could not load the profile photo.'
+    try {
+      const data = await response.json() as { detail?: string }
+      if (data.detail) message = data.detail
+    } catch { /* Use the safe default message. */ }
+    throw new ApiError(message, response.status)
+  }
+  return response.blob()
+}
+
 export function getMyWorkspaces(token: string, signal?: AbortSignal) {
   return request<ApiWorkspaceMembership[]>('/api/users/me/workspaces', token, { signal })
+}
+
+export function updateCurrentUser(payload: Pick<ApiUser, 'first_name' | 'last_name'>, token: string) {
+  return request<ApiUser>('/api/users/me', token, { method: 'PATCH', body: JSON.stringify(payload) })
+}
+
+export function changeCurrentUserPassword(payload: { current_password: string; new_password: string }, token: string) {
+  return request<void>('/api/users/me/change-password', token, { method: 'POST', body: JSON.stringify(payload) })
+}
+
+export function getUserPreferences(token: string, signal?: AbortSignal) {
+  return request<ApiUserPreferences>('/api/users/me/preferences', token, { signal })
+}
+
+export function updateUserPreferences(payload: ApiUserPreferences, token: string) {
+  return request<ApiUserPreferences>('/api/users/me/preferences', token, { method: 'PATCH', body: JSON.stringify(payload) })
+}
+
+export function getWorkspaceSettings(workspaceId: number, token: string, signal?: AbortSignal) {
+  return request<ApiWorkspaceSettings>(`/api/workspaces/${workspaceId}`, token, { signal })
+}
+
+export function updateWorkspaceSettings(workspaceId: number, name: string, token: string) {
+  return request<ApiWorkspaceSettings>(`/api/workspaces/${workspaceId}`, token, {
+    method: 'PATCH', body: JSON.stringify({ name }),
+  })
 }
 
 export function getWorkspaceMembers(workspaceId: number, token: string, signal?: AbortSignal) {

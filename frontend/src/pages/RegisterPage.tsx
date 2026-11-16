@@ -2,7 +2,7 @@ import { type FormEvent, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import ochivaLogo from '../assets/ochiva-logo.png'
 
-type RegisterField = 'username' | 'email' | 'password'
+type RegisterField = 'first_name' | 'last_name' | 'username' | 'email' | 'password'
 type FieldErrors = Partial<Record<RegisterField, string>>
 
 function validateUsername(value: string) {
@@ -31,6 +31,8 @@ function validatePassword(value: string) {
 
 export default function RegisterPage() {
   const navigate = useNavigate()
+  const [firstName, setFirstName] = useState('')
+  const [lastName, setLastName] = useState('')
   const [username, setUsername] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -39,7 +41,13 @@ export default function RegisterPage() {
   const [isLoading, setIsLoading] = useState(false)
 
   function updateFieldError(field: RegisterField, value: string) {
-    const validators = { username: validateUsername, email: validateEmail, password: validatePassword }
+    const validators = {
+      first_name: (value: string) => value.trim() ? '' : 'First name is required.',
+      last_name: (value: string) => value.trim() ? '' : 'Last name is required.',
+      username: validateUsername,
+      email: validateEmail,
+      password: validatePassword,
+    }
     const message = validators[field](value)
     setFieldErrors((current) => ({ ...current, [field]: message || undefined }))
   }
@@ -48,6 +56,8 @@ export default function RegisterPage() {
     event.preventDefault()
 
     const nextErrors: FieldErrors = {
+      first_name: firstName.trim() ? undefined : 'First name is required.',
+      last_name: lastName.trim() ? undefined : 'Last name is required.',
       username: validateUsername(username),
       email: validateEmail(email),
       password: validatePassword(password),
@@ -61,7 +71,7 @@ export default function RegisterPage() {
       const response = await fetch('http://localhost:8000/api/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, email, password }),
+        body: JSON.stringify({ first_name: firstName.trim(), last_name: lastName.trim(), username, email, password }),
       })
 
       if (!response.ok) {
@@ -100,6 +110,17 @@ export default function RegisterPage() {
 
         <form className="auth-form" onSubmit={handleSubmit} noValidate>
           {error && <p className="auth-error" data-testid="register-error" role="alert">{error}</p>}
+
+          <div className="auth-field">
+            <label htmlFor="register-first-name">First name <span className="required-mark" aria-hidden="true">*</span></label>
+            <input id="register-first-name" name="first_name" autoComplete="given-name" value={firstName} onChange={(event) => { setFirstName(event.currentTarget.value); updateFieldError('first_name', event.currentTarget.value) }} aria-invalid={Boolean(fieldErrors.first_name)} required />
+            {fieldErrors.first_name && <p className="field-error" role="alert">{fieldErrors.first_name}</p>}
+          </div>
+          <div className="auth-field">
+            <label htmlFor="register-last-name">Last name <span className="required-mark" aria-hidden="true">*</span></label>
+            <input id="register-last-name" name="last_name" autoComplete="family-name" value={lastName} onChange={(event) => { setLastName(event.currentTarget.value); updateFieldError('last_name', event.currentTarget.value) }} aria-invalid={Boolean(fieldErrors.last_name)} required />
+            {fieldErrors.last_name && <p className="field-error" role="alert">{fieldErrors.last_name}</p>}
+          </div>
 
           <div className="auth-field">
             <label htmlFor="register-username">

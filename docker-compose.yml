@@ -37,6 +37,7 @@ services:
       JWT_SECRET_KEY: ${JWT_SECRET_KEY}
       JWT_ACCESS_TOKEN_EXPIRE_MINUTES: ${JWT_ACCESS_TOKEN_EXPIRE_MINUTES}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
+      MEDIA_ROOT: /app/media
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USERNAME: ${SMTP_USERNAME:-}
@@ -47,6 +48,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    volumes:
+      - ochiva_media:/app/media
   frontend:
     build:
       context: ./frontend
@@ -56,3 +59,4 @@ services:
       - "5173:5173"
 volumes:
   postgres_data:
+  ochiva_media:

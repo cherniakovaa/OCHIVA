@@ -1,0 +1,375 @@
+import { type ChangeEvent, type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router'
+import {
+  changeCurrentUserPassword,
+  deleteCurrentAvatar,
+  uploadCurrentAvatar,
+  getUserPreferences,
+  getWorkspaceSettings,
+  updateCurrentUser,
+  updateUserPreferences,
+  updateWorkspaceSettings,
+  type ApiNotificationPreferences,
+  type ApiUser,
+  type ApiWorkspaceSettings,
+} from '../api/users'
+import UserAvatar from '../components/UserAvatar'
+
+type Section = 'general' | 'members' | 'roles' | 'profile' | 'security' | 'notifications' | 'appearance'
+type Props = {
+  workspaceId?: number
+  workspaceName: string
+  currentUser: ApiUser
+  onUserUpdated: (user: ApiUser) => void
+  onWorkspaceUpdated: (workspace: ApiWorkspaceSettings) => void
+}
+
+const sections: { group: string; label: string; id: Section; path: string }[] = [
+  { group: 'Workspace Settings', label: 'General', id: 'general', path: '/settings/workspace/general' },
+  { group: 'Workspace Settings', label: 'Members & Invitations', id: 'members', path: '/settings/workspace/members' },
+  { group: 'Workspace Settings', label: 'Roles & Permissions', id: 'roles', path: '/settings/workspace/roles' },
+  { group: 'My Account', label: 'Personal Information', id: 'profile', path: '/settings/account' },
+  { group: 'My Account', label: 'Security', id: 'security', path: '/settings/account/security' },
+  { group: 'My Account', label: 'Notifications', id: 'notifications', path: '/settings/account/notifications' },
+  { group: 'My Account', label: 'Appearance', id: 'appearance', path: '/settings/account/appearance' },
+]
+
+const notificationLabels: [keyof ApiNotificationPreferences, string][] = [
+  ['task_assignments', 'Task assignments'],
+  ['task_status_changes', 'Task status changes'],
+  ['tasks_returned_for_correction', 'Tasks returned for correction'],
+  ['deadline_reminders', 'Deadline reminders'],
+  ['meetings', 'Scheduled meetings and meeting changes'],
+  ['project_membership_changes', 'Project membership changes'],
+  ['workspace_invitations', 'Workspace invitations'],
+]
+
+function initials(user: ApiUser) {
+  const names = [user.first_name, user.last_name].filter((part): part is string => Boolean(part?.trim()))
+  return (names.length ? names.map((part) => part.trim()[0]).join('') : user.username.slice(0, 2)).toLocaleUpperCase()
+}
+
+function displayName(user: ApiUser) {
+  return `${user.first_name ?? ''} ${user.last_name ?? ''}`.trim() || user.username
+}
+
+function passwordError(value: string) {
+  if (value.length < 8) return 'Use at least 8 characters.'
+  if (value.includes(' ')) return 'Password must not contain spaces.'
+  if (!/[A-Z]/.test(value) || !/[a-z]/.test(value) || !/[0-9]/.test(value) || !/[^A-Za-z0-9]/.test(value)) {
+    return 'Use an uppercase letter, a lowercase letter, a number, and a special character.'
+  }
+  return ''
+}
+
+export default function SettingsPage({ workspaceId, workspaceName, currentUser, onUserUpdated, onWorkspaceUpdated }: Props) {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const section = useMemo<Section>(() => {
+    if (location.pathname.endsWith('/members')) return 'members'
+    if (location.pathname.endsWith('/roles')) return 'roles'
+    if (location.pathname.endsWith('/security')) return 'security'
+    if (location.pathname.endsWith('/notifications')) return 'notifications'
+    if (location.pathname.endsWith('/appearance')) return 'appearance'
+    if (location.pathname.startsWith('/settings/account')) return 'profile'
+    return 'general'
+  }, [location.pathname])
+
+  return (
+    <div className="settings-page">
+      <header className="settings-heading"><span className="eyebrow">PREFERENCES & ACCESS</span><h1>Settings</h1><p>Manage this Workspace and your OCHIVA account.</p></header>
+      <div className="settings-layout">
+        <nav className="settings-nav" aria-label="Settings sections">
+          {['Workspace Settings', 'My Account'].map((group) => <div className="settings-nav-group" key={group}>
+            <span className="panel-kicker">{group}</span>
+            {sections.filter((item) => item.group === group).map((item) => <button key={item.id} type="button" className={`settings-nav-item${section === item.id ? ' is-active' : ''}`} aria-current={section === item.id ? 'page' : undefined} onClick={() => navigate(item.path)}>{item.label}</button>)}
+          </div>)}
+        </nav>
+        <section className="settings-panel">
+          {section === 'general' && <WorkspaceGeneral workspaceId={workspaceId} workspaceName={workspaceName} onWorkspaceUpdated={onWorkspaceUpdated} />}
+          {section === 'members' && <WorkspaceMembers workspaceId={workspaceId} />}
+          {section === 'roles' && <WorkspaceRoles />}
+          {section === 'profile' && <PersonalInformation user={currentUser} onUserUpdated={onUserUpdated} />}
+          {section === 'security' && <Security user={currentUser} />}
+          {section === 'notifications' && <Notifications />}
+          {section === 'appearance' && <Appearance />}
+        </section>
+      </div>
+    </div>
+  )
+}
+
+function WorkspaceGeneral({ workspaceId, workspaceName, onWorkspaceUpdated }: Pick<Props, 'workspaceId' | 'workspaceName' | 'onWorkspaceUpdated'>) {
+  const [workspace, setWorkspace] = useState<ApiWorkspaceSettings | null>(null)
+  const [name, setName] = useState(workspaceName)
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+
+  useEffect(() => {
+    if (!workspaceId) { setError('Select a Workspace to view its settings.'); setLoading(false); return }
+    const token = localStorage.getItem('access_token')
+    if (!token) { setError('Your session has expired. Please sign in again.'); setLoading(false); return }
+    const controller = new AbortController()
+    setLoading(true)
+    getWorkspaceSettings(workspaceId, token, controller.signal).then((data) => {
+      setWorkspace(data)
+      setName(data.name)
+      setError('')
+    }).catch((reason: unknown) => {
+      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Could not load Workspace settings.')
+    }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
+    return () => controller.abort()
+  }, [workspaceId])
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!workspaceId) return
+    const token = localStorage.getItem('access_token')
+    if (!token) { setError('Your session has expired. Please sign in again.'); return }
+    setBusy(true); setError(''); setSuccess('')
+    try {
+      const updated = await updateWorkspaceSettings(workspaceId, name.trim(), token)
+      setWorkspace(updated); setName(updated.name); onWorkspaceUpdated(updated); setSuccess('Workspace settings saved.')
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not save Workspace settings.') }
+    finally { setBusy(false) }
+  }
+
+  if (loading) return <p role="status">Loading Workspace settings…</p>
+  if (!workspace) return <SettingsMessage error={error || 'Workspace is unavailable.'} />
+  const isAdmin = workspace.current_user_role === 'Admin'
+  return <>
+    <SettingsSectionHeading kicker="WORKSPACE" title="General" description="View the current Workspace details and manage its name." />
+    {error && <p className="settings-feedback is-error" role="alert">{error}</p>}{success && <p className="settings-feedback is-success" role="status">{success}</p>}
+    <form className="settings-form" onSubmit={(event) => void save(event)}>
+      <label className="settings-field"><span>Workspace name</span><input value={name} maxLength={100} required disabled={!isAdmin || busy} onChange={(event) => setName(event.currentTarget.value)} /></label>
+      <div className="settings-readonly-grid"><ReadOnly label="Workspace ID" value={String(workspace.id)} /><ReadOnly label="Your role" value={workspace.current_user_role} /><ReadOnly label="Created" value={new Date(workspace.created_at).toLocaleDateString()} /></div>
+      {isAdmin && <div className="settings-actions"><button className="button button-primary" type="submit" disabled={busy || name.trim() === workspace.name}>{busy ? 'Saving…' : 'Save changes'}</button></div>}
+    </form>
+    {!isAdmin && <p className="settings-note">Workspace Admins can change Workspace settings.</p>}
+  </>
+}
+
+function WorkspaceMembers({ workspaceId }: { workspaceId?: number }) {
+  const [workspace, setWorkspace] = useState<ApiWorkspaceSettings | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    const token = localStorage.getItem('access_token')
+    if (!workspaceId || !token) { setError('Select a Workspace to view its members.'); return }
+    const controller = new AbortController()
+    getWorkspaceSettings(workspaceId, token, controller.signal).then(setWorkspace).catch((reason: unknown) => {
+      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Could not load Workspace members.')
+    })
+    return () => controller.abort()
+  }, [workspaceId])
+  if (error) return <SettingsMessage error={error} />
+  if (!workspace) return <p role="status">Loading Workspace members…</p>
+  return <>
+    <SettingsSectionHeading kicker="WORKSPACE" title="Members & Invitations" description="Review membership totals and use the existing Users module for management." />
+    <div className="settings-stat-grid"><Stat label="Total members" value={workspace.member_count} /><Stat label="Admins" value={workspace.admin_count} /><Stat label="Members" value={workspace.regular_member_count} />{workspace.pending_invitation_count !== null && <Stat label="Pending invitations" value={workspace.pending_invitation_count} />}</div>
+    <p className="settings-note">{workspace.current_user_role === 'Admin' ? 'Manage members and invitations from the existing Users page.' : 'Workspace membership details are visible to you. Only Admins can manage members and invitations.'}</p>
+    <div className="settings-actions"><Link className="button button-primary" to="/users">Manage Users</Link>{workspace.current_user_role === 'Admin' && <Link className="button button-outline" to="/users?tab=invitations">View Invitations</Link>}</div>
+  </>
+}
+
+function WorkspaceRoles() {
+  return <>
+    <SettingsSectionHeading kicker="WORKSPACE" title="Roles & Permissions" description="Workspace roles apply only to this Workspace. Project access remains separate." />
+    <div className="settings-role-card"><h3>Workspace Admin</h3><p>Manages Workspace information, settings, members, and invitations.</p></div>
+    <div className="settings-role-card"><h3>Workspace Member</h3><p>Participates in the Workspace and can access only projects where they are explicitly assigned. Members cannot change Workspace administration settings.</p></div>
+    <p className="settings-note">Project roles (PM, Employee, and Tester) belong to project memberships and are managed separately.</p>
+    <div className="settings-actions"><Link className="button button-outline" to="/users">Manage Workspace roles</Link></div>
+  </>
+}
+
+function PersonalInformation({ user, onUserUpdated }: { user: ApiUser; onUserUpdated: (user: ApiUser) => void }) {
+  const [firstName, setFirstName] = useState(user.first_name ?? '')
+  const [lastName, setLastName] = useState(user.last_name ?? '')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+  const [selectedPhoto, setSelectedPhoto] = useState<File | null>(null)
+  const [photoPreview, setPhotoPreview] = useState<string | null>(null)
+  const [photoBusy, setPhotoBusy] = useState(false)
+  const [photoError, setPhotoError] = useState('')
+  const [photoSuccess, setPhotoSuccess] = useState('')
+  const [photoPreviewError, setPhotoPreviewError] = useState('')
+  const photoInputRef = useRef<HTMLInputElement>(null)
+  useEffect(() => { setFirstName(user.first_name ?? ''); setLastName(user.last_name ?? '') }, [user])
+  useEffect(() => {
+    if (!selectedPhoto) { setPhotoPreview(null); return }
+    const preview = URL.createObjectURL(selectedPhoto)
+    setPhotoPreview(preview)
+    return () => URL.revokeObjectURL(preview)
+  }, [selectedPhoto])
+
+  function selectPhoto(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0]
+    if (!file) return
+    setPhotoError(''); setPhotoSuccess('')
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setSelectedPhoto(null)
+      setPhotoPreviewError('')
+      setPhotoError('Choose a JPEG, PNG, or WebP image.')
+    } else if (file.size > 5 * 1024 * 1024) {
+      setSelectedPhoto(null)
+      setPhotoPreviewError('')
+      setPhotoError('Profile photos must be 5 MB or smaller.')
+    } else {
+      setPhotoPreviewError('')
+      setSelectedPhoto(file)
+    }
+    event.currentTarget.value = ''
+  }
+
+  function cancelPhoto() {
+    setSelectedPhoto(null); setPhotoError(''); setPhotoSuccess(''); setPhotoPreviewError('')
+    if (photoInputRef.current) photoInputRef.current.value = ''
+  }
+
+  async function savePhoto() {
+    if (!selectedPhoto) return
+    const token = localStorage.getItem('access_token')
+    if (!token) { setPhotoError('Your session has expired. Please sign in again.'); return }
+    setPhotoBusy(true); setPhotoError(''); setPhotoSuccess('')
+    try {
+      const updated = await uploadCurrentAvatar(selectedPhoto, token)
+      onUserUpdated(updated)
+      setSelectedPhoto(null)
+      setPhotoSuccess('Profile photo updated.')
+    } catch (reason) {
+      setPhotoError(reason instanceof Error ? reason.message : 'Could not upload your profile photo.')
+    } finally { setPhotoBusy(false) }
+  }
+
+  async function removePhoto() {
+    const token = localStorage.getItem('access_token')
+    if (!token) { setPhotoError('Your session has expired. Please sign in again.'); return }
+    setPhotoBusy(true); setPhotoError(''); setPhotoSuccess('')
+    try {
+      const updated = await deleteCurrentAvatar(token)
+      onUserUpdated(updated)
+      setPhotoSuccess('Profile photo removed.')
+    } catch (reason) {
+      setPhotoError(reason instanceof Error ? reason.message : 'Could not remove your profile photo.')
+    } finally { setPhotoBusy(false) }
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const token = localStorage.getItem('access_token')
+    if (!token) { setError('Your session has expired. Please sign in again.'); return }
+    setBusy(true); setError(''); setSuccess('')
+    try {
+      const updated = await updateCurrentUser({ first_name: firstName.trim(), last_name: lastName.trim() }, token)
+      onUserUpdated(updated); setSuccess('Personal information saved.')
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not save profile changes.') }
+    finally { setBusy(false) }
+  }
+
+  return <>
+    <SettingsSectionHeading kicker="MY ACCOUNT" title="Personal Information" description="Update the details used across your OCHIVA account." />
+    <section className="settings-photo-block" aria-labelledby="profile-photo-title">
+      {photoPreview && selectedPhoto
+        ? <img className="settings-photo-avatar" src={photoPreview} alt="Selected profile photo preview" onError={() => { setPhotoPreviewError('Could not preview the selected image. Choose another file.'); setSelectedPhoto(null) }} />
+        : <UserAvatar key={user.id} className="settings-photo-avatar" avatarUrl={user.avatar_url} cacheKey={`${user.id}:${user.updated_at}`} initials={initials(user)} alt={`${displayName(user)} profile photo`} />}
+      <div className="settings-photo-content">
+        <div><h3 id="profile-photo-title">Profile Photo</h3><p>JPEG, PNG, or WebP · maximum 5 MB</p></div>
+        <input ref={photoInputRef} className="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp" aria-label="Choose profile photo" onChange={selectPhoto} />
+        {selectedPhoto && photoPreview ? <div className="settings-photo-actions"><button className="button button-primary" type="button" disabled={photoBusy} onClick={() => void savePhoto()}>{photoBusy ? 'Uploading…' : 'Save Photo'}</button><button className="button button-outline" type="button" disabled={photoBusy} onClick={cancelPhoto}>Cancel</button></div>
+          : <div className="settings-photo-actions"><button className="button button-outline" type="button" disabled={photoBusy} onClick={() => photoInputRef.current?.click()}>{user.avatar_url ? 'Change Photo' : 'Upload Photo'}</button>{user.avatar_url && <button className="settings-remove-photo" type="button" disabled={photoBusy} onClick={() => void removePhoto()}>{photoBusy ? 'Removing…' : 'Remove Photo'}</button>}</div>}
+      </div>
+    </section>
+    {(photoError || photoPreviewError) && <p className="settings-feedback is-error" role="alert">{photoError || photoPreviewError}</p>}{photoSuccess && <p className="settings-feedback is-success" role="status">{photoSuccess}</p>}
+    <div className="settings-profile-summary"><div><strong>{displayName(user)}</strong><span>{user.email}</span></div></div>
+    {error && <p className="settings-feedback is-error" role="alert">{error}</p>}{success && <p className="settings-feedback is-success" role="status">{success}</p>}
+    <form className="settings-form" onSubmit={(event) => void save(event)}>
+      <div className="settings-two-columns"><label className="settings-field"><span>First name</span><input autoComplete="given-name" value={firstName} maxLength={80} required onChange={(event) => setFirstName(event.currentTarget.value)} /></label><label className="settings-field"><span>Last name</span><input autoComplete="family-name" value={lastName} maxLength={80} required onChange={(event) => setLastName(event.currentTarget.value)} /></label></div>
+      <label className="settings-field"><span>Email address</span><input type="email" value={user.email} readOnly aria-describedby="settings-email-note" /><small id="settings-email-note">Email changes require an ownership verification workflow and are not available yet.</small></label>
+      <div className="settings-readonly-grid"><ReadOnly label="Username" value={user.username} /><ReadOnly label="Account created" value={new Date(user.created_at).toLocaleDateString()} /><ReadOnly label="Account ID" value={String(user.id)} /></div>
+      <div className="settings-actions"><button className="button button-primary" type="submit" disabled={busy || (firstName.trim() === (user.first_name ?? '') && lastName.trim() === (user.last_name ?? ''))}>{busy ? 'Saving…' : 'Save changes'}</button></div>
+    </form>
+  </>
+}
+
+function Security({ user }: { user: ApiUser }) {
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setError(''); setSuccess('')
+    const complexityError = passwordError(newPassword)
+    if (complexityError) { setError(complexityError); return }
+    if (newPassword !== confirmPassword) { setError('New password and confirmation do not match.'); return }
+    const token = localStorage.getItem('access_token')
+    if (!token) { setError('Your session has expired. Please sign in again.'); return }
+    setBusy(true)
+    try {
+      await changeCurrentUserPassword({ current_password: currentPassword, new_password: newPassword }, token)
+      setCurrentPassword(''); setNewPassword(''); setConfirmPassword(''); setSuccess('Password updated successfully.')
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not update your password.') }
+    finally { setBusy(false) }
+  }
+  return <>
+    <SettingsSectionHeading kicker="MY ACCOUNT" title="Security" description="Change the password used to sign in to OCHIVA." />
+    <div className="settings-readonly-grid settings-security-summary"><ReadOnly label="Account email" value={user.email} />{user.last_login_at && <ReadOnly label="Last successful login" value={new Date(user.last_login_at).toLocaleString()} />}</div>
+    {error && <p className="settings-feedback is-error" role="alert">{error}</p>}{success && <p className="settings-feedback is-success" role="status">{success}</p>}
+    <form className="settings-form" onSubmit={(event) => void save(event)}>
+      <label className="settings-field"><span>Current password</span><input type="password" autoComplete="current-password" value={currentPassword} required onChange={(event) => setCurrentPassword(event.currentTarget.value)} /></label>
+      <label className="settings-field"><span>New password</span><input type="password" autoComplete="new-password" value={newPassword} required onChange={(event) => setNewPassword(event.currentTarget.value)} /><small>At least 8 characters, with uppercase and lowercase letters, a number, and a special character.</small></label>
+      <label className="settings-field"><span>Confirm new password</span><input type="password" autoComplete="new-password" value={confirmPassword} required onChange={(event) => setConfirmPassword(event.currentTarget.value)} /></label>
+      <div className="settings-actions"><button className="button button-outline" type="button" disabled={busy} onClick={() => { setCurrentPassword(''); setNewPassword(''); setConfirmPassword(''); setError(''); setSuccess('') }}>Cancel</button><button className="button button-primary" type="submit" disabled={busy}>{busy ? 'Updating…' : 'Update password'}</button></div>
+    </form>
+    <p className="settings-note">Changing your password does not revoke existing access tokens. Sign out from other sessions manually if needed.</p>
+  </>
+}
+
+function Notifications() {
+  const [values, setValues] = useState<ApiNotificationPreferences | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+  useEffect(() => {
+    const token = localStorage.getItem('access_token')
+    if (!token) { setError('Your session has expired. Please sign in again.'); return }
+    const controller = new AbortController()
+    getUserPreferences(token, controller.signal).then((result) => setValues(result.notifications)).catch((reason: unknown) => {
+      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Could not load notification preferences.')
+    })
+    return () => controller.abort()
+  }, [])
+  async function save() {
+    if (!values) return
+    const token = localStorage.getItem('access_token')
+    if (!token) { setError('Your session has expired. Please sign in again.'); return }
+    setBusy(true); setError(''); setSuccess('')
+    try { const result = await updateUserPreferences({ notifications: values }, token); setValues(result.notifications); setSuccess('Notification preferences saved.') }
+    catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not save notification preferences.') }
+    finally { setBusy(false) }
+  }
+  return <>
+    <SettingsSectionHeading kicker="MY ACCOUNT" title="Notifications" description="Choose which optional in-app updates you want to receive." />
+    {error && <p className="settings-feedback is-error" role="alert">{error}</p>}{success && <p className="settings-feedback is-success" role="status">{success}</p>}
+    {!values ? <p role="status">Loading notification preferences…</p> : <div className="settings-preference-list">{notificationLabels.map(([key, label]) => <label className="settings-toggle-row" key={key}><span>{label}</span><input type="checkbox" checked={values[key]} onChange={(event) => setValues((current) => current ? { ...current, [key]: event.currentTarget.checked } : current)} /></label>)}</div>}
+    <p className="settings-note">Preferences are stored per account. In-app notification delivery is not yet implemented; security-related messages are not controlled here.</p>
+    <div className="settings-actions"><button className="button button-primary" type="button" disabled={!values || busy} onClick={() => void save()}>{busy ? 'Saving…' : 'Save preferences'}</button></div>
+  </>
+}
+
+function Appearance() {
+  return <>
+    <SettingsSectionHeading kicker="MY ACCOUNT" title="Appearance" description="Personalize how OCHIVA looks on this device." />
+    <div className="settings-role-card"><h3>Dark theme</h3><p>OCHIVA currently uses its dark theme with warm peach accents. Theme switching is not available yet.</p></div>
+  </>
+}
+
+function SettingsSectionHeading({ kicker, title, description }: { kicker: string; title: string; description: string }) {
+  return <header className="settings-section-heading"><span className="eyebrow">{kicker}</span><h2>{title}</h2><p>{description}</p></header>
+}
+function SettingsMessage({ error }: { error: string }) { return <div className="settings-feedback is-error" role="alert">{error}</div> }
+function ReadOnly({ label, value }: { label: string; value: string }) { return <div className="settings-readonly"><span>{label}</span><strong>{value}</strong></div> }
+function Stat({ label, value }: { label: string; value: number }) { return <div className="settings-stat"><strong>{value}</strong><span>{label}</span></div> }

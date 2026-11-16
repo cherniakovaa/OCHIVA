@@ -20,6 +20,7 @@ export default function App() {
       <Route path="/users" element={<DashboardPage />} />
       <Route path="/reports" element={<DashboardPage />} />
       <Route path="/settings" element={<DashboardPage />} />
+      <Route path="/settings/*" element={<DashboardPage />} />
       <Route path="/notifications" element={<DashboardPage />} />
       <Route path="/chat" element={<DashboardPage />} />
       <Route path="/calendar" element={<DashboardPage />} />

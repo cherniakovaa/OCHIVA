@@ -1,7 +1,7 @@
 """Add workspace invitations and last login tracking.
 
 Revision ID: a12f4ce19d20
-Revises: 887b6f8355a4
+Revises: b3a7245c91d2
 Create Date: 2026-11-10
 """
 from typing import Sequence, Union
@@ -11,7 +11,7 @@ import sqlalchemy as sa
 
 
 revision: str = "a12f4ce19d20"
-    down_revision: Union[str, Sequence[str], None] = "b3a7245c91d2"
+down_revision: Union[str, Sequence[str], None] = "b3a7245c91d2"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

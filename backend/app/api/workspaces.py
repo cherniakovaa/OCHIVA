@@ -1,14 +1,87 @@
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
 from app.db.session import get_db
 from app.models.user import User
+from app.models.workspace import Workspace
 from app.models.workspace_member import WorkspaceMember
+from app.models.invitation import WorkspaceInvitation
+from app.schemas.workspace import WorkspaceSettingsResponse, WorkspaceUpdate
 
 
 router = APIRouter(prefix="/api/workspaces", tags=["workspaces"])
+
+
+def _membership_or_404(db: Session, workspace_id: int, user_id: int) -> WorkspaceMember:
+    membership = db.scalar(select(WorkspaceMember).where(
+        WorkspaceMember.workspace_id == workspace_id,
+        WorkspaceMember.user_id == user_id,
+    ))
+    if membership is None:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    return membership
+
+
+def _workspace_settings(db: Session, workspace: Workspace, membership: WorkspaceMember):
+    member_count = db.scalar(select(func.count()).select_from(WorkspaceMember).where(
+        WorkspaceMember.workspace_id == workspace.id
+    )) or 0
+    admin_count = db.scalar(select(func.count()).select_from(WorkspaceMember).where(
+        WorkspaceMember.workspace_id == workspace.id,
+        WorkspaceMember.role == "Admin",
+    )) or 0
+    pending_count = None
+    if membership.role == "Admin":
+        pending_count = db.scalar(select(func.count()).select_from(WorkspaceInvitation).where(
+            WorkspaceInvitation.workspace_id == workspace.id,
+            WorkspaceInvitation.status == "Pending",
+        )) or 0
+    return {
+        "id": workspace.id,
+        "name": workspace.name,
+        "created_by": workspace.created_by,
+        "created_at": workspace.created_at,
+        "updated_at": workspace.updated_at,
+        "current_user_role": membership.role,
+        "member_count": member_count,
+        "admin_count": admin_count,
+        "regular_member_count": member_count - admin_count,
+        "pending_invitation_count": pending_count,
+    }
+
+
+@router.get("/{workspace_id}", response_model=WorkspaceSettingsResponse)
+def get_workspace_settings(
+    workspace_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    membership = _membership_or_404(db, workspace_id, current_user.id)
+    workspace = db.get(Workspace, workspace_id)
+    if workspace is None:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    return _workspace_settings(db, workspace, membership)
+
+
+@router.patch("/{workspace_id}", response_model=WorkspaceSettingsResponse)
+def update_workspace_settings(
+    workspace_id: int,
+    payload: WorkspaceUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    membership = _membership_or_404(db, workspace_id, current_user.id)
+    if membership.role != "Admin":
+        raise HTTPException(status_code=403, detail="Workspace Admin role required")
+    workspace = db.get(Workspace, workspace_id)
+    if workspace is None:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    workspace.name = payload.name
+    db.commit()
+    db.refresh(workspace)
+    return _workspace_settings(db, workspace, membership)
 
 
 @router.get("/{workspace_id}/members")

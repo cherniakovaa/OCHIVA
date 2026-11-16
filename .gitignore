@@ -98,6 +98,7 @@ Thumbs.db
 
 docker-data/
 postgres-data/
+media/
 
 
 # =============================
