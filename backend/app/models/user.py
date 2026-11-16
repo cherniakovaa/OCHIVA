@@ -48,3 +48,9 @@ class User(Base):
         DateTime,
         nullable=True,
     )
+
+    avatar_path: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+    @property
+    def avatar_url(self) -> str | None:
+        return "/api/users/me/avatar" if self.avatar_path else None

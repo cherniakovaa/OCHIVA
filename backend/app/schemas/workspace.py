@@ -1,6 +1,6 @@
 ﻿from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class WorkspaceResponse(BaseModel):
@@ -16,3 +16,23 @@ class WorkspaceResponse(BaseModel):
 class WorkspaceMembershipResponse(BaseModel):
     workspace: WorkspaceResponse
     role: str
+
+
+class WorkspaceSettingsResponse(WorkspaceResponse):
+    current_user_role: str
+    member_count: int
+    admin_count: int
+    regular_member_count: int
+    pending_invitation_count: int | None = None
+
+
+class WorkspaceUpdate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Workspace name cannot be empty")
+        return value

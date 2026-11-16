@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 import {
   ApiError,
   createWorkspaceInvitation,
@@ -15,7 +15,7 @@ import {
   type ApiWorkspaceStats,
 } from '../api/users'
 
-type Props = { workspaceName: string; workspaceId?: number }
+type Props = { workspaceName: string; workspaceId?: number; currentUserId?: number; onCurrentUserRoleChanged?: (workspaceId: number, role: 'Admin' | 'Member') => void }
 type SortOrder = 'asc' | 'desc'
 type UsersTab = 'members' | 'invitations'
 type DetailsType = 'activity' | 'time'
@@ -42,8 +42,9 @@ function isRecentlyActive(value: string | null) {
   return Number.isFinite(timestamp) && timestamp >= Date.now() - 30 * 24 * 60 * 60 * 1000
 }
 
-export default function UsersPage({ workspaceName, workspaceId }: Props) {
+export default function UsersPage({ workspaceName, workspaceId, currentUserId, onCurrentUserRoleChanged }: Props) {
   const navigate = useNavigate()
+  const location = useLocation()
   const [authenticated] = useState(() => Boolean(localStorage.getItem('access_token')))
   const [members, setMembers] = useState<ApiWorkspaceMember[]>([])
   const [invitations, setInvitations] = useState<ApiInvitation[]>([])
@@ -57,7 +58,7 @@ export default function UsersPage({ workspaceName, workspaceId }: Props) {
   const [error, setError] = useState('')
   const [workspaceMissing, setWorkspaceMissing] = useState(false)
   const [retryKey, setRetryKey] = useState(0)
-  const [activeTab, setActiveTab] = useState<UsersTab>('members')
+  const [activeTab, setActiveTab] = useState<UsersTab>(() => new URLSearchParams(window.location.search).get('tab') === 'invitations' ? 'invitations' : 'members')
   const [detailsType, setDetailsType] = useState<DetailsType | null>(null)
   const [inviteOpen, setInviteOpen] = useState(false)
   const [inviteEmail, setInviteEmail] = useState('')
@@ -71,9 +72,9 @@ export default function UsersPage({ workspaceName, workspaceId }: Props) {
     setQuery('')
     setRoleFilter('All')
     setSelectedMember(null)
-    setActiveTab('members')
+    setActiveTab(new URLSearchParams(location.search).get('tab') === 'invitations' ? 'invitations' : 'members')
     setWorkspaceRole('')
-  }, [workspaceName, workspaceId])
+  }, [workspaceName, workspaceId, location.search])
 
   useEffect(() => {
     const token = localStorage.getItem('access_token')
@@ -141,6 +142,7 @@ export default function UsersPage({ workspaceName, workspaceId }: Props) {
     setBusy(true); setActionError(''); setSuccess('')
     try {
       await updateWorkspaceMemberRole(workspaceId, member.id, member.role === 'Admin' ? 'Member' : 'Admin', localStorage.getItem('access_token') ?? '')
+      if (member.user_id === currentUserId) onCurrentUserRoleChanged?.(workspaceId, member.role === 'Admin' ? 'Member' : 'Admin')
       setSuccess('Workspace role updated.'); setSelectedMember(null); refresh()
     } catch (requestError) { setActionError(requestError instanceof Error ? requestError.message : 'Could not update role.') }
     finally { setBusy(false) }

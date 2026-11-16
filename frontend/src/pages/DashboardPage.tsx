@@ -1,8 +1,10 @@
-import { type FormEvent, type ReactNode, useEffect, useState } from 'react'
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import ochivaLogo from '../assets/ochiva-logo.png'
-import { ApiError, getCurrentUser, getMyWorkspaces } from '../api/users'
+import { ApiError, getCurrentUser, getMyWorkspaces, type ApiUser, type ApiWorkspaceSettings } from '../api/users'
 import UsersPage from './UsersPage'
+import SettingsPage from './SettingsPage'
+import UserAvatar from '../components/UserAvatar'
 import StatisticsPage from '../features/statistics/StatisticsPage'
 import CalendarPage from '../features/calendar/CalendarPage'
 import { calendarMockEvents } from '../features/calendar/calendarMockData'
@@ -12,7 +14,7 @@ import ProjectsBackendView from './ProjectsBackendView'
 type View = 'dashboard' | 'projects' | 'users' | 'reports' | 'settings' | 'notifications' | 'chat' | 'calendar'
 type Workspace = { id: number; name: string }
 type WorkspaceState = { workspaceName?: string }
-type CurrentUser = { id: number; username: string; email: string }
+type CurrentUser = ApiUser
 
 const sidebarItems: { id: View; label: string; icon: IconName }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
@@ -48,6 +50,15 @@ function getInitialWorkspace(locationName: string) {
   }
 }
 
+function getUserDisplayName(user: CurrentUser) {
+  return `${user.first_name ?? ''} ${user.last_name ?? ''}`.trim() || user.username
+}
+
+function getUserInitials(user: CurrentUser) {
+  const names = [user.first_name, user.last_name].filter((part): part is string => Boolean(part?.trim()))
+  return (names.length ? names.map((part) => part.trim()[0]).join('') : user.username.slice(0, 2)).toLocaleUpperCase()
+}
+
 export default function DashboardPage() {
   const location = useLocation()
   const navigate = useNavigate()
@@ -63,11 +74,14 @@ export default function DashboardPage() {
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false)
   const [creatingWorkspace, setCreatingWorkspace] = useState(false)
   const [newWorkspaceName, setNewWorkspaceName] = useState('')
-  const activeView = projectId ? 'projects' : routeViews[location.pathname] ?? 'dashboard'
+  const activeView = projectId ? 'projects' : location.pathname.startsWith('/settings') ? 'settings' : routeViews[location.pathname] ?? 'dashboard'
   const [workspaceSearch, setWorkspaceSearch] = useState('')
   const [timerRunning, setTimerRunning] = useState(false)
   const [timerSeconds, setTimerSeconds] = useState(0)
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null)
+  const [workspaceRoles, setWorkspaceRoles] = useState<Record<number, 'Admin' | 'Member'>>({})
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false)
+  const profileMenuRef = useRef<HTMLDivElement>(null)
   const [authLoading, setAuthLoading] = useState(true)
   const [authError, setAuthError] = useState('')
   const [databaseWorkspaceIds, setDatabaseWorkspaceIds] = useState<Set<number>>(() => new Set())
@@ -100,6 +114,7 @@ export default function DashboardPage() {
         }
         setCurrentUser(user)
         const actualWorkspaces = memberships.map(({ workspace }) => ({ id: workspace.id, name: workspace.name }))
+        setWorkspaceRoles(Object.fromEntries(memberships.map(({ workspace, role }) => [workspace.id, role as 'Admin' | 'Member'])))
         setDatabaseWorkspaceIds(new Set(actualWorkspaces.map((workspace) => workspace.id)))
         setWorkspaces(actualWorkspaces)
         if (actualWorkspaces.length) {
@@ -108,6 +123,9 @@ export default function DashboardPage() {
             ?? actualWorkspaces[0]
           setWorkspaceName(selected.name)
           setProjectWorkspaceId(selected.id)
+        } else {
+          setWorkspaceName('')
+          setProjectWorkspaceId(null)
         }
       } catch (requestError) {
         if (controller.signal.aborted) return
@@ -126,9 +144,10 @@ export default function DashboardPage() {
   }, [])
 
   useEffect(() => {
+    if (!currentUser) return
     localStorage.setItem('ochiva_workspaces', JSON.stringify(workspaces))
     localStorage.setItem('ochiva_active_workspace', workspaceName)
-  }, [workspaces, workspaceName])
+  }, [currentUser, workspaces, workspaceName])
 
   useEffect(() => {
     const token = localStorage.getItem('access_token')
@@ -157,6 +176,15 @@ export default function DashboardPage() {
   }, [currentUser, timerRunning, timerSeconds])
 
   useEffect(() => {
+    if (!profileMenuOpen) return
+    function closeOnOutsidePointer(event: PointerEvent) {
+      if (event.target instanceof Node && !profileMenuRef.current?.contains(event.target)) setProfileMenuOpen(false)
+    }
+    document.addEventListener('pointerdown', closeOnOutsidePointer)
+    return () => document.removeEventListener('pointerdown', closeOnOutsidePointer)
+  }, [profileMenuOpen])
+
+  useEffect(() => {
     if (!timerRunning) return
     const intervalId = window.setInterval(() => setTimerSeconds((seconds) => seconds + 1), 1000)
     return () => window.clearInterval(intervalId)
@@ -177,7 +205,29 @@ export default function DashboardPage() {
 
   function logOut() {
     localStorage.removeItem('access_token')
+    localStorage.removeItem('ochiva_active_workspace')
+    localStorage.removeItem('ochiva_workspaces')
+    setCurrentUser(null)
+    setWorkspaceRoles({})
+    setWorkspaces([])
+    setWorkspaceName('')
+    setProjectWorkspaceId(null)
+    setStatisticsProjects([])
+    setTimerRunning(false)
+    setTimerSeconds(0)
+    setProfileMenuOpen(false)
     navigate('/login', { replace: true })
+  }
+
+  function updateCurrentUser(user: ApiUser) {
+    setCurrentUser(user)
+  }
+
+  function updateWorkspace(workspace: ApiWorkspaceSettings) {
+    setWorkspaces((current) => current.map((item) => item.id === workspace.id ? { id: workspace.id, name: workspace.name } : item))
+    if (projectWorkspaceId === workspace.id) {
+      setWorkspaceName(workspace.name)
+    }
   }
 
   function navigateToView(view: View) {
@@ -316,18 +366,20 @@ export default function DashboardPage() {
             ))}
           </nav>
 
-          <div className="sidebar-bottom">
-            <div className="sidebar-profile">
-              <div className="profile-avatar">A</div>
+            <div ref={profileMenuRef} className="sidebar-profile" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setProfileMenuOpen(false) }} onKeyDown={(event) => { if (event.key === 'Escape') setProfileMenuOpen(false) }}>
+              {currentUser
+                ? <UserAvatar key={`${currentUser.id}:${currentUser.updated_at}`} className="profile-avatar" avatarUrl={currentUser.avatar_url} cacheKey={`${currentUser.id}:${currentUser.updated_at}`} initials={getUserInitials(currentUser)} alt={`${getUserDisplayName(currentUser)} profile photo`} />
+                : <div className="profile-avatar">—</div>}
               <div className="profile-copy">
-                <strong>Workspace Admin</strong>
-                <span>Administrator</span>
+                <strong>{currentUser ? getUserDisplayName(currentUser) : 'Account'}</strong>
+                <span>{workspaceRoles[projectWorkspaceId ?? 0] ?? 'Workspace member'}</span>
               </div>
-              <button className="icon-button profile-menu-button" type="button" aria-label="Profile options"><Icon name="more" /></button>
+              <button className="icon-button profile-menu-button" type="button" aria-label="Profile options" aria-haspopup="menu" aria-expanded={profileMenuOpen} onClick={() => setProfileMenuOpen((open) => !open)}><Icon name="more" /></button>
+              {profileMenuOpen && <div className="profile-account-menu" role="menu">
+                <button type="button" role="menuitem" onClick={logOut}>Switch Account</button>
+                <button type="button" role="menuitem" onClick={logOut}>Log Out</button>
+              </div>}
             </div>
-            <button className="sidebar-link" type="button" onClick={() => navigateToView('settings')}><Icon name="sliders" /><span>Personalize</span></button>
-            <button className="sidebar-link" type="button" onClick={logOut}><Icon name="logout" /><span>Log out</span></button>
-          </div>
         </aside>
 
         <section className="admin-content">
@@ -341,7 +393,20 @@ export default function DashboardPage() {
               <section className="panel project-empty-state"><h1>Workspace unavailable</h1><p>Sign in and select a workspace to load its projects.</p></section>
             )
           ) : activeView === 'users' ? (
-            <UsersPage workspaceName={workspaceName} workspaceId={workspaces.find((workspace) => workspace.name === workspaceName)?.id} />
+            <UsersPage
+              workspaceName={workspaceName}
+              workspaceId={projectWorkspaceId ?? undefined}
+              currentUserId={currentUser?.id}
+              onCurrentUserRoleChanged={(workspaceId, role) => setWorkspaceRoles((current) => ({ ...current, [workspaceId]: role }))}
+            />
+          ) : activeView === 'settings' && currentUser ? (
+            <SettingsPage
+              workspaceName={workspaceName}
+              workspaceId={projectWorkspaceId ?? undefined}
+              currentUser={currentUser}
+              onUserUpdated={updateCurrentUser}
+              onWorkspaceUpdated={updateWorkspace}
+            />
           ) : activeView === 'reports' ? (
             <StatisticsPage workspaceName={workspaceName} projects={statisticsProjects} />
           ) : activeView === 'calendar' ? (
@@ -412,7 +477,7 @@ function WorkspaceSection({ view, workspaceName }: { view: View; workspaceName: 
   )
 }
 
-type IconName = 'dashboard' | 'projects' | 'users' | 'reports' | 'settings' | 'notifications' | 'chat' | 'calendar' | 'search' | 'clock' | 'play' | 'pause' | 'chevrons' | 'chevron' | 'check' | 'plus' | 'bell' | 'arrow' | 'filter' | 'sliders' | 'logout' | 'more' | 'close'
+type IconName = 'dashboard' | 'projects' | 'users' | 'reports' | 'settings' | 'notifications' | 'chat' | 'calendar' | 'search' | 'clock' | 'play' | 'pause' | 'chevrons' | 'chevron' | 'check' | 'plus' | 'bell' | 'arrow' | 'filter' | 'more' | 'close'
 
 function Icon({ name }: { name: IconName }) {
   const common = { fill: 'none', stroke: 'currentColor', strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, strokeWidth: 1.7, viewBox: '0 0 24 24', 'aria-hidden': true as const }
@@ -436,8 +501,6 @@ function Icon({ name }: { name: IconName }) {
     bell: <><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></>,
     arrow: <><path d="M5 12h13M13 6l6 6-6 6" /></>,
     filter: <><path d="M4 6h16M7 12h10m-7 6h4" /></>,
-    sliders: <><path d="M4 7h9m4 0h3M4 17h3m4 0h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></>,
-    logout: <><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5M15 16l4-4-4-4M19 12H9" /></>,
     more: <><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></>,
     close: <><path d="m6 6 12 12M18 6 6 18" /></>,
   }

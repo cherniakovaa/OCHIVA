@@ -1,7 +1,7 @@
 """Add workspace invitations and last login tracking.
 
 Revision ID: a12f4ce19d20
-Revises: 887b6f8355a4
+Revises: b3a7245c91d2
 Create Date: 2026-11-10
 """
 from typing import Sequence, Union
