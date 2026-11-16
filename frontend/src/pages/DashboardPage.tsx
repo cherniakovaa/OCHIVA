@@ -1,7 +1,7 @@
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import ochivaLogo from '../assets/ochiva-logo.png'
-import { ApiError, getCurrentUser, getMyWorkspaces, type ApiUser, type ApiWorkspaceSettings } from '../api/users'
+import { ApiError, createWorkspace, getCurrentUser, getMyWorkspaces, type ApiUser, type ApiWorkspaceSettings } from '../api/users'
 import UsersPage from './UsersPage'
 import SettingsPage from './SettingsPage'
 import UserAvatar from '../components/UserAvatar'
@@ -74,6 +74,7 @@ export default function DashboardPage() {
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false)
   const [creatingWorkspace, setCreatingWorkspace] = useState(false)
   const [newWorkspaceName, setNewWorkspaceName] = useState('')
+  const [workspaceCreationError, setWorkspaceCreationError] = useState('')
   const activeView = projectId ? 'projects' : location.pathname.startsWith('/settings') ? 'settings' : routeViews[location.pathname] ?? 'dashboard'
   const [workspaceSearch, setWorkspaceSearch] = useState('')
   const [timerRunning, setTimerRunning] = useState(false)
@@ -84,7 +85,6 @@ export default function DashboardPage() {
   const profileMenuRef = useRef<HTMLDivElement>(null)
   const [authLoading, setAuthLoading] = useState(true)
   const [authError, setAuthError] = useState('')
-  const [databaseWorkspaceIds, setDatabaseWorkspaceIds] = useState<Set<number>>(() => new Set())
   const [projectWorkspaceId, setProjectWorkspaceId] = useState<number | null>(null)
   const [statisticsProjects, setStatisticsProjects] = useState<{ id: string; name: string }[]>([])
 
@@ -115,7 +115,6 @@ export default function DashboardPage() {
         setCurrentUser(user)
         const actualWorkspaces = memberships.map(({ workspace }) => ({ id: workspace.id, name: workspace.name }))
         setWorkspaceRoles(Object.fromEntries(memberships.map(({ workspace, role }) => [workspace.id, role as 'Admin' | 'Member'])))
-        setDatabaseWorkspaceIds(new Set(actualWorkspaces.map((workspace) => workspace.id)))
         setWorkspaces(actualWorkspaces)
         if (actualWorkspaces.length) {
           const selected = actualWorkspaces.find((workspace) => workspace.name === onboardingWorkspace)
@@ -190,17 +189,28 @@ export default function DashboardPage() {
     return () => window.clearInterval(intervalId)
   }, [timerRunning])
 
-  function addWorkspace(event: FormEvent<HTMLFormElement>) {
+  async function addWorkspace(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const name = newWorkspaceName.trim()
     if (!name) return
-    const workspace = { id: Date.now(), name }
-    setWorkspaces((current) => [...current, workspace])
-    setWorkspaceName(name)
-    setProjectWorkspaceId(null)
-    setNewWorkspaceName('')
-    setCreatingWorkspace(false)
-    setWorkspaceMenuOpen(false)
+    const token = localStorage.getItem('access_token')
+    if (!token) {
+      navigate('/login', { replace: true })
+      return
+    }
+    try {
+      setWorkspaceCreationError('')
+      const membership = await createWorkspace(name, token)
+      const workspace = { id: membership.workspace.id, name: membership.workspace.name }
+      setWorkspaces((current) => [...current, workspace])
+      setWorkspaceName(workspace.name)
+      setProjectWorkspaceId(workspace.id)
+      setNewWorkspaceName('')
+      setCreatingWorkspace(false)
+      setWorkspaceMenuOpen(false)
+    } catch (requestError) {
+      setWorkspaceCreationError(requestError instanceof Error ? requestError.message : 'Could not create workspace.')
+    }
   }
 
   function logOut() {
@@ -279,7 +289,7 @@ export default function DashboardPage() {
                   type="button"
                   onClick={() => {
                     setWorkspaceName(workspace.name)
-                    setProjectWorkspaceId(databaseWorkspaceIds.has(workspace.id) ? workspace.id : null)
+                    setProjectWorkspaceId(workspace.id)
                     setWorkspaceMenuOpen(false)
                   }}
                 >
@@ -298,6 +308,7 @@ export default function DashboardPage() {
                     onChange={(event) => setNewWorkspaceName(event.currentTarget.value)}
                   />
                   <button className="icon-button compact-icon-button" type="submit" aria-label="Create workspace"><Icon name="check" /></button>
+                  {workspaceCreationError && <span className="workspace-create-error" role="alert">{workspaceCreationError}</span>}
                 </form>
               ) : (
                 <button className="workspace-create-button" type="button" onClick={() => setCreatingWorkspace(true)}>

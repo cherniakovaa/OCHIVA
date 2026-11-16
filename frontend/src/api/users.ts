@@ -156,6 +156,13 @@ export function getMyWorkspaces(token: string, signal?: AbortSignal) {
   return request<ApiWorkspaceMembership[]>('/api/users/me/workspaces', token, { signal })
 }
 
+export function createWorkspace(name: string, token: string) {
+  return request<ApiWorkspaceMembership>('/api/workspaces', token, {
+    method: 'POST',
+    body: JSON.stringify({ name }),
+  })
+}
+
 export function updateCurrentUser(payload: Pick<ApiUser, 'first_name' | 'last_name'>, token: string) {
   return request<ApiUser>('/api/users/me', token, { method: 'PATCH', body: JSON.stringify(payload) })
 }

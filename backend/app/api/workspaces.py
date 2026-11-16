@@ -8,10 +8,30 @@ from app.models.user import User
 from app.models.workspace import Workspace
 from app.models.workspace_member import WorkspaceMember
 from app.models.invitation import WorkspaceInvitation
-from app.schemas.workspace import WorkspaceSettingsResponse, WorkspaceUpdate
+from app.schemas.workspace import WorkspaceCreate, WorkspaceMembershipResponse, WorkspaceSettingsResponse, WorkspaceUpdate
 
 
 router = APIRouter(prefix="/api/workspaces", tags=["workspaces"])
+
+
+@router.post("", response_model=WorkspaceMembershipResponse, status_code=201)
+def create_workspace(
+    payload: WorkspaceCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    workspace = Workspace(name=payload.name, created_by=current_user.id)
+    db.add(workspace)
+    db.flush()
+    membership = WorkspaceMember(
+        workspace_id=workspace.id,
+        user_id=current_user.id,
+        role="Admin",
+    )
+    db.add(membership)
+    db.commit()
+    db.refresh(workspace)
+    return {"workspace": workspace, "role": membership.role}
 
 
 def _membership_or_404(db: Session, workspace_id: int, user_id: int) -> WorkspaceMember:
