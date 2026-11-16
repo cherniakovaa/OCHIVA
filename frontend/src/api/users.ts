@@ -99,6 +99,13 @@ export function getMyWorkspaces(token: string, signal?: AbortSignal) {
   return request<ApiWorkspaceMembership[]>('/api/users/me/workspaces', token, { signal })
 }
 
+export function createWorkspace(name: string, token: string) {
+  return request<ApiWorkspaceMembership>('/api/workspaces', token, {
+    method: 'POST',
+    body: JSON.stringify({ name }),
+  })
+}
+
 export function getWorkspaceMembers(workspaceId: number, token: string, signal?: AbortSignal) {
   return request<ApiWorkspaceMember[]>(`/api/workspaces/${workspaceId}/members`, token, { signal })
 }

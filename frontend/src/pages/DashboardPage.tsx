@@ -1,7 +1,7 @@
-import { type FormEvent, type ReactNode, useEffect, useState } from 'react'
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import ochivaLogo from '../assets/ochiva-logo.png'
-import { ApiError, getCurrentUser, getMyWorkspaces } from '../api/users'
+import { ApiError, createWorkspace, getCurrentUser, getMyWorkspaces } from '../api/users'
 import UsersPage from './UsersPage'
 import StatisticsPage from '../features/statistics/StatisticsPage'
 import CalendarPage from '../features/calendar/CalendarPage'
@@ -61,8 +61,11 @@ export default function DashboardPage() {
     return savedActive || getInitialWorkspace('').at(0)?.name || 'OCHIVA Studio'
   })
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false)
+  const workspacePickerRef = useRef<HTMLDivElement>(null)
   const [creatingWorkspace, setCreatingWorkspace] = useState(false)
   const [newWorkspaceName, setNewWorkspaceName] = useState('')
+  const [workspaceCreationError, setWorkspaceCreationError] = useState('')
+  const [workspaceCreationLoading, setWorkspaceCreationLoading] = useState(false)
   const activeView = projectId ? 'projects' : routeViews[location.pathname] ?? 'dashboard'
   const [workspaceSearch, setWorkspaceSearch] = useState('')
   const [timerRunning, setTimerRunning] = useState(false)
@@ -70,7 +73,6 @@ export default function DashboardPage() {
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null)
   const [authLoading, setAuthLoading] = useState(true)
   const [authError, setAuthError] = useState('')
-  const [databaseWorkspaceIds, setDatabaseWorkspaceIds] = useState<Set<number>>(() => new Set())
   const [projectWorkspaceId, setProjectWorkspaceId] = useState<number | null>(null)
   const [statisticsProjects, setStatisticsProjects] = useState<{ id: string; name: string }[]>([])
 
@@ -100,7 +102,6 @@ export default function DashboardPage() {
         }
         setCurrentUser(user)
         const actualWorkspaces = memberships.map(({ workspace }) => ({ id: workspace.id, name: workspace.name }))
-        setDatabaseWorkspaceIds(new Set(actualWorkspaces.map((workspace) => workspace.id)))
         setWorkspaces(actualWorkspaces)
         if (actualWorkspaces.length) {
           const selected = actualWorkspaces.find((workspace) => workspace.name === onboardingWorkspace)
@@ -129,6 +130,20 @@ export default function DashboardPage() {
     localStorage.setItem('ochiva_workspaces', JSON.stringify(workspaces))
     localStorage.setItem('ochiva_active_workspace', workspaceName)
   }, [workspaces, workspaceName])
+
+  useEffect(() => {
+    if (!workspaceMenuOpen) return
+
+    function closeMenuOnOutsidePointerDown(event: PointerEvent) {
+      const target = event.target
+      if (target instanceof Node && !workspacePickerRef.current?.contains(target)) {
+        setWorkspaceMenuOpen(false)
+      }
+    }
+
+    document.addEventListener('pointerdown', closeMenuOnOutsidePointerDown)
+    return () => document.removeEventListener('pointerdown', closeMenuOnOutsidePointerDown)
+  }, [workspaceMenuOpen])
 
   useEffect(() => {
     const token = localStorage.getItem('access_token')
@@ -162,17 +177,36 @@ export default function DashboardPage() {
     return () => window.clearInterval(intervalId)
   }, [timerRunning])
 
-  function addWorkspace(event: FormEvent<HTMLFormElement>) {
+  async function addWorkspace(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const name = newWorkspaceName.trim()
-    if (!name) return
-    const workspace = { id: Date.now(), name }
-    setWorkspaces((current) => [...current, workspace])
-    setWorkspaceName(name)
-    setProjectWorkspaceId(null)
-    setNewWorkspaceName('')
-    setCreatingWorkspace(false)
-    setWorkspaceMenuOpen(false)
+    if (!name || workspaceCreationLoading) return
+
+    const token = localStorage.getItem('access_token')
+    if (!token) {
+      navigate('/login', { replace: true })
+      return
+    }
+
+    setWorkspaceCreationError('')
+    setWorkspaceCreationLoading(true)
+    try {
+      const membership = await createWorkspace(name, token)
+      const workspace = {
+        id: membership.workspace.id,
+        name: membership.workspace.name,
+      }
+      setWorkspaces((current) => [...current, workspace])
+      setWorkspaceName(workspace.name)
+      setProjectWorkspaceId(workspace.id)
+      setNewWorkspaceName('')
+      setCreatingWorkspace(false)
+      setWorkspaceMenuOpen(false)
+    } catch (requestError) {
+      setWorkspaceCreationError(requestError instanceof Error ? requestError.message : 'Could not create workspace.')
+    } finally {
+      setWorkspaceCreationLoading(false)
+    }
   }
 
   function logOut() {
@@ -209,7 +243,7 @@ export default function DashboardPage() {
           <img src={ochivaLogo} alt="OCHIVA" />
         </Link>
 
-        <div className="workspace-picker-wrap">
+        <div className="workspace-picker-wrap" ref={workspacePickerRef}>
           <button
             className="workspace-picker"
             type="button"
@@ -229,7 +263,7 @@ export default function DashboardPage() {
                   type="button"
                   onClick={() => {
                     setWorkspaceName(workspace.name)
-                    setProjectWorkspaceId(databaseWorkspaceIds.has(workspace.id) ? workspace.id : null)
+                    setProjectWorkspaceId(workspace.id)
                     setWorkspaceMenuOpen(false)
                   }}
                 >
@@ -247,7 +281,10 @@ export default function DashboardPage() {
                     value={newWorkspaceName}
                     onChange={(event) => setNewWorkspaceName(event.currentTarget.value)}
                   />
-                  <button className="icon-button compact-icon-button" type="submit" aria-label="Create workspace"><Icon name="check" /></button>
+                  <button className="icon-button compact-icon-button" type="submit" aria-label="Create workspace" disabled={workspaceCreationLoading}>
+                    <Icon name="check" />
+                  </button>
+                  {workspaceCreationError && <span className="workspace-create-error" role="alert">{workspaceCreationError}</span>}
                 </form>
               ) : (
                 <button className="workspace-create-button" type="button" onClick={() => setCreatingWorkspace(true)}>
