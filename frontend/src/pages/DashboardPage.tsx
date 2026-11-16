@@ -406,8 +406,8 @@ export default function DashboardPage() {
           ) : activeView === 'users' ? (
             <UsersPage
               workspaceName={workspaceName}
-              workspaceId={projectWorkspaceId ?? undefined}
-              currentUserId={currentUser?.id}
+              workspaceId={projectWorkspaceId}
+              currentUserId={currentUser?.id ?? null}
               onCurrentUserRoleChanged={(workspaceId, role) => setWorkspaceRoles((current) => ({ ...current, [workspaceId]: role }))}
             />
           ) : activeView === 'settings' && currentUser ? (

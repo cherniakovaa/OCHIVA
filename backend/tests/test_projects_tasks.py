@@ -86,14 +86,28 @@ class ProjectPermissionTests(unittest.TestCase):
         self.db.scalars.return_value.all.return_value = expected
         self.assertIs(projects.list_projects(3, self.pm, self.db), expected)
 
-    def test_project_member_add_can_assign_pm_role(self):
+    def test_project_manager_cannot_assign_pm_role(self):
         target = User(id=8, username="newpm", email="newpm@example.test")
         self.db.get.return_value = target
-        self.db.scalar.side_effect = [MagicMock(), None]
+        self.db.scalar.return_value = ProjectMember(role="PM")
         with patch.object(projects, "get_project_or_404", return_value=self.project), patch.object(
             projects, "can_manage_members", return_value=True
         ):
-            added = projects.add_project_member(15, ProjectMemberAdd(user_id=8, role="PM"), self.pm, self.db)
+            with self.assertRaises(HTTPException) as raised:
+                projects.add_project_member(15, ProjectMemberAdd(user_id=8, role="PM"), self.pm, self.db)
+        self.assertEqual(raised.exception.status_code, 403)
+        self.db.get.assert_not_called()
+        self.db.add.assert_not_called()
+
+    def test_project_owner_can_assign_pm_role(self):
+        owner = User(id=1, username="owner", email="owner@example.test")
+        target = User(id=8, username="newpm", email="newpm@example.test")
+        self.db.get.return_value = target
+        self.db.scalar.side_effect = [ProjectMember(role="Owner"), MagicMock(), None]
+        with patch.object(projects, "get_project_or_404", return_value=self.project), patch.object(
+            projects, "can_manage_members", return_value=True
+        ):
+            added = projects.add_project_member(15, ProjectMemberAdd(user_id=8, role="PM"), owner, self.db)
         self.assertEqual(added.role, "PM")
         self.assertEqual(added.user_id, 8)
 

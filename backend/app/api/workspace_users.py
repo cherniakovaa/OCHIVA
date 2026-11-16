@@ -78,35 +78,6 @@ def _get_invitation(db: Session, token: str, *, require_pending: bool = True) ->
     return invitation
 
 
-@router.get("/api/workspaces/{workspace_id}/members", response_model=list[WorkspaceMemberResponse])
-def list_workspace_members(
-    workspace_id: int,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    _member_or_404(db, workspace_id, current_user.id)
-    rows = db.execute(
-        select(WorkspaceMember, User)
-        .join(User, User.id == WorkspaceMember.user_id)
-        .where(WorkspaceMember.workspace_id == workspace_id)
-        .order_by(func.lower(User.username), User.id)
-    ).all()
-    return [
-        {
-            "id": membership.id,
-            "user_id": user.id,
-            "username": user.username,
-            "first_name": user.first_name,
-            "last_name": user.last_name,
-            "email": user.email,
-            "role": membership.role,
-            "joined_at": membership.joined_at,
-            "last_login_at": user.last_login_at,
-        }
-        for membership, user in rows
-    ]
-
-
 @router.get("/api/workspaces/{workspace_id}/members/{member_id}", response_model=WorkspaceMemberResponse)
 def get_workspace_member(
     workspace_id: int,
