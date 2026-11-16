@@ -12,7 +12,7 @@ from app.models.task import Task
 from app.models.user import User
 from app.models.workspace_member import WorkspaceMember
 from app.schemas.project import (ProjectCreate, ProjectMemberAdd, ProjectMemberDetailResponse,
-    ProjectMemberResponse, ProjectResponse, ProjectUpdate)
+    ProjectMemberResponse, ProjectMemberRoleUpdate, ProjectResponse, ProjectUpdate)
 
 
 router = APIRouter(
@@ -45,6 +45,14 @@ def can_manage_project(project: Project, user: User, db: Session) -> bool:
         ProjectMember.user_id == user.id,
     ))
     return member is not None and (project.created_by == user.id or member.role.lower() in {"owner", "pm"})
+
+
+def is_project_owner(project: Project, user: User, db: Session) -> bool:
+    member = db.scalar(select(ProjectMember).where(
+        ProjectMember.project_id == project.id,
+        ProjectMember.user_id == user.id,
+    ))
+    return member is not None and (project.created_by == user.id or member.role.lower() == "owner")
 
 
 def can_delete_project(project: Project, user: User, db: Session) -> bool:
@@ -152,6 +160,12 @@ def add_project_member(
             detail="You do not have permission to manage project members",
         )
 
+    if payload.role == "PM" and not is_project_owner(project, current_user, db):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the project Owner can appoint a Project Manager",
+        )
+
     target_user = db.get(User, payload.user_id)
     if target_user is None:
         raise HTTPException(
@@ -200,6 +214,44 @@ def add_project_member(
             detail="Could not add project member; membership may already exist",
         )
 
+    return member
+
+
+@router.patch(
+    "/{project_id}/members/{user_id}/role",
+    response_model=ProjectMemberResponse,
+)
+def update_project_member_role(
+    project_id: int,
+    user_id: int,
+    payload: ProjectMemberRoleUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    project = get_project_or_404(project_id, db)
+
+    if not is_project_owner(project, current_user, db):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the project Owner can change project roles",
+        )
+
+    if user_id == project.created_by:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The project Owner role cannot be changed",
+        )
+
+    member = db.scalar(select(ProjectMember).where(
+        ProjectMember.project_id == project_id,
+        ProjectMember.user_id == user_id,
+    ))
+    if member is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project member not found")
+
+    member.role = payload.role
+    db.commit()
+    db.refresh(member)
     return member
 
 

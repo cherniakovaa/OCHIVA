@@ -5,7 +5,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 class ProjectMemberAdd(BaseModel):
     user_id: int
-    role: str = Field(default="Member", pattern="^(Member|PM|Employee|Tester)$")
+    role: str = Field(default="Employee", pattern="^(PM|Employee|Tester)$")
+
+
+class ProjectMemberRoleUpdate(BaseModel):
+    role: str = Field(pattern="^(PM|Employee|Tester)$")
 
 
 class ProjectMemberResponse(BaseModel):

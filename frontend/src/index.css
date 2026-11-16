@@ -522,7 +522,7 @@ button { color: inherit; }
 .archived-toggle.is-selected { border-color: rgba(255,215,166,.7); color: var(--accent); background: rgba(255,215,166,.1); }
 .project-card-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 15px; }
 .project-card { position: relative; min-height: 218px; display: flex; flex-direction: column; padding: 18px 20px 14px; }
-.project-card-overlay { position: absolute; inset: 0; z-index: 2; border-radius: inherit; }
+.project-card-overlay { position: absolute; inset: 0; z-index: 2; padding: 0; border: 0; border-radius: inherit; color: inherit; background: transparent; cursor: pointer; }
 .project-card > :not(.project-card-overlay) { position: relative; z-index: 1; }
 .project-status-select, .project-progress-input, .project-archive-button { position: relative; z-index: 3; }
 .project-card-heading { min-width: 0; display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
@@ -536,9 +536,9 @@ button { color: inherit; }
 .project-status-select { position: relative; min-width: 112px; flex: 0 0 auto; }
 .project-status-select select { width: 100%; height: 27px; appearance: none; padding: 0 22px 0 10px; border: 1px solid transparent; border-radius: 99px; outline: 0; text-align: center; font: inherit; font-size: 10px; font-weight: 600; cursor: pointer; }
 .project-status-select svg { position: absolute; top: 7px; right: 7px; width: 12px; height: 12px; pointer-events: none; }
-.project-status-select.status-in-progress select { border-color: rgba(23,204,66,.75); color: #27dc51; background: rgba(24,160,57,.27); }
+.project-status-select.status-in-progress select { border-color: rgba(166,185,214,.48); color: #b8c7de; background: rgba(166,185,214,.1); }
 .project-status-select.status-on-hold select { border-color: rgba(179,177,184,.65); color: #aaa8b0; background: rgba(151,149,157,.17); }
-.project-status-select.status-completed select { border-color: rgba(255,215,166,.45); color: var(--accent); background: rgba(255,215,166,.09); }
+.project-status-select.status-completed select { border-color: rgba(151,198,169,.42); color: #a8d0b5; background: rgba(151,198,169,.1); }
 .project-status-select option { color: #eee; background: #292a35; }
 .project-progress-label { display: flex; justify-content: space-between; gap: 10px; margin: auto 16px 5px; color: #bdbac4; font-size: 10px; }
 .project-progress-input { width: calc(100% - 32px); height: 6px; appearance: none; margin: 0 16px 20px; border: 0; border-radius: 99px; outline: 0; background: linear-gradient(90deg,#ffd7a6 var(--progress),#5a5862 var(--progress)); cursor: pointer; }
@@ -564,9 +564,9 @@ button { color: inherit; }
 .project-detail-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin: 18px 16px; color: #aaa7b0; font-size: 11px; }
 .project-detail-description { margin: 15px 16px 0; color: #c2bec8; font-size: 12px; line-height: 1.6; white-space: pre-wrap; }
 .project-detail-status, .project-archived-label { padding: 5px 10px; border: 1px solid rgba(255,255,255,.14); border-radius: 99px; }
-.project-detail-status.status-in-progress { color: #27dc51; border-color: rgba(23,204,66,.5); }
+.project-detail-status.status-in-progress { color: #b8c7de; border-color: rgba(166,185,214,.42); background: rgba(166,185,214,.08); }
 .project-detail-status.status-on-hold { color: #b7b4bd; }
-.project-detail-status.status-completed { color: var(--accent); border-color: rgba(255,215,166,.35); }
+.project-detail-status.status-completed { color: #a8d0b5; border-color: rgba(151,198,169,.38); background: rgba(151,198,169,.08); }
 .project-detail-meta .project-archived-label { color: var(--accent); border-color: rgba(255,215,166,.35); }
 .project-detail-card > .project-progress-label { margin-top: 20px; }
 .project-tasks-heading h2 { display: flex; align-items: center; gap: 9px; margin: 4px 0 0; color: #f3f0f1; font-size: 18px; }

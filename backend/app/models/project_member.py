@@ -43,7 +43,7 @@ class ProjectMember(Base):
     role: Mapped[str] = mapped_column(
         String(20),
         nullable=False,
-        default="Member",
+        default="Employee",
     )
 
     joined_at: Mapped[datetime] = mapped_column(
