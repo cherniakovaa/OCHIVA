@@ -6,7 +6,6 @@ import {
   getWorkspaceInvitations,
   getWorkspaceMembers,
   getWorkspaceStats,
-  getMyWorkspaces,
   removeWorkspaceMember,
   revokeWorkspaceInvitation,
   updateWorkspaceMemberRole,
@@ -15,7 +14,12 @@ import {
   type ApiWorkspaceStats,
 } from '../api/users'
 
-type Props = { workspaceName: string; workspaceId?: number; currentUserId?: number; onCurrentUserRoleChanged?: (workspaceId: number, role: 'Admin' | 'Member') => void }
+type Props = {
+  workspaceName: string
+  workspaceId: number | null
+  currentUserId: number | null
+  onCurrentUserRoleChanged?: (workspaceId: number, role: 'Admin' | 'Member') => void
+}
 type SortOrder = 'asc' | 'desc'
 type UsersTab = 'members' | 'invitations'
 type DetailsType = 'activity' | 'time'
@@ -79,22 +83,46 @@ export default function UsersPage({ workspaceName, workspaceId, currentUserId, o
   useEffect(() => {
     const token = localStorage.getItem('access_token')
     if (!token) { navigate('/login', { replace: true }); return }
-    if (!workspaceId) { setWorkspaceMissing(true); setLoading(false); return }
+    if (workspaceId === null) {
+      setMembers([])
+      setInvitations([])
+      setStats(null)
+      setWorkspaceRole('')
+      setError('')
+      setActionError('')
+      setWorkspaceMissing(true)
+      setLoading(false)
+      return
+    }
+    if (currentUserId === null) {
+      setError('Could not verify the current user. Please refresh and try again.')
+      setLoading(false)
+      return
+    }
     const controller = new AbortController()
     setLoading(true)
     setError('')
     setWorkspaceMissing(false)
+    setMembers([])
+    setInvitations([])
+    setStats(null)
+    setWorkspaceRole('')
     Promise.all([
       getWorkspaceMembers(workspaceId, token, controller.signal),
-      getMyWorkspaces(token, controller.signal),
       getWorkspaceStats(workspaceId, token, controller.signal),
-    ]).then(async ([nextMembers, workspaces, nextStats]) => {
-      const membership = workspaces.find((item) => item.workspace.id === workspaceId)
-      if (!membership) { setWorkspaceMissing(true); return }
+    ]).then(async ([nextMembers, nextStats]) => {
+      if (controller.signal.aborted) return
+      const currentMembership = nextMembers.find((member) => member.user_id === currentUserId)
+      if (!currentMembership) {
+        setError('Could not confirm your membership in this Workspace. Please refresh and try again.')
+        return
+      }
       setMembers(nextMembers)
-      setWorkspaceRole(membership.role)
+      setWorkspaceRole(currentMembership.role)
       setStats(nextStats)
-      if (membership.role === 'Admin') setInvitations(await getWorkspaceInvitations(workspaceId, token, controller.signal))
+      if (currentMembership.role === 'Admin') {
+        setInvitations(await getWorkspaceInvitations(workspaceId, token, controller.signal))
+      }
       else setInvitations([])
     }).catch((requestError: unknown) => {
       if (controller.signal.aborted) return
@@ -106,7 +134,7 @@ export default function UsersPage({ workspaceName, workspaceId, currentUserId, o
       setError(requestError instanceof Error ? requestError.message : 'Could not load Workspace users.')
     }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
-  }, [navigate, retryKey, workspaceId, workspaceName])
+  }, [currentUserId, navigate, retryKey, workspaceId, workspaceName])
 
   const visibleMembers = useMemo(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase()
@@ -122,6 +150,13 @@ export default function UsersPage({ workspaceName, workspaceId, currentUserId, o
 
   function refresh() { setRetryKey((key) => key + 1) }
 
+  function handleUnauthorized(requestError: unknown) {
+    if (!(requestError instanceof ApiError) || requestError.status !== 401) return false
+    localStorage.removeItem('access_token')
+    navigate('/login', { replace: true })
+    return true
+  }
+
   async function submitInvite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!workspaceId) return
@@ -133,6 +168,7 @@ export default function UsersPage({ workspaceName, workspaceId, currentUserId, o
       setSuccess('Invitation email sent.')
       refresh()
     } catch (requestError) {
+      if (handleUnauthorized(requestError)) return
       setInviteFeedback(requestError instanceof Error ? requestError.message : 'Could not create the invitation.')
     } finally { setBusy(false) }
   }
@@ -144,7 +180,10 @@ export default function UsersPage({ workspaceName, workspaceId, currentUserId, o
       await updateWorkspaceMemberRole(workspaceId, member.id, member.role === 'Admin' ? 'Member' : 'Admin', localStorage.getItem('access_token') ?? '')
       if (member.user_id === currentUserId) onCurrentUserRoleChanged?.(workspaceId, member.role === 'Admin' ? 'Member' : 'Admin')
       setSuccess('Workspace role updated.'); setSelectedMember(null); refresh()
-    } catch (requestError) { setActionError(requestError instanceof Error ? requestError.message : 'Could not update role.') }
+    } catch (requestError) {
+      if (handleUnauthorized(requestError)) return
+      setActionError(requestError instanceof Error ? requestError.message : 'Could not update role.')
+    }
     finally { setBusy(false) }
   }
 
@@ -154,7 +193,10 @@ export default function UsersPage({ workspaceName, workspaceId, currentUserId, o
     try {
       await removeWorkspaceMember(workspaceId, member.id, localStorage.getItem('access_token') ?? '')
       setSuccess('Workspace membership removed.'); setSelectedMember(null); refresh()
-    } catch (requestError) { setActionError(requestError instanceof Error ? requestError.message : 'Could not remove this member.') }
+    } catch (requestError) {
+      if (handleUnauthorized(requestError)) return
+      setActionError(requestError instanceof Error ? requestError.message : 'Could not remove this member.')
+    }
     finally { setBusy(false) }
   }
 
@@ -164,7 +206,10 @@ export default function UsersPage({ workspaceName, workspaceId, currentUserId, o
     try {
       await revokeWorkspaceInvitation(workspaceId, invitation.id, localStorage.getItem('access_token') ?? '')
       setSuccess('Invitation revoked.'); refresh()
-    } catch (requestError) { setActionError(requestError instanceof Error ? requestError.message : 'Could not revoke this invitation.') }
+    } catch (requestError) {
+      if (handleUnauthorized(requestError)) return
+      setActionError(requestError instanceof Error ? requestError.message : 'Could not revoke this invitation.')
+    }
     finally { setBusy(false) }
   }
 
@@ -201,7 +246,7 @@ export default function UsersPage({ workspaceName, workspaceId, currentUserId, o
           </div>
           {loading ? <div className="users-loading" aria-label="Loading Workspace members" aria-busy="true"><span /><span /><span /></div>
             : error ? <div className="users-state users-error" role="alert"><h2>Could not load members</h2><p>{error}</p><button className="button button-outline" type="button" onClick={refresh}>Try again</button></div>
-              : workspaceMissing ? <div className="users-state"><h2>Workspace not available</h2><p>You are not a member of the selected Workspace, or it is no longer available.</p></div>
+              : workspaceMissing ? <div className="users-state"><h2>{workspaceId === null ? 'No workspace selected' : 'Workspace not available'}</h2><p>{workspaceId === null ? 'Select a workspace available to your account to view its members.' : 'You are not a member of the selected Workspace, or it is no longer available.'}</p></div>
                 : visibleMembers.length ? <div className="users-table-scroll"><table className="users-table"><thead><tr><th scope="col">Member</th><th scope="col">Email</th><th scope="col">Role</th><th scope="col">Status</th></tr></thead><tbody>{visibleMembers.map((member) => <tr key={member.id}><td data-label="Member"><button className="users-member-button" type="button" onClick={() => { setSelectedMember(member); setActionError('') }}><span className="users-avatar">{getInitials(getDisplayName(member))}</span><span>{getDisplayName(member)}</span></button></td><td data-label="Email">{member.email}</td><td data-label="Workspace role"><span className={`workspace-role-badge ${member.role.toLocaleLowerCase()}`}>{member.role}</span></td><td data-label="Status"><span className={`users-status ${isRecentlyActive(member.last_login_at) ? 'is-active' : ''}`}>{isRecentlyActive(member.last_login_at) ? 'Recently active' : 'No recent sign-in'}</span></td></tr>)}</tbody></table></div>
                   : <div className="users-state"><h2>{members.length ? 'No users match your search' : 'No members found'}</h2><p>{members.length ? 'Try another name, email, or role filter.' : 'This Workspace has no members yet.'}</p></div>}
           {!loading && !error && !workspaceMissing && <footer className="users-table-footer">{visibleMembers.length} {visibleMembers.length === 1 ? 'member' : 'members'}</footer>}
@@ -212,7 +257,7 @@ export default function UsersPage({ workspaceName, workspaceId, currentUserId, o
 
       {inviteOpen && <div className="dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setInviteOpen(false) }}><section className="project-dialog users-details-dialog" role="dialog" aria-modal="true" aria-labelledby="invite-user-title"><button className="icon-button dialog-close" type="button" aria-label="Close invitation dialog" onClick={() => setInviteOpen(false)}><span aria-hidden="true">×</span></button><span className="panel-kicker">{workspaceName}</span><h2 id="invite-user-title">Invite New User</h2><p>The invited person will create their own account and join as a Workspace Member.</p><form onSubmit={(event) => void submitInvite(event)}><label className="users-invite-label" htmlFor="invite-email">Email Address</label><input id="invite-email" type="email" autoComplete="email" placeholder="name@example.com" required value={inviteEmail} disabled={invitationSent} onChange={(event) => setInviteEmail(event.currentTarget.value)} /><div className="users-invite-workspace"><span>Workspace</span><strong>{workspaceName}</strong></div>{inviteFeedback && <p className={invitationSent ? 'users-success' : 'users-invite-error'} role={invitationSent ? 'status' : 'alert'}>{inviteFeedback}</p>}<div className="dialog-actions"><button className="button button-outline" type="button" onClick={() => setInviteOpen(false)}>Close</button>{invitationSent ? <button className="button button-primary" type="button" onClick={() => setInviteOpen(false)}>Done</button> : <button className="button button-primary" type="submit" disabled={busy}>{busy ? 'Sending…' : 'Send Invitation'}</button>}</div></form></section></div>}
 
-      {selectedMember && <div className="dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedMember(null) }}><section className="project-dialog users-details-dialog" role="dialog" aria-modal="true" aria-labelledby="user-details-title"><button className="icon-button dialog-close" type="button" aria-label="Close member details" onClick={() => setSelectedMember(null)}><span aria-hidden="true">×</span></button><span className="users-avatar users-details-avatar">{getInitials(getDisplayName(selectedMember))}</span><h2 id="user-details-title">{getDisplayName(selectedMember)}</h2><dl className="users-details-list"><div><dt>Username</dt><dd>{selectedMember.username}</dd></div><div><dt>Email</dt><dd>{selectedMember.email}</dd></div><div><dt>Workspace role</dt><dd><span className={`workspace-role-badge ${selectedMember.role.toLocaleLowerCase()}`}>{selectedMember.role}</span></dd></div><div><dt>Joined</dt><dd>{formatDate(selectedMember.joined_at)}</dd></div><div><dt>Last sign-in</dt><dd>{formatDate(selectedMember.last_login_at)}</dd></div></dl>{workspaceRole === 'Admin' && <div className="dialog-actions"><button className="button button-outline" type="button" disabled={busy} onClick={() => void changeRole(selectedMember)}>{selectedMember.role === 'Admin' ? 'Make Member' : 'Make Admin'}</button><button className="button button-outline" type="button" disabled={busy} onClick={() => void removeMember(selectedMember)}>Remove from Workspace</button></div>}</section></div>}
+      {selectedMember && <div className="dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedMember(null) }}><section className="project-dialog users-details-dialog" role="dialog" aria-modal="true" aria-labelledby="user-details-title"><button className="icon-button dialog-close" type="button" aria-label="Close member details" onClick={() => setSelectedMember(null)}><span aria-hidden="true">×</span></button><span className="users-avatar users-details-avatar">{getInitials(getDisplayName(selectedMember))}</span><h2 id="user-details-title">{getDisplayName(selectedMember)}</h2><dl className="users-details-list"><div><dt>User ID</dt><dd>{selectedMember.user_id}</dd></div><div><dt>Username</dt><dd>{selectedMember.username}</dd></div><div><dt>Email</dt><dd>{selectedMember.email}</dd></div><div><dt>Workspace role</dt><dd><span className={`workspace-role-badge ${selectedMember.role.toLocaleLowerCase()}`}>{selectedMember.role}</span></dd></div><div><dt>Joined</dt><dd>{formatDate(selectedMember.joined_at)}</dd></div><div><dt>Last sign-in</dt><dd>{formatDate(selectedMember.last_login_at)}</dd></div></dl>{workspaceRole === 'Admin' && <div className="dialog-actions"><button className="button button-outline" type="button" disabled={busy} onClick={() => void changeRole(selectedMember)}>{selectedMember.role === 'Admin' ? 'Make Member' : 'Make Admin'}</button><button className="button button-outline" type="button" disabled={busy} onClick={() => void removeMember(selectedMember)}>Remove from Workspace</button></div>}</section></div>}
     </div>
   )
 }

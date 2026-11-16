@@ -9,6 +9,7 @@ from app.models.workspace import Workspace
 from app.models.workspace_member import WorkspaceMember
 from app.models.invitation import WorkspaceInvitation
 from app.schemas.workspace import WorkspaceCreate, WorkspaceMembershipResponse, WorkspaceSettingsResponse, WorkspaceUpdate
+from app.schemas.workspace_users import WorkspaceMemberResponse
 
 
 router = APIRouter(prefix="/api/workspaces", tags=["workspaces"])
@@ -104,7 +105,7 @@ def update_workspace_settings(
     return _workspace_settings(db, workspace, membership)
 
 
-@router.get("/{workspace_id}/members")
+@router.get("/{workspace_id}/members", response_model=list[WorkspaceMemberResponse])
 def list_workspace_members(
     workspace_id: int,
     current_user: User = Depends(get_current_user),
@@ -116,9 +117,23 @@ def list_workspace_members(
     ))
     if access is None:
         raise HTTPException(status_code=404, detail="Workspace not found")
-    users = db.scalars(
-        select(User).join(WorkspaceMember, WorkspaceMember.user_id == User.id)
+    rows = db.execute(
+        select(WorkspaceMember, User)
+        .join(User, User.id == WorkspaceMember.user_id)
         .where(WorkspaceMember.workspace_id == workspace_id)
-        .order_by(User.username)
+        .order_by(func.lower(User.username), User.id)
     ).all()
-    return [{"id": user.id, "username": user.username, "email": user.email} for user in users]
+    return [
+        {
+            "id": membership.id,
+            "user_id": user.id,
+            "username": user.username,
+            "first_name": user.first_name,
+            "last_name": user.last_name,
+            "email": user.email,
+            "role": membership.role,
+            "joined_at": membership.joined_at,
+            "last_login_at": user.last_login_at,
+        }
+        for membership, user in rows
+    ]
