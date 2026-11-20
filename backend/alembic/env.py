@@ -37,6 +37,7 @@ from app.models.user_preferences import UserPreferences
 from app.models.project import Project
 from app.models.project_member import ProjectMember
 from app.models.task import Task
+from app.models.email_token import EmailToken
 
 
 target_metadata = Base.metadata

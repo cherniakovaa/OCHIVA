@@ -101,5 +101,36 @@ class TokenResponse(BaseModel):
     token_type: str
 
 
+class RegistrationPendingResponse(BaseModel):
+    email: EmailStr
+    verification_required: bool = True
+    email_sent: bool
+    resend_after_seconds: int = 60
+
+
+class EmailCodeRequest(BaseModel):
+    email: EmailStr
+    code: str = Field(pattern=r"^\d{6}$")
+
+
+class EmailCodeOnlyRequest(BaseModel):
+    code: str = Field(pattern=r"^\d{6}$")
+
+
+class PendingEmailChangeResponse(BaseModel):
+    pending_email: EmailStr | None = None
+    expires_at: datetime | None = None
+    resend_after_seconds: int = 0
+
+
+class ResendVerificationRequest(BaseModel):
+    email: EmailStr
+
+
+class EmailChangeRequest(BaseModel):
+    email: EmailStr
+    current_password: str = Field(min_length=1, max_length=128)
+
+
 class InvitationRegistrationResponse(UserResponse, TokenResponse):
     pass

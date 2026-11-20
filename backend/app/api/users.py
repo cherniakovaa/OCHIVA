@@ -1,19 +1,40 @@
 ﻿from fastapi import APIRouter, Depends
 from fastapi import File, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from datetime import datetime
+import logging
+import smtplib
 
 from app.api.dependencies import get_current_user
 from app.core.avatar_storage import MAX_AVATAR_BYTES, InvalidAvatar, delete_avatar_file, resolve_avatar_file, save_avatar
 from app.core.config import settings
+from app.core.email import EmailNotConfiguredError, send_email_change_confirmation
+from app.core.email_tokens import (
+    TOKEN_PURPOSE_CHANGE,
+    clear_inactive_pending_email,
+    get_pending_email_code,
+    prepare_email_code,
+    resend_after_seconds,
+    verify_email_code as check_email_code,
+)
 from app.db.session import get_db
 from app.models.user import User
+from app.models.email_token import EmailToken
 from app.models.workspace import Workspace
 from app.models.workspace_member import WorkspaceMember
 from app.models.user_preferences import UserPreferences
 from app.core.security import hash_password, verify_password
-from app.schemas.user import ChangePasswordRequest, UserProfileUpdate, UserResponse
+from app.schemas.user import (
+    ChangePasswordRequest,
+    EmailChangeRequest,
+    EmailCodeOnlyRequest,
+    PendingEmailChangeResponse,
+    UserProfileUpdate,
+    UserResponse,
+)
 from app.schemas.user_preferences import DEFAULT_NOTIFICATIONS, UserPreferencesResponse, UserPreferencesUpdate
 from app.schemas.workspace import WorkspaceMembershipResponse
 
@@ -22,6 +43,165 @@ router = APIRouter(
     prefix="/api/users",
     tags=["users"],
 )
+logger = logging.getLogger(__name__)
+
+
+def _send_email_change_code(email: str, code: str) -> None:
+    send_email_change_confirmation(
+        recipient=email,
+        code=code,
+        expires_minutes=settings.email_verification_expire_minutes,
+    )
+
+
+@router.post("/me/email-change/request", status_code=202)
+def request_email_change(
+    payload: EmailChangeRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    email = str(payload.email).strip().lower()
+    if not verify_password(payload.current_password, current_user.password_hash):
+        raise HTTPException(status_code=400, detail="Current password is incorrect")
+    if email == current_user.email.lower():
+        raise HTTPException(status_code=409, detail="New email must be different from the current email")
+    clear_inactive_pending_email(db, email)
+    if db.scalar(select(User.id).where(func.lower(User.email) == email, User.id != current_user.id)):
+        raise HTTPException(status_code=409, detail="Email address is already in use")
+    if db.scalar(select(EmailToken.user_id).where(
+        func.lower(EmailToken.pending_email) == email,
+        EmailToken.user_id != current_user.id,
+    )):
+        raise HTTPException(status_code=409, detail="Email address is already pending verification")
+
+    code, token_record = prepare_email_code(
+        db,
+        user_id=current_user.id,
+        purpose=TOKEN_PURPOSE_CHANGE,
+        pending_email=email,
+        enforce_cooldown=True,
+    )
+    if code is None:
+        raise HTTPException(status_code=429, detail="Please wait before requesting another verification code")
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Email address is already pending verification") from exc
+
+    try:
+        _send_email_change_code(email, code or "")
+    except (EmailNotConfiguredError, OSError, smtplib.SMTPException) as exc:
+        logger.warning("Email change confirmation delivery failed for user_id=%s", current_user.id)
+        raise HTTPException(status_code=502, detail="Confirmation email could not be delivered. Please try again.") from exc
+    return {
+        "message": "A verification code was sent to the new email address",
+        "resend_after_seconds": resend_after_seconds(token_record),
+    }
+
+
+@router.get("/me/email-change/pending", response_model=PendingEmailChangeResponse)
+def pending_email_change(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    record = get_pending_email_code(db, user_id=current_user.id, purpose=TOKEN_PURPOSE_CHANGE)
+    if record is None or record.pending_email is None or record.used_at is not None:
+        return PendingEmailChangeResponse()
+    if record.expires_at <= datetime.utcnow():
+        record.pending_email = None
+        db.commit()
+        return PendingEmailChangeResponse()
+    return PendingEmailChangeResponse(
+        pending_email=record.pending_email,
+        expires_at=record.expires_at,
+        resend_after_seconds=resend_after_seconds(record),
+    )
+
+
+@router.post("/me/email-change/resend-code", status_code=202)
+def resend_email_change_code(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    record = get_pending_email_code(db, user_id=current_user.id, purpose=TOKEN_PURPOSE_CHANGE)
+    if record is None or record.pending_email is None or record.used_at is not None:
+        raise HTTPException(status_code=404, detail="There is no pending email change")
+    if record.expires_at <= datetime.utcnow():
+        record.pending_email = None
+        db.commit()
+        raise HTTPException(status_code=410, detail="Email change request has expired. Start again.")
+    email = record.pending_email
+    clear_inactive_pending_email(db, email)
+    if db.scalar(select(User.id).where(func.lower(User.email) == email.lower(), User.id != current_user.id)):
+        raise HTTPException(status_code=409, detail="Email address is already in use")
+    code, token_record = prepare_email_code(
+        db,
+        user_id=current_user.id,
+        purpose=TOKEN_PURPOSE_CHANGE,
+        pending_email=email,
+        enforce_cooldown=True,
+    )
+    if code is None:
+        raise HTTPException(status_code=429, detail="Please wait before requesting another code")
+    db.commit()
+    try:
+        _send_email_change_code(email, code)
+    except (EmailNotConfiguredError, OSError, smtplib.SMTPException) as exc:
+        logger.warning("Email change code delivery failed for user_id=%s", current_user.id)
+        raise HTTPException(status_code=502, detail="Verification code could not be delivered. Please try again later.") from exc
+    return {
+        "message": "A new verification code was sent. The previous code is no longer valid.",
+        "resend_after_seconds": resend_after_seconds(token_record),
+    }
+
+
+@router.post("/me/email-change/cancel", status_code=204)
+def cancel_email_change(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    record = get_pending_email_code(db, user_id=current_user.id, purpose=TOKEN_PURPOSE_CHANGE)
+    if record and record.used_at is None:
+        record.used_at = datetime.utcnow()
+        record.pending_email = None
+        db.commit()
+
+
+@router.post("/me/email-change/confirm-code", response_model=UserResponse)
+def confirm_email_change(
+    payload: EmailCodeOnlyRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    record = get_pending_email_code(db, user_id=current_user.id, purpose=TOKEN_PURPOSE_CHANGE)
+    if record is None or not record.pending_email:
+        raise HTTPException(status_code=400, detail="There is no pending email change")
+    pending_email = record.pending_email
+    record = check_email_code(
+        db,
+        user_id=current_user.id,
+        purpose=TOKEN_PURPOSE_CHANGE,
+        code=payload.code,
+        pending_email=pending_email,
+    )
+    if db.scalar(select(User.id).where(
+        func.lower(User.email) == pending_email.lower(),
+        User.id != current_user.id,
+    )):
+        raise HTTPException(status_code=409, detail="Email address is already in use")
+
+    current_user.email = pending_email
+    current_user.email_verified_at = datetime.utcnow()
+    record.used_at = datetime.utcnow()
+    record.pending_email = None
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Email address is already in use") from exc
+    db.refresh(current_user)
+    return current_user
 
 
 @router.get("/me", response_model=UserResponse)

@@ -1,7 +1,7 @@
 import { type FormEvent, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import ochivaLogo from '../assets/ochiva-logo.png'
-import { acceptInvitation } from '../api/users'
+import { acceptInvitation, resendAccountVerification } from '../api/users'
 
 type LoginField = 'identifier' | 'password'
 type FieldErrors = Partial<Record<LoginField, string>>
@@ -13,6 +13,9 @@ export default function LoginPage() {
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [error, setError] = useState('')
   const [isLoading, setIsLoading] = useState(false)
+  const [resendBusy, setResendBusy] = useState(false)
+  const [resendMessage, setResendMessage] = useState('')
+  const [resendUntil, setResendUntil] = useState(0)
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -35,6 +38,13 @@ export default function LoginPage() {
       })
 
       if (!response.ok) {
+        let detail = ''
+        try { detail = (await response.json() as { detail?: string }).detail ?? '' } catch { /* Keep the generic sign-in message. */ }
+        if (response.status === 403 && detail.toLowerCase().includes('verification')) {
+          setError(detail)
+          setFieldErrors({})
+          return
+        }
         const message = 'That email, username, or password doesn’t look right.'
         setFieldErrors({ identifier: message, password: message })
         throw new Error(message)
@@ -54,6 +64,17 @@ export default function LoginPage() {
     }
   }
 
+  async function resendVerification() {
+    setResendBusy(true); setResendMessage('')
+    try {
+      const result = await resendAccountVerification(identifier.trim())
+      setResendMessage(result.message)
+      setResendUntil(Date.now() + result.resend_after_seconds * 1000)
+    } catch (reason) {
+      setResendMessage(reason instanceof Error ? reason.message : 'Could not resend the verification email.')
+    } finally { setResendBusy(false) }
+  }
+
   return (
     <main className="auth-page">
       <div className="auth-page-top">
@@ -69,6 +90,11 @@ export default function LoginPage() {
 
         <form className="auth-form" onSubmit={handleSubmit} noValidate>
           {error && <p className="auth-error" data-testid="login-error" role="alert">{error}</p>}
+          {error.toLowerCase().includes('verification') && <>
+            <button className="button button-outline auth-submit" type="button" disabled={resendBusy || !identifier.includes('@')} onClick={() => void resendVerification()}>{resendBusy ? 'Sending…' : 'Resend verification code'}</button>
+            {identifier.includes('@') && <Link className="auth-switch" to={`/verify-email?email=${encodeURIComponent(identifier.trim())}&resendUntil=${resendUntil}`}>Enter verification code</Link>}
+          </>}
+          {resendMessage && <p className="auth-success" role="status">{resendMessage}</p>}
 
           <div className="auth-field">
             <label htmlFor="login-identifier">Email or username</label>

@@ -9,13 +9,20 @@ import {
   updateCurrentUser,
   updateUserPreferences,
   updateWorkspaceSettings,
+  cancelEmailChange,
+  confirmEmailChange,
+  getPendingEmailChange,
+  resendEmailChangeCode,
+  requestEmailChange,
+  ApiError,
   type ApiNotificationPreferences,
   type ApiUser,
   type ApiWorkspaceSettings,
 } from '../api/users'
 import UserAvatar from '../components/UserAvatar'
+import ResendCodeControl from '../components/ResendCodeControl'
 
-type Section = 'general' | 'members' | 'roles' | 'profile' | 'security' | 'notifications' | 'appearance'
+type Section = 'general' | 'members' | 'roles' | 'profile' | 'security' | 'notifications'
 type Props = {
   workspaceId?: number
   workspaceName: string
@@ -31,7 +38,6 @@ const sections: { group: string; label: string; id: Section; path: string }[] = 
   { group: 'My Account', label: 'Personal Information', id: 'profile', path: '/settings/account' },
   { group: 'My Account', label: 'Security', id: 'security', path: '/settings/account/security' },
   { group: 'My Account', label: 'Notifications', id: 'notifications', path: '/settings/account/notifications' },
-  { group: 'My Account', label: 'Appearance', id: 'appearance', path: '/settings/account/appearance' },
 ]
 
 const notificationLabels: [keyof ApiNotificationPreferences, string][] = [
@@ -70,10 +76,13 @@ export default function SettingsPage({ workspaceId, workspaceName, currentUser, 
     if (location.pathname.endsWith('/roles')) return 'roles'
     if (location.pathname.endsWith('/security')) return 'security'
     if (location.pathname.endsWith('/notifications')) return 'notifications'
-    if (location.pathname.endsWith('/appearance')) return 'appearance'
     if (location.pathname.startsWith('/settings/account')) return 'profile'
     return 'general'
   }, [location.pathname])
+
+  useEffect(() => {
+    if (location.pathname.endsWith('/appearance')) navigate('/settings/account', { replace: true })
+  }, [location.pathname, navigate])
 
   return (
     <div className="settings-page">
@@ -92,7 +101,6 @@ export default function SettingsPage({ workspaceId, workspaceName, currentUser, 
           {section === 'profile' && <PersonalInformation user={currentUser} onUserUpdated={onUserUpdated} />}
           {section === 'security' && <Security user={currentUser} />}
           {section === 'notifications' && <Notifications />}
-          {section === 'appearance' && <Appearance />}
         </section>
       </div>
     </div>
@@ -189,6 +197,15 @@ function PersonalInformation({ user, onUserUpdated }: { user: ApiUser; onUserUpd
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
+  const [emailModalOpen, setEmailModalOpen] = useState(false)
+  const [emailCodeStep, setEmailCodeStep] = useState(false)
+  const [newEmail, setNewEmail] = useState('')
+  const [emailPassword, setEmailPassword] = useState('')
+  const [emailCode, setEmailCode] = useState('')
+  const [emailBusy, setEmailBusy] = useState(false)
+  const [emailCooldownSeconds, setEmailCooldownSeconds] = useState(0)
+  const [emailError, setEmailError] = useState('')
+  const [emailSuccess, setEmailSuccess] = useState('')
   const [selectedPhoto, setSelectedPhoto] = useState<File | null>(null)
   const [photoPreview, setPhotoPreview] = useState<string | null>(null)
   const [photoBusy, setPhotoBusy] = useState(false)
@@ -198,11 +215,112 @@ function PersonalInformation({ user, onUserUpdated }: { user: ApiUser; onUserUpd
   const photoInputRef = useRef<HTMLInputElement>(null)
   useEffect(() => { setFirstName(user.first_name ?? ''); setLastName(user.last_name ?? '') }, [user])
   useEffect(() => {
+    const token = localStorage.getItem('access_token')
+    if (!token) return
+    const controller = new AbortController()
+    getPendingEmailChange(token).then((pending) => {
+      if (!controller.signal.aborted && pending.pending_email) {
+        setNewEmail(pending.pending_email)
+        setEmailCodeStep(true)
+        setEmailModalOpen(true)
+        setEmailCooldownSeconds(pending.resend_after_seconds)
+      }
+    }).catch(() => { /* Keep profile details available if the pending request cannot be loaded. */ })
+    return () => controller.abort()
+  }, [user.id])
+  useEffect(() => {
     if (!selectedPhoto) { setPhotoPreview(null); return }
     const preview = URL.createObjectURL(selectedPhoto)
     setPhotoPreview(preview)
     return () => URL.revokeObjectURL(preview)
   }, [selectedPhoto])
+
+  useEffect(() => {
+    if (!emailModalOpen) return
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape') setEmailModalOpen(false)
+    }
+    document.addEventListener('keydown', closeOnEscape)
+    return () => document.removeEventListener('keydown', closeOnEscape)
+  }, [emailModalOpen])
+
+  async function sendEmailChange(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const token = localStorage.getItem('access_token')
+    if (!token) { setEmailError('Your session has expired. Please sign in again.'); return }
+    setEmailBusy(true); setEmailError('')
+    try {
+      const result = await requestEmailChange({ email: newEmail.trim(), current_password: emailPassword }, token)
+      setNewEmail(newEmail.trim()); setEmailPassword(''); setEmailCode(''); setEmailCodeStep(true)
+      setEmailSuccess('A verification code was sent. Resending it will invalidate this code.')
+      setEmailCooldownSeconds(result.resend_after_seconds)
+    } catch (reason) {
+      if (reason instanceof ApiError && (reason.status === 502 || reason.status === 429)) {
+        try {
+          const pending = await getPendingEmailChange(token)
+          if (pending.pending_email) {
+            setNewEmail(pending.pending_email)
+            setEmailCodeStep(true)
+            setEmailCooldownSeconds(pending.resend_after_seconds)
+          }
+        } catch { /* Keep the original request error visible. */ }
+        setEmailError(reason.status === 502
+          ? `${reason.message} The request is saved; you can resend when the timer ends.`
+          : `${reason.message} The existing request is still active.`)
+      } else setEmailError(reason instanceof Error ? reason.message : 'Could not request the email change.')
+    }
+    finally { setEmailBusy(false) }
+  }
+
+  async function confirmEmail(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const token = localStorage.getItem('access_token')
+    if (!token) { setEmailError('Your session expired. Sign in using your current email, then resume this change.'); return }
+    setEmailBusy(true); setEmailError('')
+    try {
+      const updated = await confirmEmailChange(emailCode, token)
+      onUserUpdated(updated)
+      setEmailModalOpen(false); setEmailCodeStep(false); setEmailCode(''); setNewEmail('')
+      setEmailCooldownSeconds(0)
+      setEmailSuccess('Email address changed successfully.')
+    } catch (reason) { setEmailError(reason instanceof Error ? reason.message : 'Could not confirm the email change.') }
+    finally { setEmailBusy(false) }
+  }
+
+  async function resendEmailCode(): Promise<number> {
+    const token = localStorage.getItem('access_token')
+    if (!token) { setEmailError('Your session expired. Sign in using your current email, then resume this change.'); return 0 }
+    setEmailError('')
+    try {
+      const result = await resendEmailChangeCode(token)
+      setEmailCode('')
+      setEmailSuccess(result.message)
+      return result.resend_after_seconds
+    } catch (reason) {
+      if (reason instanceof ApiError && (reason.status === 429 || reason.status === 502)) {
+        try {
+          const pending = await getPendingEmailChange(token)
+          setEmailCode('')
+          setEmailCooldownSeconds(pending.resend_after_seconds)
+          setEmailError(reason.message)
+          return pending.resend_after_seconds
+        } catch { /* Keep the resend error visible. */ }
+      }
+      setEmailError(reason instanceof Error ? reason.message : 'Could not resend the verification code.')
+      return 0
+    }
+  }
+
+  async function cancelEmailCode() {
+    const token = localStorage.getItem('access_token')
+    if (token && emailCodeStep) {
+      setEmailBusy(true)
+      try { await cancelEmailChange(token) }
+      catch (reason) { setEmailError(reason instanceof Error ? reason.message : 'Could not cancel this email change.'); setEmailBusy(false); return }
+      finally { setEmailBusy(false) }
+    }
+    setEmailModalOpen(false); setEmailCodeStep(false); setEmailCode(''); setNewEmail(''); setEmailPassword(''); setEmailCooldownSeconds(0)
+  }
 
   function selectPhoto(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0]
@@ -283,13 +401,34 @@ function PersonalInformation({ user, onUserUpdated }: { user: ApiUser; onUserUpd
     </section>
     {(photoError || photoPreviewError) && <p className="settings-feedback is-error" role="alert">{photoError || photoPreviewError}</p>}{photoSuccess && <p className="settings-feedback is-success" role="status">{photoSuccess}</p>}
     <div className="settings-profile-summary"><div><strong>{displayName(user)}</strong><span>{user.email}</span></div></div>
+    {emailSuccess && <p className="settings-feedback is-success" role="status">{emailSuccess}</p>}
     {error && <p className="settings-feedback is-error" role="alert">{error}</p>}{success && <p className="settings-feedback is-success" role="status">{success}</p>}
     <form className="settings-form" onSubmit={(event) => void save(event)}>
       <div className="settings-two-columns"><label className="settings-field"><span>First name</span><input autoComplete="given-name" value={firstName} maxLength={80} required onChange={(event) => setFirstName(event.currentTarget.value)} /></label><label className="settings-field"><span>Last name</span><input autoComplete="family-name" value={lastName} maxLength={80} required onChange={(event) => setLastName(event.currentTarget.value)} /></label></div>
-      <label className="settings-field"><span>Email address</span><input type="email" value={user.email} readOnly aria-describedby="settings-email-note" /><small id="settings-email-note">Email changes require an ownership verification workflow and are not available yet.</small></label>
+      <div className="settings-field settings-email-field"><span>Email address</span><div className="settings-email-value"><span>{user.email}</span><button className="button button-outline" type="button" onClick={() => { setEmailError(''); setEmailCodeStep(false); setEmailModalOpen(true) }}>Change Email</button></div></div>
       <div className="settings-readonly-grid"><ReadOnly label="Username" value={user.username} /><ReadOnly label="Account created" value={new Date(user.created_at).toLocaleDateString()} /><ReadOnly label="Account ID" value={String(user.id)} /></div>
       <div className="settings-actions"><button className="button button-primary" type="submit" disabled={busy || (firstName.trim() === (user.first_name ?? '') && lastName.trim() === (user.last_name ?? ''))}>{busy ? 'Saving…' : 'Save changes'}</button></div>
     </form>
+    {emailModalOpen && <div className="settings-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) void cancelEmailCode() }}><section className="settings-email-modal" role="dialog" aria-modal="true" aria-labelledby="email-change-title"><button className="settings-modal-close" type="button" aria-label="Close dialog" onClick={() => void cancelEmailCode()}>×</button><span className="eyebrow">ACCOUNT SECURITY</span>
+      {!emailCodeStep ? <>
+        <h2 id="email-change-title">Change Email</h2><p>Your current email remains the login address until you confirm the new one.</p>
+        {emailError && <p className="settings-feedback is-error" role="alert">{emailError}</p>}
+        <form className="settings-form" onSubmit={(event) => void sendEmailChange(event)}>
+          <label className="settings-field"><span>New Email Address</span><input type="email" autoComplete="email" value={newEmail} required onChange={(event) => setNewEmail(event.currentTarget.value)} /></label>
+          <label className="settings-field"><span>Current Password</span><input type="password" autoComplete="current-password" value={emailPassword} required onChange={(event) => setEmailPassword(event.currentTarget.value)} /></label>
+          <div className="settings-actions"><button className="button button-outline" type="button" disabled={emailBusy} onClick={() => void cancelEmailCode()}>Cancel</button><button className="button button-primary" type="submit" disabled={emailBusy}>{emailBusy ? 'Sending…' : 'Send Verification Code'}</button></div>
+        </form>
+      </> : <>
+        <h2 id="email-change-title">Verify New Email</h2><p>Enter the 6-digit code sent to <strong>{newEmail}</strong>. Requesting a new code invalidates this one.</p>
+        {emailSuccess && <p className="settings-feedback is-success" role="status">{emailSuccess}</p>}
+        {emailError && <p className="settings-feedback is-error" role="alert">{emailError}</p>}
+        <form className="settings-form" onSubmit={(event) => void confirmEmail(event)}>
+          <label className="settings-field"><span>Verification Code</span><input className="verification-code-input" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={emailCode} onChange={(event) => setEmailCode(event.currentTarget.value.replace(/\D/g, '').slice(0, 6))} required /></label>
+          <div className="settings-actions"><button className="button button-primary" type="submit" disabled={emailBusy || emailCode.length !== 6}>{emailBusy ? 'Confirming…' : 'Confirm Email Change'}</button></div>
+        </form>
+        <div className="settings-actions"><ResendCodeControl initialCooldownSeconds={emailCooldownSeconds} onResend={resendEmailCode} /><button className="button button-outline" type="button" disabled={emailBusy} onClick={() => void cancelEmailCode()}>Cancel</button></div>
+      </>}
+    </section></div>}
   </>
 }
 
@@ -357,13 +496,6 @@ function Notifications() {
     {!values ? <p role="status">Loading notification preferences…</p> : <div className="settings-preference-list">{notificationLabels.map(([key, label]) => <label className="settings-toggle-row" key={key}><span>{label}</span><input type="checkbox" checked={values[key]} onChange={(event) => setValues((current) => current ? { ...current, [key]: event.currentTarget.checked } : current)} /></label>)}</div>}
     <p className="settings-note">Preferences are stored per account. In-app notification delivery is not yet implemented; security-related messages are not controlled here.</p>
     <div className="settings-actions"><button className="button button-primary" type="button" disabled={!values || busy} onClick={() => void save()}>{busy ? 'Saving…' : 'Save preferences'}</button></div>
-  </>
-}
-
-function Appearance() {
-  return <>
-    <SettingsSectionHeading kicker="MY ACCOUNT" title="Appearance" description="Personalize how OCHIVA looks on this device." />
-    <div className="settings-role-card"><h3>Dark theme</h3><p>OCHIVA currently uses its dark theme with warm peach accents. Theme switching is not available yet.</p></div>
   </>
 }
 
