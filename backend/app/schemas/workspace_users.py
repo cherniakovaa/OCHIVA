@@ -16,6 +16,8 @@ class WorkspaceMemberResponse(BaseModel):
     role: str
     joined_at: datetime
     last_login_at: datetime | None
+    avatar_url: str | None = None
+    updated_at: datetime
 
 
 class RoleUpdate(BaseModel):

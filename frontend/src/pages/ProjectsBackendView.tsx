@@ -1,6 +1,8 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import type { ApiWorkspaceMember } from '../api/users'
+import UserAvatar from '../components/UserAvatar'
+import { getMemberDisplayName, getMemberInitials } from '../components/memberProfile'
 
 type Project = { id: number; workspace_id: number; created_by: number; name: string; description: string | null; status: string; progress: number; deadline: string | null; archived: boolean }
 type Task = { id: number; project_id: number; title: string; description: string | null; status: string; priority: string; due_date: string | null; assignee_id: number | null }
@@ -150,6 +152,7 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
   const canManageRoles = currentRole === 'owner'
   const canDeleteProject = currentRole === 'owner' || project.created_by === currentUserId
   const projectMemberIds = new Set(members.map((member) => member.user_id))
+  const workspaceProfiles = new Map(workspaceUsers.map((user) => [user.user_id, user]))
   const availableMembers = workspaceUsers.filter((user) => !projectMemberIds.has(user.user_id))
   const selectedMember = availableMembers.find((user) => String(user.user_id) === selectedMemberId)
 
@@ -247,9 +250,20 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
        <ul className="project-member-list">
          {members.map((member) => {
            const isOwner = member.user_id === project.created_by
+           const profile = workspaceProfiles.get(member.user_id)
+           const displayName = getMemberDisplayName(profile ?? member)
            return (
              <li className="project-member-row" key={member.id}>
-               <span className="project-member-name">{member.username}</span>
+               <span className="project-member-name">
+                 <UserAvatar
+                   className="users-avatar"
+                   avatarUrl={profile?.avatar_url}
+                   cacheKey={`${member.user_id}:${profile?.updated_at}`}
+                   initials={getMemberInitials(displayName)}
+                   alt={`${displayName} profile photo`}
+                 />
+                 <span>{displayName}</span>
+               </span>
                <span className={isOwner ? 'project-member-role project-member-owner' : 'project-member-role'}>
                  {member.role}
                </span>
@@ -257,7 +271,7 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
                  <button
                    className="project-member-edit"
                    type="button"
-                   aria-label={`Edit ${member.username}`}
+                   aria-label={`Edit ${displayName}`}
                    onClick={() => editMember(member)}
                    disabled={saving}
                  >
@@ -294,7 +308,7 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
             required
           >
             <option value="" disabled>Select workspace member</option>
-            {availableMembers.map((user) => <option key={user.user_id} value={user.user_id}>{user.username}</option>)}
+            {availableMembers.map((user) => <option key={user.user_id} value={user.user_id}>{getMemberDisplayName(user)}</option>)}
           </select>
           <label htmlFor="add-project-member-role">Project role</label>
           <select className="project-select" id="add-project-member-role" name="role" defaultValue="Employee" disabled={saving}>
@@ -322,7 +336,7 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
         onCancel={(event) => { if (saving) event.preventDefault() }}
       >
         <h2 id="project-member-dialog-title">Edit project member</h2>
-        <p>{editingMember.username}</p>
+        <p>{getMemberDisplayName(workspaceProfiles.get(editingMember.user_id) ?? editingMember)}</p>
         {memberError && <p className="project-error" role="alert">{memberError}</p>}
         <form onSubmit={(event) => void saveMemberRole(event)}>
           {canManageRoles ? (

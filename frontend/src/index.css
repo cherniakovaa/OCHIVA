@@ -466,7 +466,7 @@ button { color: inherit; }
   color: #49df83;
   background: rgba(73, 223, 131, .08);
 }
-.users-avatar { width: 31px; height: 31px; display: grid; flex: 0 0 auto; place-items: center; border: 1px solid rgba(255,215,166,.35); border-radius: 50%; color: #f7dec2; background: #41414c; font-size: 11px; font-weight: 600; }
+.users-avatar { width: 31px; height: 31px; display: grid; flex: 0 0 auto; place-items: center; border: 1px solid rgba(255,215,166,.35); border-radius: 50%; color: #f7dec2; background: #41414c; font-size: 11px; font-weight: 600; object-fit: cover; }
 .users-state { min-height: 190px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; text-align: center; }
 .users-state h2 { margin: 0 0 6px; color: #eeebf0; font-size: 15px; font-weight: 550; }
 .users-state p { max-width: 500px; margin: 0; color: #9c9aa6; font-size: 11px; line-height: 1.6; }
@@ -616,7 +616,7 @@ button { color: inherit; }
   padding: 6px 0;
   border-top: 1px solid var(--line);
 }
-.project-member-name { font-size: 13px; overflow-wrap: anywhere; }
+.project-member-name { display: flex; align-items: center; gap: 9px; font-size: 13px; overflow-wrap: anywhere; }
 .project-member-role {
   justify-self: start;
   padding: 3px 8px;

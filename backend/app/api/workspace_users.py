@@ -8,6 +8,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
+from app.api.users import avatar_file_response
 from app.core.config import settings
 from app.core.email import EmailNotConfiguredError, send_workspace_invitation
 from app.db.session import get_db
@@ -78,6 +79,17 @@ def _get_invitation(db: Session, token: str, *, require_pending: bool = True) ->
     return invitation
 
 
+def _get_workspace_member_profile(db: Session, workspace_id: int, member_id: int):
+    row = db.execute(
+        select(WorkspaceMember, User)
+        .join(User, User.id == WorkspaceMember.user_id)
+        .where(WorkspaceMember.workspace_id == workspace_id, WorkspaceMember.id == member_id)
+    ).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Workspace member not found")
+    return row
+
+
 @router.get("/api/workspaces/{workspace_id}/members/{member_id}", response_model=WorkspaceMemberResponse)
 def get_workspace_member(
     workspace_id: int,
@@ -86,14 +98,7 @@ def get_workspace_member(
     db: Session = Depends(get_db),
 ):
     _member_or_404(db, workspace_id, current_user.id)
-    row = db.execute(
-        select(WorkspaceMember, User)
-        .join(User, User.id == WorkspaceMember.user_id)
-        .where(WorkspaceMember.workspace_id == workspace_id, WorkspaceMember.id == member_id)
-    ).first()
-    if row is None:
-        raise HTTPException(status_code=404, detail="Workspace member not found")
-    membership, user = row
+    membership, user = _get_workspace_member_profile(db, workspace_id, member_id)
     return {
         "id": membership.id,
         "user_id": user.id,
@@ -104,7 +109,21 @@ def get_workspace_member(
         "role": membership.role,
         "joined_at": membership.joined_at,
         "last_login_at": user.last_login_at,
+        "avatar_url": f"/api/workspaces/{workspace_id}/members/{membership.id}/avatar" if user.avatar_path else None,
+        "updated_at": user.updated_at,
     }
+
+
+@router.get("/api/workspaces/{workspace_id}/members/{member_id}/avatar")
+def get_workspace_member_avatar(
+    workspace_id: int,
+    member_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _member_or_404(db, workspace_id, current_user.id)
+    _, user = _get_workspace_member_profile(db, workspace_id, member_id)
+    return avatar_file_response(user.avatar_path)
 
 
 @router.patch("/api/workspaces/{workspace_id}/members/{member_id}/role", response_model=WorkspaceMemberResponse)
