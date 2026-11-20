@@ -39,10 +39,9 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
   const [taskDialog, setTaskDialog] = useState(false)
   const [editingProject, setEditingProject] = useState<Project | null>(null)
   const [editingTask, setEditingTask] = useState<Task | null>(null)
-  const [editingMember, setEditingMember] = useState<Member | null>(null)
-  const [draftRole, setDraftRole] = useState('')
+  const [memberToRemove, setMemberToRemove] = useState<Member | null>(null)
   const [memberError, setMemberError] = useState('')
-  const memberDialog = useRef<HTMLDialogElement>(null)
+  const removeMemberDialog = useRef<HTMLDialogElement>(null)
   const addMemberDialog = useRef<HTMLDialogElement>(null)
 
   async function refresh() {
@@ -80,9 +79,9 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
   useEffect(() => { void refresh() }, [workspaceId, projectId])
 
   useEffect(() => {
-    const dialog = memberDialog.current
-    if (editingMember && dialog && !dialog.open) dialog.showModal()
-  }, [editingMember])
+    const dialog = removeMemberDialog.current
+    if (memberToRemove && dialog && !dialog.open) dialog.showModal()
+  }, [memberToRemove])
 
   async function saveProject(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -170,33 +169,12 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
     }, setMemberError)
   }
 
-  function editMember(member: Member) {
-    setDraftRole(member.role)
-    setMemberError('')
-    setEditingMember(member)
-  }
-
-  async function saveMemberRole(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!editingMember || !canManageRoles || saving || draftRole === editingMember.role) return
-    await mutate(async () => {
-      await api(`/projects/${projectId}/members/${editingMember.user_id}/role`, {
-        method: 'PATCH',
-        body: JSON.stringify({ role: draftRole }),
-      })
-      memberDialog.current?.close()
-      setEditingMember(null)
-      await refresh()
-    }, setMemberError)
-  }
-
   async function removeMember() {
-    if (!editingMember || !canManageMembers || saving) return
-    if (!window.confirm(`Remove ${editingMember.username} from this project?`)) return
+    if (!memberToRemove || !canManageMembers || saving) return
     await mutate(async () => {
-      await api(`/projects/${projectId}/members/${editingMember.user_id}`, { method: 'DELETE' })
-      memberDialog.current?.close()
-      setEditingMember(null)
+      await api(`/projects/${projectId}/members/${memberToRemove.user_id}`, { method: 'DELETE' })
+      removeMemberDialog.current?.close()
+      setMemberToRemove(null)
       await refresh()
     }, setMemberError)
   }
@@ -264,18 +242,17 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
                  />
                  <span>{displayName}</span>
                </span>
-               <span className={isOwner ? 'project-member-role project-member-owner' : 'project-member-role'}>
-                 {member.role}
-               </span>
+               <span className="project-member-role">{member.role}</span>
                {canManageMembers && !isOwner && (
                  <button
-                   className="project-member-edit"
+                   className="project-member-remove"
                    type="button"
-                   aria-label={`Edit ${displayName}`}
-                   onClick={() => editMember(member)}
+                   aria-label={`Remove ${displayName} from project`}
+                   title="Remove from project"
+                   onClick={() => { setMemberError(''); setMemberToRemove(member) }}
                    disabled={saving}
                  >
-                   Edit
+                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7" /></svg>
                  </button>
                )}
              </li>
@@ -327,48 +304,24 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
         </form>
       </dialog>
     )}
-    {editingMember && (
+    {memberToRemove && (
       <dialog
         className="project-dialog project-member-dialog"
-        ref={memberDialog}
+        ref={removeMemberDialog}
         aria-labelledby="project-member-dialog-title"
-        onClose={() => setEditingMember(null)}
+        aria-describedby="remove-project-member-description"
+        onClose={() => setMemberToRemove(null)}
         onCancel={(event) => { if (saving) event.preventDefault() }}
       >
-        <h2 id="project-member-dialog-title">Edit project member</h2>
-        <p>{getMemberDisplayName(workspaceProfiles.get(editingMember.user_id) ?? editingMember)}</p>
+        <h2 id="project-member-dialog-title">Remove project member?</h2>
+        <p id="remove-project-member-description">
+          Are you sure you want to remove <strong>{getMemberDisplayName(workspaceProfiles.get(memberToRemove.user_id) ?? memberToRemove)}</strong> from this project?
+        </p>
         {memberError && <p className="project-error" role="alert">{memberError}</p>}
-        <form onSubmit={(event) => void saveMemberRole(event)}>
-          {canManageRoles ? (
-            <>
-              <label htmlFor="project-member-role">Project role</label>
-              <select
-                className="project-select"
-                id="project-member-role"
-                value={draftRole}
-                onChange={(event) => setDraftRole(event.currentTarget.value)}
-                disabled={saving}
-              >
-                <option>PM</option>
-                <option>Employee</option>
-                <option>Tester</option>
-              </select>
-            </>
-          ) : (
-            <p className="project-member-current-role">Project role: {editingMember.role}</p>
-          )}
-          <div className="dialog-actions">
-            <button className="button button-outline" type="button" onClick={() => memberDialog.current?.close()} disabled={saving}>
-              {canManageRoles ? 'Cancel' : 'Close'}
-            </button>
-            {canManageRoles && (
-              <button className="button button-primary" type="submit" disabled={saving || draftRole === editingMember.role}>
-                Save changes
-              </button>
-            )}
-          </div>
-        </form>
-        <div className="project-member-dialog-footer">
+        <div className="dialog-actions">
+          <button className="button button-outline" type="button" onClick={() => removeMemberDialog.current?.close()} disabled={saving}>
+            Cancel
+          </button>
           <button className="button button-danger" type="button" onClick={() => void removeMember()} disabled={saving}>
             Remove from project
           </button>
