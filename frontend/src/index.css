@@ -453,11 +453,20 @@ button { color: inherit; }
 .users-table td { padding: 10px 16px; border-top: 1px solid rgba(255,255,255,.1); color: #e1dee5; font-size: 11px; white-space: nowrap; }
 .users-member-button { display: inline-flex; align-items: center; gap: 9px; padding: 0; border: 0; color: inherit; background: transparent; font: inherit; cursor: pointer; }
 .users-member-button:hover > span:last-child { color: var(--accent); }
+.users-status {
+  display: inline-block;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.users-status.is-active {
+  border-color: rgba(73, 223, 131, .42);
+  color: #49df83;
+  background: rgba(73, 223, 131, .08);
+}
 .users-avatar { width: 31px; height: 31px; display: grid; flex: 0 0 auto; place-items: center; border: 1px solid rgba(255,215,166,.35); border-radius: 50%; color: #f7dec2; background: #41414c; font-size: 11px; font-weight: 600; }
-.workspace-role-badge { display: inline-flex; min-height: 24px; align-items: center; padding: 0 10px; border: 1px solid rgba(255,215,166,.32); border-radius: 99px; color: #f0c99e; background: rgba(255,215,166,.07); font-size: 10px; font-weight: 600; }
-.workspace-role-badge.member { border-color: rgba(131,199,205,.3); color: #a9d4d7; background: rgba(131,199,205,.07); }
-.users-status { display: inline-flex; min-height: 24px; align-items: center; padding: 0 10px; border: 1px solid rgba(179,177,184,.4); border-radius: 99px; color: #aaa8b0; background: rgba(151,149,157,.1); font-size: 10px; }
-.users-status.is-active { border-color: rgba(0, 196, 83, .65); color: #49df83; background: rgba(0, 196, 83, .1); }
 .users-state { min-height: 190px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; text-align: center; }
 .users-state h2 { margin: 0 0 6px; color: #eeebf0; font-size: 15px; font-weight: 550; }
 .users-state p { max-width: 500px; margin: 0; color: #9c9aa6; font-size: 11px; line-height: 1.6; }
