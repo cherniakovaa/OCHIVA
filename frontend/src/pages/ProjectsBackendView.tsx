@@ -197,22 +197,33 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
   }
   return <div className="project-detail-page"><button className="project-back-button" onClick={() => navigate('/projects')}>← All projects</button>
     {error && <p role="alert" className="project-error">{error}</p>}
-    <section className="panel project-detail-card"><div className="project-detail-heading"><div><span className="eyebrow">PROJECT</span><h1>{project.name}</h1></div>
+    <header className="project-detail-heading">
+      <h1>{project.name}</h1>
       <div className="project-detail-actions">{canManageProject && <><button className="button button-outline" onClick={() => { setEditingProject(project); setProjectDialog(true) }}>Edit project</button>
         <button className="button button-outline" onClick={() => void mutate(async () => { await api(`/projects/${project.id}`, { method: 'PATCH', body: JSON.stringify({ archived: !project.archived }) }); await refresh() })}>{project.archived ? 'Restore' : 'Archive'}</button></>}
-        {canDeleteProject && <button className="button button-danger" onClick={() => void mutate(async () => { await api(`/projects/${project.id}`, { method: 'DELETE' }); navigate('/projects') })}>Delete</button>}</div></div>
+        {canDeleteProject && <button className="button button-danger" onClick={() => void mutate(async () => { await api(`/projects/${project.id}`, { method: 'DELETE' }); navigate('/projects') })}>Delete</button>}</div>
+    </header>
+    <div className="panel project-detail-card">
       {project.description && <p className="project-detail-description">{project.description}</p>}
       <div className="project-detail-meta"><span className="project-detail-status">{project.status}</span><span>Deadline: {project.deadline ?? 'Not set'}</span>{project.archived && <span>Archived</span>}</div>
-      <p>Progress: {project.progress}%</p></section>
-    <section className="panel project-tasks-card"><div className="project-tasks-heading"><div><span className="eyebrow">PROJECT WORK</span><h2>Tasks <span>{tasks.filter((task) => task.status === 'Done').length} completed · {tasks.length} total</span></h2></div><button className="button button-primary" onClick={() => { setEditingTask(null); setTaskDialog(true) }}>Add task</button></div>
+      <p className="project-detail-progress">Progress: {project.progress}%</p>
+    </div>
+    <section className="project-detail-section" aria-labelledby="project-tasks-title">
+      <header className="project-tasks-heading">
+        <h2 id="project-tasks-title">Tasks <span>{tasks.filter((task) => task.status === 'Done').length} completed · {tasks.length} total</span></h2>
+        <button className="button button-primary" onClick={() => { setEditingTask(null); setTaskDialog(true) }}>Add task</button>
+      </header>
+      <div className="panel project-tasks-card">
       {tasks.length ? <ul className="project-task-list">{tasks.map((task) => <li key={task.id}><label className="project-task-main"><input type="checkbox" checked={task.status === 'Done'} aria-label={`Mark ${task.title} complete`} onChange={(event) => void mutate(async () => { await api(`/projects/${project.id}/tasks/${task.id}`, { method: 'PATCH', body: JSON.stringify({ status: event.currentTarget.checked ? 'Done' : 'New' }) }); await refresh() })} /><span className="project-task-copy"><strong>{task.title}</strong>{task.description && <small>{task.description}</small>}</span></label>
         <select className="project-select" aria-label={`Status for ${task.title}`} value={task.status} onChange={(event) => void mutate(async () => { await api(`/projects/${project.id}/tasks/${task.id}`, { method: 'PATCH', body: JSON.stringify({ status: event.currentTarget.value }) }); await refresh() })}><option>New</option><option>In Progress</option><option>In Testing</option><option>Needs Fixes</option><option>Done</option></select>
         <select className="project-select" aria-label={`Priority for ${task.title}`} value={task.priority} onChange={(event) => void mutate(async () => { await api(`/projects/${project.id}/tasks/${task.id}`, { method: 'PATCH', body: JSON.stringify({ priority: event.currentTarget.value }) }); await refresh() })}><option>Low</option><option>Medium</option><option>High</option></select>
         {task.due_date && <time>{task.due_date}</time>}<button className="project-task-action" onClick={() => { setEditingTask(task); setTaskDialog(true) }}>Edit</button><button className="project-task-delete" aria-label={`Delete task ${task.title}`} onClick={() => void mutate(async () => { await api(`/projects/${project.id}/tasks/${task.id}`, { method: 'DELETE' }); await refresh() })}>×</button>
-      </li>)}</ul> : <p className="project-no-tasks">No tasks yet. Add the first task to start planning this project.</p>}</section>
-     <section className="panel project-tasks-card">
-       <div className="project-tasks-heading project-members-heading">
-         <h2>Project members</h2>
+      </li>)}</ul> : <p className="project-no-tasks">No tasks yet. Add the first task to start planning this project.</p>}
+      </div>
+    </section>
+     <section className="project-detail-section" aria-labelledby="project-members-title">
+       <header className="project-tasks-heading">
+         <h2 id="project-members-title">Project members</h2>
          {canManageMembers && availableMembers.length > 0 && (
            <form className="project-member-form" onSubmit={(event) => void addMember(event)}>
              <select className="project-select" aria-label="Workspace member to add" value={selectedMemberId} onChange={(event) => setSelectedMemberId(event.currentTarget.value)} required>
@@ -227,7 +238,8 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
              <button className="button button-outline" type="submit" disabled={!selectedMember || saving}>Add member</button>
            </form>
          )}
-       </div>
+       </header>
+       <div className="panel project-tasks-card">
        {canManageMembers && !error && availableMembers.length === 0 && (
          <p className="project-no-tasks">All workspace members are already in this project.</p>
        )}
@@ -255,6 +267,7 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
            )
          })}
        </ul>
+       </div>
      </section>
     {editingMember && (
       <dialog
