@@ -1,0 +1,157 @@
+export interface ApiUser {
+  id: number
+  username: string
+  first_name?: string | null
+  last_name?: string | null
+  email: string
+  created_at: string
+  updated_at: string
+}
+
+export interface ApiWorkspace {
+  id: number
+  name: string
+  created_by: number
+  created_at: string
+  updated_at: string
+}
+
+export interface ApiWorkspaceMembership {
+  workspace: ApiWorkspace
+  role: string
+}
+
+export interface ApiWorkspaceMember {
+  id: number
+  user_id: number
+  username: string
+  first_name: string | null
+  last_name: string | null
+  email: string
+  role: 'Admin' | 'Member'
+  joined_at: string
+  last_login_at: string | null
+}
+
+export interface ApiInvitation {
+  id: number
+  workspace_id: number
+  email: string
+  status: string
+  created_at: string
+  expires_at: string
+}
+
+export interface ApiWorkspaceStats {
+  member_count: number
+  recently_active_count: number
+  recently_active_days: number
+  role_counts: Record<string, number>
+}
+
+export class ApiError extends Error {
+  constructor(message: string, readonly status?: number) {
+    super(message)
+    this.name = 'ApiError'
+  }
+}
+
+const API_BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
+
+async function request<T>(path: string, token?: string, init: RequestInit = {}): Promise<T> {
+  let response: Response
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      ...init,
+      headers: {
+        ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...init.headers,
+      },
+    })
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error
+    throw new ApiError('Could not connect to the server. Check your connection and try again.')
+  }
+
+  if (!response.ok) {
+    let message = 'The request could not be completed. Please try again.'
+    // Invitation delivery uses 502/503 with actionable, non-sensitive details.
+    // Keep unexpected 500 responses generic so server internals are not exposed.
+    if (response.status < 500 || response.status === 502 || response.status === 503) {
+      try {
+        const data = await response.json() as { detail?: string }
+        if (typeof data.detail === 'string') message = data.detail
+      } catch { /* Keep the safe default message. */ }
+    }
+    if (response.status === 401) message = 'Your session has expired. Please sign in again.'
+    throw new ApiError(message, response.status)
+  }
+  if (response.status === 204) return undefined as T
+  return response.json() as Promise<T>
+}
+
+export function getCurrentUser(token: string, signal?: AbortSignal) {
+  return request<ApiUser>('/api/users/me', token, { signal })
+}
+
+export function getMyWorkspaces(token: string, signal?: AbortSignal) {
+  return request<ApiWorkspaceMembership[]>('/api/users/me/workspaces', token, { signal })
+}
+
+export function createWorkspace(name: string, token: string) {
+  return request<ApiWorkspaceMembership>('/api/workspaces', token, {
+    method: 'POST',
+    body: JSON.stringify({ name }),
+  })
+}
+
+export function getWorkspaceMembers(workspaceId: number, token: string, signal?: AbortSignal) {
+  return request<ApiWorkspaceMember[]>(`/api/workspaces/${workspaceId}/members`, token, { signal })
+}
+
+export function getWorkspaceMember(workspaceId: number, memberId: number, token: string) {
+  return request<ApiWorkspaceMember>(`/api/workspaces/${workspaceId}/members/${memberId}`, token)
+}
+
+export function updateWorkspaceMemberRole(workspaceId: number, memberId: number, role: 'Admin' | 'Member', token: string) {
+  return request<ApiWorkspaceMember>(`/api/workspaces/${workspaceId}/members/${memberId}/role`, token, {
+    method: 'PATCH', body: JSON.stringify({ role }),
+  })
+}
+
+export function removeWorkspaceMember(workspaceId: number, memberId: number, token: string) {
+  return request<void>(`/api/workspaces/${workspaceId}/members/${memberId}`, token, { method: 'DELETE' })
+}
+
+export function getWorkspaceStats(workspaceId: number, token: string, signal?: AbortSignal) {
+  return request<ApiWorkspaceStats>(`/api/workspaces/${workspaceId}/stats/activity`, token, { signal })
+}
+
+export function getWorkspaceInvitations(workspaceId: number, token: string, signal?: AbortSignal) {
+  return request<ApiInvitation[]>(`/api/workspaces/${workspaceId}/invitations`, token, { signal })
+}
+
+export function createWorkspaceInvitation(workspaceId: number, email: string, token: string) {
+  return request<ApiInvitation & { email_sent: boolean }>(`/api/workspaces/${workspaceId}/invitations`, token, {
+    method: 'POST', body: JSON.stringify({ email }),
+  })
+}
+
+export function revokeWorkspaceInvitation(workspaceId: number, invitationId: number, token: string) {
+  return request<ApiInvitation>(`/api/workspaces/${workspaceId}/invitations/${invitationId}/revoke`, token, { method: 'POST' })
+}
+
+export function validateInvitation(invitationToken: string) {
+  return request<{ workspace_id: number; workspace_name: string; email: string; expires_at: string; status: string }>(`/api/invitations/${encodeURIComponent(invitationToken)}`)
+}
+
+export function acceptInvitation(invitationToken: string, token: string) {
+  return request<{ message: string }>(`/api/invitations/${encodeURIComponent(invitationToken)}/accept`, token, { method: 'POST' })
+}
+
+export function registerWithInvitation(payload: { username: string; first_name: string; last_name: string; email: string; password: string; token: string }) {
+  return request<ApiUser>('/api/auth/register-with-invitation', undefined, {
+    method: 'POST', body: JSON.stringify(payload),
+  })
+}

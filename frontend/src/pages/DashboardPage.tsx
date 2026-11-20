@@ -1,0 +1,482 @@
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router'
+import ochivaLogo from '../assets/ochiva-logo.png'
+import { ApiError, createWorkspace, getCurrentUser, getMyWorkspaces } from '../api/users'
+import UsersPage from './UsersPage'
+import StatisticsPage from '../features/statistics/StatisticsPage'
+import CalendarPage from '../features/calendar/CalendarPage'
+import { calendarMockEvents } from '../features/calendar/calendarMockData'
+import { getTaskUrgency } from '../features/calendar/calendarUtils'
+import ProjectsBackendView from './ProjectsBackendView'
+
+type View = 'dashboard' | 'projects' | 'users' | 'reports' | 'settings' | 'notifications' | 'chat' | 'calendar'
+type Workspace = { id: number; name: string }
+type WorkspaceState = { workspaceName?: string }
+type CurrentUser = { id: number; username: string; email: string }
+
+const sidebarItems: { id: View; label: string; icon: IconName }[] = [
+  { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
+  { id: 'projects', label: 'Projects', icon: 'projects' },
+  { id: 'users', label: 'Users', icon: 'users' },
+  { id: 'reports', label: 'Reports', icon: 'reports' },
+  { id: 'settings', label: 'Settings', icon: 'settings' },
+]
+
+const routeViews: Record<string, View> = {
+  '/dashboard': 'dashboard',
+  '/projects': 'projects',
+  '/users': 'users',
+  '/reports': 'reports',
+  '/settings': 'settings',
+  '/notifications': 'notifications',
+  '/chat': 'chat',
+  '/calendar': 'calendar',
+}
+
+function getInitialWorkspace(locationName: string) {
+  const fallback = [{ id: 1, name: 'OCHIVA Studio' }]
+  try {
+    const stored = localStorage.getItem('ochiva_workspaces')
+    const workspaces = stored ? JSON.parse(stored) as Workspace[] : fallback
+    if (!Array.isArray(workspaces) || workspaces.length === 0) return fallback
+    if (locationName && !workspaces.some((workspace) => workspace.name === locationName)) {
+      return [...workspaces, { id: Date.now(), name: locationName }]
+    }
+    return workspaces
+  } catch {
+    return fallback
+  }
+}
+
+export default function DashboardPage() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const projectId = location.pathname.match(/^\/projects\/([^/]+)$/)?.[1]
+  const locationState = location.state as WorkspaceState | null
+  const onboardingWorkspace = locationState?.workspaceName?.trim() ?? ''
+  const [workspaces, setWorkspaces] = useState<Workspace[]>(() => getInitialWorkspace(onboardingWorkspace))
+  const [workspaceName, setWorkspaceName] = useState(() => {
+    if (onboardingWorkspace) return onboardingWorkspace
+    const savedActive = localStorage.getItem('ochiva_active_workspace')
+    return savedActive || getInitialWorkspace('').at(0)?.name || 'OCHIVA Studio'
+  })
+  const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false)
+  const workspacePickerRef = useRef<HTMLDivElement>(null)
+  const [creatingWorkspace, setCreatingWorkspace] = useState(false)
+  const [newWorkspaceName, setNewWorkspaceName] = useState('')
+  const [workspaceCreationError, setWorkspaceCreationError] = useState('')
+  const [workspaceCreationLoading, setWorkspaceCreationLoading] = useState(false)
+  const activeView = projectId ? 'projects' : routeViews[location.pathname] ?? 'dashboard'
+  const [workspaceSearch, setWorkspaceSearch] = useState('')
+  const [timerRunning, setTimerRunning] = useState(false)
+  const [timerSeconds, setTimerSeconds] = useState(0)
+  const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null)
+  const [authLoading, setAuthLoading] = useState(true)
+  const [authError, setAuthError] = useState('')
+  const [projectWorkspaceId, setProjectWorkspaceId] = useState<number | null>(null)
+  const [statisticsProjects, setStatisticsProjects] = useState<{ id: string; name: string }[]>([])
+
+  useEffect(() => {
+    const token = localStorage.getItem('access_token')
+    if (!token) {
+      navigate('/login', { replace: true })
+      return
+    }
+    const authToken = token
+    const controller = new AbortController()
+    async function loadSession() {
+      try {
+        const user = await getCurrentUser(authToken, controller.signal)
+        if (controller.signal.aborted) return
+        const memberships = await getMyWorkspaces(authToken, controller.signal)
+        if (controller.signal.aborted) return
+        const storedTimer = localStorage.getItem(`ochiva_work_timer_${user.id}`)
+        if (storedTimer) {
+          try {
+            const timer = JSON.parse(storedTimer) as { seconds?: number; running?: boolean }
+            setTimerSeconds(Number.isFinite(timer.seconds) ? timer.seconds! : 0)
+            setTimerRunning(Boolean(timer.running))
+          } catch {
+            localStorage.removeItem(`ochiva_work_timer_${user.id}`)
+          }
+        }
+        setCurrentUser(user)
+        const actualWorkspaces = memberships.map(({ workspace }) => ({ id: workspace.id, name: workspace.name }))
+        setWorkspaces(actualWorkspaces)
+        if (actualWorkspaces.length) {
+          const selected = actualWorkspaces.find((workspace) => workspace.name === onboardingWorkspace)
+            ?? actualWorkspaces.find((workspace) => workspace.name === workspaceName)
+            ?? actualWorkspaces[0]
+          setWorkspaceName(selected.name)
+          setProjectWorkspaceId(selected.id)
+        }
+      } catch (requestError) {
+        if (controller.signal.aborted) return
+        if (requestError instanceof ApiError && requestError.status === 401) {
+          localStorage.removeItem('access_token')
+          navigate('/login', { replace: true })
+          return
+        }
+        setAuthError(requestError instanceof Error ? requestError.message : 'Could not verify your session.')
+      } finally {
+        if (!controller.signal.aborted) setAuthLoading(false)
+      }
+    }
+    void loadSession()
+    return () => controller.abort()
+  }, [])
+
+  useEffect(() => {
+    localStorage.setItem('ochiva_workspaces', JSON.stringify(workspaces))
+    localStorage.setItem('ochiva_active_workspace', workspaceName)
+  }, [workspaces, workspaceName])
+
+  useEffect(() => {
+    if (!workspaceMenuOpen) return
+
+    function closeMenuOnOutsidePointerDown(event: PointerEvent) {
+      const target = event.target
+      if (target instanceof Node && !workspacePickerRef.current?.contains(target)) {
+        setWorkspaceMenuOpen(false)
+      }
+    }
+
+    document.addEventListener('pointerdown', closeMenuOnOutsidePointerDown)
+    return () => document.removeEventListener('pointerdown', closeMenuOnOutsidePointerDown)
+  }, [workspaceMenuOpen])
+
+  useEffect(() => {
+    const token = localStorage.getItem('access_token')
+    const workspaceId = projectWorkspaceId
+    if (!token || !workspaceId) {
+      setStatisticsProjects([])
+      return
+    }
+    const controller = new AbortController()
+    const apiBase = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
+    fetch(`${apiBase}/api/projects?workspace_id=${workspaceId}`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: controller.signal,
+    }).then(async (response) => {
+      if (!response.ok) throw new Error('Could not load workspace projects')
+      return response.json() as Promise<{ id: number; name: string }[]>
+    }).then((projects) => setStatisticsProjects(projects.map((project) => ({ id: String(project.id), name: project.name }))))
+      .catch((error: unknown) => {
+        if (!(error instanceof DOMException && error.name === 'AbortError')) setStatisticsProjects([])
+      })
+    return () => controller.abort()
+  }, [projectWorkspaceId])
+
+  useEffect(() => {
+    if (currentUser) localStorage.setItem(`ochiva_work_timer_${currentUser.id}`, JSON.stringify({ seconds: timerSeconds, running: timerRunning }))
+  }, [currentUser, timerRunning, timerSeconds])
+
+  useEffect(() => {
+    if (!timerRunning) return
+    const intervalId = window.setInterval(() => setTimerSeconds((seconds) => seconds + 1), 1000)
+    return () => window.clearInterval(intervalId)
+  }, [timerRunning])
+
+  async function addWorkspace(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const name = newWorkspaceName.trim()
+    if (!name || workspaceCreationLoading) return
+
+    const token = localStorage.getItem('access_token')
+    if (!token) {
+      navigate('/login', { replace: true })
+      return
+    }
+
+    setWorkspaceCreationError('')
+    setWorkspaceCreationLoading(true)
+    try {
+      const membership = await createWorkspace(name, token)
+      const workspace = {
+        id: membership.workspace.id,
+        name: membership.workspace.name,
+      }
+      setWorkspaces((current) => [...current, workspace])
+      setWorkspaceName(workspace.name)
+      setProjectWorkspaceId(workspace.id)
+      setNewWorkspaceName('')
+      setCreatingWorkspace(false)
+      setWorkspaceMenuOpen(false)
+    } catch (requestError) {
+      setWorkspaceCreationError(requestError instanceof Error ? requestError.message : 'Could not create workspace.')
+    } finally {
+      setWorkspaceCreationLoading(false)
+    }
+  }
+
+  function logOut() {
+    localStorage.removeItem('access_token')
+    navigate('/login', { replace: true })
+  }
+
+  function navigateToView(view: View) {
+    const destination = view === 'dashboard' ? '/dashboard' : `/${view}`
+    if (location.pathname !== destination) navigate(destination)
+  }
+
+  const formattedTime = [Math.floor(timerSeconds / 3600), Math.floor((timerSeconds % 3600) / 60), timerSeconds % 60]
+    .map((value) => String(value).padStart(2, '0'))
+    .join(':')
+
+  if (authLoading) {
+    return <main className="admin-shell" role="status">Checking your session…</main>
+  }
+
+  if (authError) {
+    return (
+      <main className="admin-shell" role="alert">
+        <p>{authError}</p>
+        <Link to="/login">Return to Login</Link>
+      </main>
+    )
+  }
+
+  return (
+    <main className="admin-shell">
+      <header className="admin-topbar">
+        <Link className="admin-brand" to="/" aria-label="OCHIVA home">
+          <img src={ochivaLogo} alt="OCHIVA" />
+        </Link>
+
+        <div className="workspace-picker-wrap" ref={workspacePickerRef}>
+          <button
+            className="workspace-picker"
+            type="button"
+            aria-expanded={workspaceMenuOpen}
+            onClick={() => setWorkspaceMenuOpen((open) => !open)}
+          >
+            <span className="workspace-picker-name">{workspaceName}</span>
+            <Icon name="chevrons" />
+          </button>
+          {workspaceMenuOpen && (
+            <div className="workspace-menu">
+              <span className="menu-caption">YOUR WORKSPACES</span>
+              {workspaces.map((workspace) => (
+                <button
+                  className={`workspace-menu-item${workspace.name === workspaceName ? ' is-current' : ''}`}
+                  key={workspace.id}
+                  type="button"
+                  onClick={() => {
+                    setWorkspaceName(workspace.name)
+                    setProjectWorkspaceId(workspace.id)
+                    setWorkspaceMenuOpen(false)
+                  }}
+                >
+                  <span className="workspace-menu-avatar">{workspace.name.charAt(0).toUpperCase()}</span>
+                  {workspace.name}
+                  {workspace.name === workspaceName && <Icon name="check" />}
+                </button>
+              ))}
+              {creatingWorkspace ? (
+                <form className="new-workspace-form" onSubmit={addWorkspace}>
+                  <input
+                    autoFocus
+                    aria-label="New workspace name"
+                    placeholder="Workspace name"
+                    value={newWorkspaceName}
+                    onChange={(event) => setNewWorkspaceName(event.currentTarget.value)}
+                  />
+                  <button className="icon-button compact-icon-button" type="submit" aria-label="Create workspace" disabled={workspaceCreationLoading}>
+                    <Icon name="check" />
+                  </button>
+                  {workspaceCreationError && <span className="workspace-create-error" role="alert">{workspaceCreationError}</span>}
+                </form>
+              ) : (
+                <button className="workspace-create-button" type="button" onClick={() => setCreatingWorkspace(true)}>
+                  <Icon name="plus" /> Create a workspace
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        <label className="workspace-search">
+          <Icon name="search" />
+          <input
+            aria-label="Search this workspace"
+            placeholder="Search this workspace..."
+            value={workspaceSearch}
+            onChange={(event) => setWorkspaceSearch(event.currentTarget.value)}
+          />
+          <kbd>⌘ K</kbd>
+        </label>
+
+        <div className="work-timer" aria-live="polite">
+          <Icon name="clock" />
+          <span className="timer-label">Work time</span>
+          <strong>{formattedTime}</strong>
+          <button
+            className={`timer-toggle${timerRunning ? ' is-running' : ''}`}
+            type="button"
+            aria-label={timerRunning ? 'Stop work timer' : 'Start work timer'}
+            title={timerRunning ? 'Stop timer' : 'Start timer'}
+            onClick={() => setTimerRunning((running) => !running)}
+          >
+            <Icon name={timerRunning ? 'pause' : 'play'} />
+          </button>
+        </div>
+
+        <div className="topbar-tools" aria-label="Workspace tools">
+          <button className={`icon-button topbar-icon${activeView === 'notifications' ? ' is-active' : ''}`} type="button" aria-label="Notifications" onClick={() => navigateToView('notifications')}>
+            <Icon name="bell" />
+            <span className="notification-dot" />
+          </button>
+          <button className={`icon-button topbar-icon${activeView === 'chat' ? ' is-active' : ''}`} type="button" aria-label="Chat" onClick={() => navigateToView('chat')}>
+            <Icon name="chat" />
+          </button>
+          <button className={`icon-button topbar-icon${activeView === 'calendar' ? ' is-active' : ''}`} type="button" aria-label="Calendar" onClick={() => navigateToView('calendar')}>
+            <Icon name="calendar" />
+          </button>
+        </div>
+      </header>
+
+      <div className="admin-body">
+        <aside className="admin-sidebar" aria-label="Workspace navigation">
+          <div className="sidebar-workspace-label">WORKSPACE</div>
+          <nav className="sidebar-nav">
+            {sidebarItems.map((item) => (
+              <button
+                className={`sidebar-link${activeView === item.id ? ' is-active' : ''}`}
+                key={item.id}
+                type="button"
+                aria-current={activeView === item.id ? 'page' : undefined}
+                onClick={() => navigateToView(item.id)}
+              >
+                <Icon name={item.icon} />
+                <span>{item.label}</span>
+              </button>
+            ))}
+          </nav>
+
+          <div className="sidebar-bottom">
+            <div className="sidebar-profile">
+              <div className="profile-avatar">A</div>
+              <div className="profile-copy">
+                <strong>Workspace Admin</strong>
+                <span>Administrator</span>
+              </div>
+              <button className="icon-button profile-menu-button" type="button" aria-label="Profile options"><Icon name="more" /></button>
+            </div>
+            <button className="sidebar-link" type="button" onClick={() => navigateToView('settings')}><Icon name="sliders" /><span>Personalize</span></button>
+            <button className="sidebar-link" type="button" onClick={logOut}><Icon name="logout" /><span>Log out</span></button>
+          </div>
+        </aside>
+
+        <section className="admin-content">
+          {activeView === 'dashboard' ? (
+            <DashboardOverview
+              workspaceName={workspaceName}
+              onOpenCalendar={() => navigateToView('calendar')}
+            />
+          ) : activeView === 'projects' ? (
+            projectWorkspaceId ? <ProjectsBackendView workspaceId={projectWorkspaceId} /> : (
+              <section className="panel project-empty-state"><h1>Workspace unavailable</h1><p>Sign in and select a workspace to load its projects.</p></section>
+            )
+          ) : activeView === 'users' ? (
+            <UsersPage workspaceName={workspaceName} workspaceId={workspaces.find((workspace) => workspace.name === workspaceName)?.id} />
+          ) : activeView === 'reports' ? (
+            <StatisticsPage workspaceName={workspaceName} projects={statisticsProjects} />
+          ) : activeView === 'calendar' ? (
+            <CalendarPage workspaceName={workspaceName} />
+          ) : (
+            <WorkspaceSection view={activeView} workspaceName={workspaceName} />
+          )}
+        </section>
+      </div>
+    </main>
+  )
+}
+
+function DashboardOverview({ workspaceName, onOpenCalendar }: { workspaceName: string; onOpenCalendar: () => void }) {
+  return (
+    <div className="dashboard-overview">
+      <div className="content-heading">
+        <div>
+          <span className="eyebrow">ADMIN OVERVIEW</span>
+          <h1>{workspaceName}</h1>
+          <p>Here’s what’s happening across your workspace.</p>
+        </div>
+      </div>
+
+      <div className="overview-grid">
+        <FutureDashboardCard title="Activity" label="TEAM PULSE" description="Team activity and active member insights will appear here." icon="dashboard" />
+        <FutureDashboardCard title="Work time" label="TEAM EFFORT" description="Tracked hours and workload reports will appear here." icon="clock" />
+        <FutureDashboardCard title="Manage members" label="PEOPLE & ACCESS" description="Workspace members, roles, and access controls will appear here." icon="users" />
+        <CalendarPreview onOpenCalendar={onOpenCalendar} />
+      </div>
+    </div>
+  )
+}
+
+function CalendarPreview({ onOpenCalendar }: { onOpenCalendar: () => void }) {
+  return <section className="panel dashboard-calendar-preview" aria-labelledby="dashboard-calendar-title"><div className="dashboard-calendar-heading"><div><span className="panel-kicker">UPCOMING</span><h2 id="dashboard-calendar-title">Calendar</h2></div><button className="statistics-link-button" type="button" onClick={onOpenCalendar}>View all</button></div><div className="dashboard-calendar-events">{calendarMockEvents.slice(0, 3).map((event) => { const urgency = event.type === 'task' ? getTaskUrgency(event.date) : null; return <button className="dashboard-calendar-event" type="button" key={event.id} onClick={onOpenCalendar}><span className={`dashboard-calendar-event-date is-${event.type}${urgency ? ` is-${urgency}` : ''}`}>{new Date(`${event.date}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</span><span className="dashboard-calendar-event-copy"><strong>{event.title}</strong><small>{event.projectName}{event.time ? ` · ${event.time}` : ''}</small></span><span className={`dashboard-calendar-event-dot is-${event.type}${urgency ? ` is-${urgency}` : ''}`} /></button> })}</div></section>
+}
+
+function FutureDashboardCard({ title, label, description, icon }: { title: string; label: string; description: string; icon: IconName }) {
+  return (
+    <section className="panel future-dashboard-card" aria-label={title}>
+      <span className="panel-kicker">{label}</span>
+      <span className="future-card-icon"><Icon name={icon} /></span>
+      <h2>{title}</h2>
+      <p>{description}</p>
+    </section>
+  )
+}
+
+function WorkspaceSection({ view, workspaceName }: { view: View; workspaceName: string }) {
+  if (view === 'dashboard' || view === 'users') return null
+  const content: Record<Exclude<View, 'dashboard' | 'users'>, { title: string; description: string; icon: IconName }> = {
+    projects: { title: 'Projects', description: 'Projects in your workspace will show up here.', icon: 'projects' },
+    reports: { title: 'Reports', description: 'Workspace activity and time reports will show up here.', icon: 'reports' },
+    settings: { title: 'Workspace settings', description: 'Manage workspace preferences and member access.', icon: 'settings' },
+    notifications: { title: 'Notifications', description: 'You’re all caught up. New workspace updates will appear here.', icon: 'bell' },
+    chat: { title: 'Workspace chat', description: 'Your workspace conversations will show up here.', icon: 'chat' },
+    calendar: { title: 'Workspace calendar', description: 'Upcoming workspace events will show up here.', icon: 'calendar' },
+  }
+  const { title, description, icon } = content[view]
+  return (
+    <div className="workspace-placeholder">
+      <span className="eyebrow">{workspaceName}</span>
+      <div className="placeholder-icon"><Icon name={icon} /></div>
+      <h1>{title}</h1>
+      <p>{description}</p>
+    </div>
+  )
+}
+
+type IconName = 'dashboard' | 'projects' | 'users' | 'reports' | 'settings' | 'notifications' | 'chat' | 'calendar' | 'search' | 'clock' | 'play' | 'pause' | 'chevrons' | 'chevron' | 'check' | 'plus' | 'bell' | 'arrow' | 'filter' | 'sliders' | 'logout' | 'more' | 'close'
+
+function Icon({ name }: { name: IconName }) {
+  const common = { fill: 'none', stroke: 'currentColor', strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, strokeWidth: 1.7, viewBox: '0 0 24 24', 'aria-hidden': true as const }
+  const paths: Record<IconName, ReactNode> = {
+    dashboard: <><rect x="3.5" y="3.5" width="7" height="7" rx="1.5" /><rect x="13.5" y="3.5" width="7" height="7" rx="1.5" /><rect x="3.5" y="13.5" width="7" height="7" rx="1.5" /><rect x="13.5" y="13.5" width="7" height="7" rx="1.5" /></>,
+    projects: <><path d="M3.5 7.5h6l2 2h9v9.5h-17z" /><path d="M3.5 7.5V5h6l2 2" /></>,
+    users: <><circle cx="9" cy="8" r="3.2" /><path d="M3.5 20v-1.4A4.6 4.6 0 0 1 8.1 14h1.8a4.6 4.6 0 0 1 4.6 4.6V20z" /><path d="M16 5.2a3.2 3.2 0 0 1 0 6.2M17 14h.8a3.7 3.7 0 0 1 3.7 3.7V20h-4" /></>,
+    reports: <><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></>,
+    settings: <><path d="M4 6.5h2.5m3 0H20M4 12h7m3 0h6M4 17.5h1m3 0h12" /><circle cx="8" cy="6.5" r="1.5" /><circle cx="12.5" cy="12" r="1.5" /><circle cx="6.5" cy="17.5" r="1.5" /></>,
+    notifications: <><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></>,
+    chat: <><path d="M5 4h14a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-6l-5 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z" /><circle cx="8.5" cy="10" r=".7" fill="currentColor" stroke="none" /><circle cx="12" cy="10" r=".7" fill="currentColor" stroke="none" /><circle cx="15.5" cy="10" r=".7" fill="currentColor" stroke="none" /></>,
+    calendar: <><rect x="3.5" y="5" width="17" height="16" rx="2" /><path d="M7.5 3v4M16.5 3v4M3.5 9.5h17" /></>,
+    search: <><circle cx="10.8" cy="10.8" r="6.3" /><path d="m15.5 15.5 4.2 4.2" /></>,
+    clock: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7v5l3.2 2" /></>,
+    play: <path d="m8 5 11 7-11 7z" />,
+    pause: <><path d="M8 5h3v14H8zM15 5h3v14h-3z" /></>,
+    chevrons: <><path d="m8 9 4-4 4 4M8 15l4 4 4-4" /></>,
+    chevron: <path d="m8 10 4 4 4-4" />,
+    check: <path d="m5 12 4 4L19 6" />,
+    plus: <path d="M12 5v14M5 12h14" />,
+    bell: <><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></>,
+    arrow: <><path d="M5 12h13M13 6l6 6-6 6" /></>,
+    filter: <><path d="M4 6h16M7 12h10m-7 6h4" /></>,
+    sliders: <><path d="M4 7h9m4 0h3M4 17h3m4 0h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></>,
+    logout: <><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5M15 16l4-4-4-4M19 12H9" /></>,
+    more: <><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></>,
+    close: <><path d="m6 6 12 12M18 6 6 18" /></>,
+  }
+  return <svg {...common}>{paths[name]}</svg>
+}

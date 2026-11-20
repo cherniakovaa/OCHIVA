@@ -1,0 +1,192 @@
+import { type FormEvent, useState } from 'react'
+import { Link, useNavigate } from 'react-router'
+import ochivaLogo from '../assets/ochiva-logo.png'
+
+type RegisterField = 'username' | 'email' | 'password'
+type FieldErrors = Partial<Record<RegisterField, string>>
+
+function validateUsername(value: string) {
+  if (!value) return 'Username is required.'
+  if (value.length < 3 || value.length > 30) return 'Username must be between 3 and 30 characters.'
+  if (!/^[A-Za-z0-9_-]+$/.test(value)) return 'Username may contain only letters, numbers, underscores, and hyphens.'
+  return ''
+}
+
+function validateEmail(value: string) {
+  if (!value) return 'Email is required.'
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return 'Enter a valid email address.'
+  return ''
+}
+
+function validatePassword(value: string) {
+  if (!value) return 'Password is required.'
+  if (value.length < 8) return 'Password must contain at least 8 characters.'
+  if (value.includes(' ')) return 'Password must not contain spaces.'
+  if (!/[A-Z]/.test(value)) return 'Password must contain an uppercase letter.'
+  if (!/[a-z]/.test(value)) return 'Password must contain a lowercase letter.'
+  if (!/[0-9]/.test(value)) return 'Password must contain a number.'
+  if (!/[^A-Za-z0-9]/.test(value)) return 'Password must contain a special character.'
+  return ''
+}
+
+export default function RegisterPage() {
+  const navigate = useNavigate()
+  const [username, setUsername] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
+  const [error, setError] = useState('')
+  const [isLoading, setIsLoading] = useState(false)
+
+  function updateFieldError(field: RegisterField, value: string) {
+    const validators = { username: validateUsername, email: validateEmail, password: validatePassword }
+    const message = validators[field](value)
+    setFieldErrors((current) => ({ ...current, [field]: message || undefined }))
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+
+    const nextErrors: FieldErrors = {
+      username: validateUsername(username),
+      email: validateEmail(email),
+      password: validatePassword(password),
+    }
+    setFieldErrors(nextErrors)
+    setError('')
+    if (Object.values(nextErrors).some(Boolean)) return
+
+    setIsLoading(true)
+    try {
+      const response = await fetch('http://localhost:8000/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, email, password }),
+      })
+
+      if (!response.ok) {
+        const data = await response.json()
+        if (data.detail === 'Email already registered') {
+          setFieldErrors({ email: 'This email is already in use.' })
+          return
+        }
+        if (data.detail === 'Username already registered') {
+          setFieldErrors({ username: 'This username is already taken.' })
+          return
+        }
+        throw new Error(data.detail || 'Could not create your account. Please try again.')
+      }
+
+      navigate('/onboarding')
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Something went wrong. Please try again.')
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  return (
+    <main className="auth-page">
+      <div className="auth-page-top">
+        <Link className="brand" to="/" aria-label="OCHIVA home">
+          <img className="brand-image" src={ochivaLogo} alt="OCHIVA" />
+        </Link>
+      </div>
+
+      <section className="auth-card" aria-labelledby="register-title">
+        <span className="eyebrow">JOIN OCHIVA</span>
+        <h1 id="register-title">Create your account</h1>
+        <p className="auth-intro">Fill in your details to set up your account.</p>
+
+        <form className="auth-form" onSubmit={handleSubmit} noValidate>
+          {error && <p className="auth-error" data-testid="register-error" role="alert">{error}</p>}
+
+          <div className="auth-field">
+            <label htmlFor="register-username">
+              Username <span className="required-mark" aria-hidden="true">*</span>
+            </label>
+            <input
+              id="register-username"
+              name="username"
+              type="text"
+              autoComplete="username"
+              placeholder="Choose a username"
+              value={username}
+              onChange={(event) => {
+                setUsername(event.currentTarget.value)
+                updateFieldError('username', event.currentTarget.value)
+                setError('')
+              }}
+              aria-invalid={Boolean(fieldErrors.username)}
+              aria-describedby={fieldErrors.username ? 'register-username-error' : undefined}
+              required
+            />
+            {fieldErrors.username && (
+              <p id="register-username-error" className="field-error" role="alert">{fieldErrors.username}</p>
+            )}
+          </div>
+
+          <div className="auth-field">
+            <label htmlFor="register-email">
+              Email <span className="required-mark" aria-hidden="true">*</span>
+            </label>
+            <input
+              id="register-email"
+              data-testid="register-email"
+              name="email"
+              type="email"
+              autoComplete="email"
+              placeholder="you@example.com"
+              value={email}
+              onChange={(event) => {
+                setEmail(event.currentTarget.value)
+                updateFieldError('email', event.currentTarget.value)
+                setError('')
+              }}
+              aria-invalid={Boolean(fieldErrors.email)}
+              aria-describedby={fieldErrors.email ? 'register-email-error' : undefined}
+              required
+            />
+            {fieldErrors.email && (
+              <p id="register-email-error" className="field-error" role="alert">{fieldErrors.email}</p>
+            )}
+          </div>
+
+          <div className="auth-field">
+            <label htmlFor="register-password">
+              Password <span className="required-mark" aria-hidden="true">*</span>
+            </label>
+            <input
+              id="register-password"
+              data-testid="register-password"
+              name="password"
+              type="password"
+              autoComplete="new-password"
+              placeholder="Create a password"
+              value={password}
+              onChange={(event) => {
+                setPassword(event.currentTarget.value)
+                updateFieldError('password', event.currentTarget.value)
+                setError('')
+              }}
+              aria-invalid={Boolean(fieldErrors.password)}
+              aria-describedby={fieldErrors.password ? 'register-password-error' : undefined}
+              required
+            />
+            {fieldErrors.password && (
+              <p id="register-password-error" className="field-error" role="alert">{fieldErrors.password}</p>
+            )}
+          </div>
+
+          <button className="button button-primary auth-submit" type="submit" disabled={isLoading} data-testid="register-submit">
+            {isLoading ? 'Creating account...' : 'Sign up'}
+          </button>
+        </form>
+
+        <p className="auth-switch">
+          Already have an account? <Link to="/login" data-testid="register-login-link">Log in</Link>
+        </p>
+      </section>
+    </main>
+  )
+}

@@ -1,0 +1,60 @@
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+
+
+class UserCreate(BaseModel):
+    username: str = Field(min_length=3, max_length=30, pattern=r"^[A-Za-z0-9_-]+$")
+    email: EmailStr
+    password: str = Field(min_length=8)
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, value: str) -> str:
+        if " " in value:
+            raise ValueError("Password must not contain spaces")
+        if not any(character.isupper() for character in value):
+            raise ValueError("Password must contain an uppercase letter")
+        if not any(character.islower() for character in value):
+            raise ValueError("Password must contain a lowercase letter")
+        if not any(character.isdigit() for character in value):
+            raise ValueError("Password must contain a number")
+        if not any(not character.isalnum() for character in value):
+            raise ValueError("Password must contain a special character")
+        return value
+
+
+class UserCreateWithInvitation(UserCreate):
+    token: str = Field(min_length=20, max_length=200)
+    first_name: str = Field(min_length=1, max_length=80)
+    last_name: str = Field(min_length=1, max_length=80)
+
+    @field_validator("first_name", "last_name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Name cannot be empty")
+        return value
+
+
+class UserResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    username: str
+    email: EmailStr
+    first_name: str | None
+    last_name: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class LoginRequest(BaseModel):
+    identifier: str
+    password: str
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str
