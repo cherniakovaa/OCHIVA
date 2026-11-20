@@ -41,6 +41,7 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
   const [draftRole, setDraftRole] = useState('')
   const [memberError, setMemberError] = useState('')
   const memberDialog = useRef<HTMLDialogElement>(null)
+  const addMemberDialog = useRef<HTMLDialogElement>(null)
 
   async function refresh() {
     setLoading(true)
@@ -161,8 +162,9 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
         method: 'POST',
         body: JSON.stringify({ user_id: selectedMember.user_id, role }),
       })
+      addMemberDialog.current?.close()
       await refresh()
-    })
+    }, setMemberError)
   }
 
   function editMember(member: Member) {
@@ -225,18 +227,17 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
        <header className="project-tasks-heading">
          <h2 id="project-members-title">Project members</h2>
          {canManageMembers && availableMembers.length > 0 && (
-           <form className="project-member-form" onSubmit={(event) => void addMember(event)}>
-             <select className="project-select" aria-label="Workspace member to add" value={selectedMemberId} onChange={(event) => setSelectedMemberId(event.currentTarget.value)} required>
-               <option value="" disabled>Select workspace member</option>
-               {availableMembers.map((user) => <option key={user.user_id} value={user.user_id}>{user.username}</option>)}
-             </select>
-             <select className="project-select" aria-label="Project role" name="role" defaultValue="Employee">
-               {canManageRoles && <option>PM</option>}
-               <option>Employee</option>
-               <option>Tester</option>
-             </select>
-             <button className="button button-outline" type="submit" disabled={!selectedMember || saving}>Add member</button>
-           </form>
+           <button
+             className="button button-primary"
+             type="button"
+             aria-haspopup="dialog"
+             onClick={() => {
+               setMemberError('')
+               addMemberDialog.current?.showModal()
+             }}
+           >
+             Add member
+           </button>
          )}
        </header>
        <div className="panel project-tasks-card">
@@ -269,6 +270,49 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
        </ul>
        </div>
      </section>
+    {canManageMembers && availableMembers.length > 0 && (
+      <dialog
+        className="project-dialog project-member-dialog"
+        ref={addMemberDialog}
+        aria-labelledby="add-project-member-title"
+        onCancel={(event) => { if (saving) event.preventDefault() }}
+        onClose={(event) => {
+          event.currentTarget.querySelector('form')?.reset()
+          setSelectedMemberId('')
+        }}
+      >
+        <h2 id="add-project-member-title">Add project member</h2>
+        {memberError && <p className="project-error" role="alert">{memberError}</p>}
+        <form onSubmit={(event) => void addMember(event)}>
+          <label htmlFor="project-member-user">Workspace member</label>
+          <select
+            className="project-select"
+            id="project-member-user"
+            value={selectedMemberId}
+            onChange={(event) => setSelectedMemberId(event.currentTarget.value)}
+            disabled={saving}
+            required
+          >
+            <option value="" disabled>Select workspace member</option>
+            {availableMembers.map((user) => <option key={user.user_id} value={user.user_id}>{user.username}</option>)}
+          </select>
+          <label htmlFor="add-project-member-role">Project role</label>
+          <select className="project-select" id="add-project-member-role" name="role" defaultValue="Employee" disabled={saving}>
+            {canManageRoles && <option>PM</option>}
+            <option>Employee</option>
+            <option>Tester</option>
+          </select>
+          <div className="dialog-actions">
+            <button className="button button-outline" type="button" onClick={() => addMemberDialog.current?.close()} disabled={saving}>
+              Cancel
+            </button>
+            <button className="button button-primary" type="submit" disabled={!selectedMember || saving}>
+              Add member
+            </button>
+          </div>
+        </form>
+      </dialog>
+    )}
     {editingMember && (
       <dialog
         className="project-dialog project-member-dialog"
