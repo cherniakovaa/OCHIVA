@@ -32,12 +32,28 @@ class ProjectPermissionTests(unittest.TestCase):
         self.assertFalse(projects.can_manage_members(self.project, self.pm, self.db))
 
     def test_owner_can_delete_project(self):
-        owner = User(id=1, username="owner", email="owner@example.test")
+        owner = User(id=8, username="owner", email="owner@example.test")
         self.db.scalar.return_value = ProjectMember(role="Owner")
         self.assertTrue(projects.can_delete_project(self.project, owner, self.db))
 
+    def test_creator_does_not_keep_owner_permissions_after_assigning_owner(self):
+        self.db.scalar.return_value = ProjectMember(role="Employee")
+        creator = User(id=self.project.created_by)
+        self.assertFalse(projects.can_delete_project(self.project, creator, self.db))
+        self.assertFalse(projects.can_manage_members(self.project, creator, self.db))
+
+    def test_assigned_owner_cannot_be_removed(self):
+        self.db.scalar.return_value = ProjectMember(user_id=8, role="Owner")
+        with patch.object(projects, "get_project_or_404", return_value=self.project), patch.object(
+            projects, "can_manage_members", return_value=True
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                projects.remove_project_member(15, 8, self.pm, self.db)
+        self.assertEqual(raised.exception.status_code, 400)
+        self.db.delete.assert_not_called()
+
     def test_removing_member_assigned_to_task_is_rejected(self):
-        self.db.scalar.side_effect = [ProjectMember(user_id=8), 44]
+        self.db.scalar.side_effect = [ProjectMember(user_id=8, role="Employee"), 44]
         with patch.object(projects, "get_project_or_404", return_value=self.project), patch.object(
             projects, "can_manage_members", return_value=True
         ):
@@ -48,7 +64,7 @@ class ProjectPermissionTests(unittest.TestCase):
         self.db.delete.assert_not_called()
 
     def test_member_removal_succeeds_when_no_task_assignment_exists(self):
-        member = ProjectMember(user_id=8)
+        member = ProjectMember(user_id=8, role="Employee")
         self.db.scalar.side_effect = [member, None]
         with patch.object(projects, "get_project_or_404", return_value=self.project), patch.object(
             projects, "can_manage_members", return_value=True
@@ -58,7 +74,7 @@ class ProjectPermissionTests(unittest.TestCase):
         self.db.commit.assert_called_once()
 
     def test_project_creation_requires_workspace_membership_and_adds_owner(self):
-        self.db.scalar.return_value = MagicMock()
+        self.db.scalar.side_effect = [MagicMock(role="Admin"), 7]
 
         def assign_project_id():
             self.db.add.call_args_list[0].args[0].id = 25
@@ -71,7 +87,32 @@ class ProjectPermissionTests(unittest.TestCase):
         self.assertEqual(created.created_by, creator.id)
         membership = self.db.add.call_args_list[1].args[0]
         self.assertEqual(membership.project_id, 25)
+        self.assertEqual(membership.user_id, creator.id)
         self.assertEqual(membership.role, "Owner")
+
+    def test_project_creation_can_assign_another_workspace_member_as_owner(self):
+        self.db.scalar.side_effect = [MagicMock(role="Admin"), 7]
+        creator = User(id=1)
+        created = projects.create_project(
+            ProjectCreate(workspace_id=3, name="Delegated", owner_user_id=8), creator, self.db,
+        )
+        self.assertEqual(created.created_by, creator.id)
+        memberships = [call.args[0] for call in self.db.add.call_args_list[1:]]
+        self.assertEqual([(member.user_id, member.role) for member in memberships], [(8, "Owner"), (1, "Employee")])
+
+    def test_project_rejects_owner_outside_workspace(self):
+        self.db.scalar.side_effect = [MagicMock(role="Admin"), None]
+        with self.assertRaises(HTTPException) as raised:
+            projects.create_project(ProjectCreate(workspace_id=3, name="Invalid", owner_user_id=8), User(id=1), self.db)
+        self.assertEqual(raised.exception.status_code, 400)
+        self.db.add.assert_not_called()
+
+    def test_non_admin_must_select_owner(self):
+        self.db.scalar.return_value = MagicMock(role="Member")
+        with self.assertRaises(HTTPException) as raised:
+            projects.create_project(ProjectCreate(workspace_id=3, name="Missing owner"), User(id=1), self.db)
+        self.assertEqual(raised.exception.status_code, 422)
+        self.db.add.assert_not_called()
 
     def test_project_creation_rejects_user_outside_workspace(self):
         self.db.scalar.return_value = None

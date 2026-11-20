@@ -44,7 +44,7 @@ def can_manage_project(project: Project, user: User, db: Session) -> bool:
         ProjectMember.project_id == project.id,
         ProjectMember.user_id == user.id,
     ))
-    return member is not None and (project.created_by == user.id or member.role.lower() in {"owner", "pm"})
+    return member is not None and member.role.lower() in {"owner", "pm"}
 
 
 def is_project_owner(project: Project, user: User, db: Session) -> bool:
@@ -52,15 +52,11 @@ def is_project_owner(project: Project, user: User, db: Session) -> bool:
         ProjectMember.project_id == project.id,
         ProjectMember.user_id == user.id,
     ))
-    return member is not None and (project.created_by == user.id or member.role.lower() == "owner")
+    return member is not None and member.role.lower() == "owner"
 
 
 def can_delete_project(project: Project, user: User, db: Session) -> bool:
-    member = db.scalar(select(ProjectMember).where(
-        ProjectMember.project_id == project.id,
-        ProjectMember.user_id == user.id,
-    ))
-    return member is not None and (project.created_by == user.id or member.role.lower() == "owner")
+    return is_project_owner(project, user, db)
 
 
 @router.post("", response_model=ProjectResponse, status_code=status.HTTP_201_CREATED)
@@ -71,10 +67,25 @@ def create_project(payload: ProjectCreate, current_user: User = Depends(get_curr
     ))
     if workspace_member is None:
         raise HTTPException(status_code=404, detail="Workspace not found")
-    project = Project(**payload.model_dump(), created_by=current_user.id)
+    owner_id = payload.owner_user_id
+    if owner_id is None:
+        if workspace_member.role != "Admin":
+            raise HTTPException(status_code=422, detail="Select a project owner")
+        owner_id = current_user.id
+
+    owner_membership = db.scalar(select(WorkspaceMember.id).where(
+        WorkspaceMember.workspace_id == payload.workspace_id,
+        WorkspaceMember.user_id == owner_id,
+    ).with_for_update())
+    if owner_membership is None:
+        raise HTTPException(status_code=400, detail="The project owner must belong to this workspace")
+
+    project = Project(**payload.model_dump(exclude={"owner_user_id"}), created_by=current_user.id)
     db.add(project)
     db.flush()
-    db.add(ProjectMember(project_id=project.id, user_id=current_user.id, role="Owner"))
+    db.add(ProjectMember(project_id=project.id, user_id=owner_id, role="Owner"))
+    if owner_id != current_user.id:
+        db.add(ProjectMember(project_id=project.id, user_id=current_user.id, role="Employee"))
     db.commit()
     db.refresh(project)
     return project
@@ -136,9 +147,7 @@ def can_manage_members(
         ProjectMember.project_id == project.id,
         ProjectMember.user_id == user.id,
     ))
-    return project_member is not None and (
-        project.created_by == user.id or project_member.role.lower() in {"owner", "pm"}
-    )
+    return project_member is not None and project_member.role.lower() in {"owner", "pm"}
 
 
 @router.post(
@@ -236,18 +245,14 @@ def update_project_member_role(
             detail="Only the project Owner can change project roles",
         )
 
-    if user_id == project.created_by:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="The project Owner role cannot be changed",
-        )
-
     member = db.scalar(select(ProjectMember).where(
         ProjectMember.project_id == project_id,
         ProjectMember.user_id == user_id,
     ))
     if member is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project member not found")
+    if member.role.lower() == "owner":
+        raise HTTPException(status_code=400, detail="The project Owner role cannot be changed")
 
     member.role = payload.role
     db.commit()
@@ -273,12 +278,6 @@ def remove_project_member(
             detail="You do not have permission to manage project members",
         )
 
-    if user_id == project.created_by:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="The project creator cannot be removed from the project",
-        )
-
     member = db.scalar(
         select(ProjectMember).where(
             ProjectMember.project_id == project_id,
@@ -290,6 +289,8 @@ def remove_project_member(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Project member not found",
         )
+    if member.role.lower() == "owner":
+        raise HTTPException(status_code=400, detail="The project Owner cannot be removed")
 
     assigned_tasks = db.scalar(
         select(Task.id).where(

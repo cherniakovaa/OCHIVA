@@ -33,6 +33,8 @@ export interface ApiWorkspaceMember {
   role: 'Admin' | 'Member'
   joined_at: string
   last_login_at: string | null
+  avatar_url?: string | null
+  updated_at?: string
 }
 
 export interface ApiInvitation {
@@ -129,10 +131,10 @@ export function deleteCurrentAvatar(token: string) {
   return request<ApiUser>('/api/users/me/avatar', token, { method: 'DELETE' })
 }
 
-export async function fetchCurrentAvatar(token: string, signal?: AbortSignal): Promise<Blob> {
+export async function fetchAvatar(avatarUrl: string, token: string, signal?: AbortSignal): Promise<Blob> {
   let response: Response
   try {
-    response = await fetch(`${API_BASE_URL}/api/users/me/avatar`, {
+    response = await fetch(`${API_BASE_URL}${avatarUrl}`, {
       headers: { Authorization: `Bearer ${token}` },
       cache: 'no-store',
       signal,

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { fetchCurrentAvatar } from '../api/users'
+import { fetchAvatar } from '../api/users'
 
 type Props = {
   avatarUrl?: string | null
@@ -21,7 +21,8 @@ export default function UserAvatar({ avatarUrl, cacheKey, initials, alt, classNa
     if (!token) return
     const controller = new AbortController()
     let objectUrl: string | null = null
-    fetchCurrentAvatar(token, controller.signal).then((blob) => {
+    fetchAvatar(avatarUrl, token, controller.signal).then((blob) => {
+      if (controller.signal.aborted) return
       if (!blob.type.startsWith('image/')) throw new Error('Invalid avatar response')
       objectUrl = URL.createObjectURL(blob)
       setImageSrc(objectUrl)

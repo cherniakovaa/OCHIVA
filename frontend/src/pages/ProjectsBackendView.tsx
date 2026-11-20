@@ -1,6 +1,8 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import type { ApiWorkspaceMember } from '../api/users'
+import UserAvatar from '../components/UserAvatar'
+import { getMemberDisplayName, getMemberInitials } from '../components/memberProfile'
 
 type Project = { id: number; workspace_id: number; created_by: number; name: string; description: string | null; status: string; progress: number; deadline: string | null; archived: boolean }
 type Task = { id: number; project_id: number; title: string; description: string | null; status: string; priority: string; due_date: string | null; assignee_id: number | null }
@@ -37,10 +39,10 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
   const [taskDialog, setTaskDialog] = useState(false)
   const [editingProject, setEditingProject] = useState<Project | null>(null)
   const [editingTask, setEditingTask] = useState<Task | null>(null)
-  const [editingMember, setEditingMember] = useState<Member | null>(null)
-  const [draftRole, setDraftRole] = useState('')
+  const [memberToRemove, setMemberToRemove] = useState<Member | null>(null)
   const [memberError, setMemberError] = useState('')
-  const memberDialog = useRef<HTMLDialogElement>(null)
+  const removeMemberDialog = useRef<HTMLDialogElement>(null)
+  const addMemberDialog = useRef<HTMLDialogElement>(null)
 
   async function refresh() {
     setLoading(true)
@@ -77,16 +79,17 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
   useEffect(() => { void refresh() }, [workspaceId, projectId])
 
   useEffect(() => {
-    const dialog = memberDialog.current
-    if (editingMember && dialog && !dialog.open) dialog.showModal()
-  }, [editingMember])
+    const dialog = removeMemberDialog.current
+    if (memberToRemove && dialog && !dialog.open) dialog.showModal()
+  }, [memberToRemove])
 
   async function saveProject(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
+    const owner = form.get('owner_user_id')
     const payload = { name: String(form.get('name')).trim(), description: String(form.get('description') ?? '').trim() || null,
       status: String(form.get('status')), deadline: String(form.get('deadline') ?? '') || null,
-      ...(editingProject ? {} : { workspace_id: workspaceId }) }
+      ...(editingProject ? {} : { workspace_id: workspaceId, owner_user_id: owner ? Number(owner) : null }) }
     await mutate(async () => {
       if (editingProject) await api(`/projects/${editingProject.id}`, { method: 'PATCH', body: JSON.stringify(payload) })
       else await api('/projects', { method: 'POST', body: JSON.stringify(payload) })
@@ -116,6 +119,7 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
   }
 
   const project = projects.find((item) => String(item.id) === projectId)
+  const isWorkspaceAdmin = workspaceUsers.some((user) => user.user_id === currentUserId && user.role === 'Admin')
   const visibleProjects = projects.filter((item) => item.archived === showArchived)
   if (loading) return <section className="panel project-empty-state" aria-live="polite"><p>Loading projects…</p></section>
 
@@ -137,6 +141,11 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
     {projectDialog && <div className="dialog-backdrop"><section className="project-dialog" role="dialog" aria-modal="true"><h2>{editingProject ? 'Edit project' : 'Create a project'}</h2>
       <form onSubmit={(event) => void saveProject(event)}><label>Project name</label><input name="name" required maxLength={100} defaultValue={editingProject?.name ?? ''} />
         <label>Description</label><textarea name="description" defaultValue={editingProject?.description ?? ''} />
+        <label htmlFor="new-project-owner">Head of project</label>
+        <select className="project-select" id="new-project-owner" name="owner_user_id" required={!isWorkspaceAdmin} defaultValue="">
+          {isWorkspaceAdmin ? <option value="">Assign to me by default</option> : <option value="" disabled>Select head of project</option>}
+          {workspaceUsers.map((user) => <option key={user.user_id} value={user.user_id}>{getMemberDisplayName(user)}{user.user_id === currentUserId ? ' (you)' : ''}</option>)}
+        </select>
         <label>Status</label><select className="project-select" name="status" defaultValue={editingProject?.status ?? 'In progress'}><option>In progress</option><option>On hold</option><option>Completed</option></select>
         <label>Deadline</label><input name="deadline" type="date" defaultValue={editingProject?.deadline ?? ''} />
         <div className="dialog-actions"><button type="button" className="button button-outline" onClick={() => setProjectDialog(false)}>Cancel</button><button className="button button-primary" disabled={saving}>{saving ? 'Saving…' : 'Save'}</button></div></form></section></div>}
@@ -147,8 +156,11 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
   const canManageProject = currentRole === 'owner' || currentRole === 'pm'
   const canManageMembers = canManageProject
   const canManageRoles = currentRole === 'owner'
-  const canDeleteProject = currentRole === 'owner' || project.created_by === currentUserId
+  const canDeleteProject = currentRole === 'owner'
+  const owner = members.find((member) => member.role.toLowerCase() === 'owner')
+  const orderedMembers = owner ? [owner, ...members.filter((member) => member.id !== owner.id)] : members
   const projectMemberIds = new Set(members.map((member) => member.user_id))
+  const workspaceProfiles = new Map(workspaceUsers.map((user) => [user.user_id, user]))
   const availableMembers = workspaceUsers.filter((user) => !projectMemberIds.has(user.user_id))
   const selectedMember = availableMembers.find((user) => String(user.user_id) === selectedMemberId)
 
@@ -161,143 +173,164 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
         method: 'POST',
         body: JSON.stringify({ user_id: selectedMember.user_id, role }),
       })
-      await refresh()
-    })
-  }
-
-  function editMember(member: Member) {
-    setDraftRole(member.role)
-    setMemberError('')
-    setEditingMember(member)
-  }
-
-  async function saveMemberRole(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!editingMember || !canManageRoles || saving || draftRole === editingMember.role) return
-    await mutate(async () => {
-      await api(`/projects/${projectId}/members/${editingMember.user_id}/role`, {
-        method: 'PATCH',
-        body: JSON.stringify({ role: draftRole }),
-      })
-      memberDialog.current?.close()
-      setEditingMember(null)
+      addMemberDialog.current?.close()
       await refresh()
     }, setMemberError)
   }
 
   async function removeMember() {
-    if (!editingMember || !canManageMembers || saving) return
-    if (!window.confirm(`Remove ${editingMember.username} from this project?`)) return
+    if (!memberToRemove || !canManageMembers || saving) return
     await mutate(async () => {
-      await api(`/projects/${projectId}/members/${editingMember.user_id}`, { method: 'DELETE' })
-      memberDialog.current?.close()
-      setEditingMember(null)
+      await api(`/projects/${projectId}/members/${memberToRemove.user_id}`, { method: 'DELETE' })
+      removeMemberDialog.current?.close()
+      setMemberToRemove(null)
       await refresh()
     }, setMemberError)
   }
   return <div className="project-detail-page"><button className="project-back-button" onClick={() => navigate('/projects')}>← All projects</button>
     {error && <p role="alert" className="project-error">{error}</p>}
-    <section className="panel project-detail-card"><div className="project-detail-heading"><div><span className="eyebrow">PROJECT</span><h1>{project.name}</h1></div>
+    <header className="project-detail-heading">
+      <h1>{project.name}</h1>
       <div className="project-detail-actions">{canManageProject && <><button className="button button-outline" onClick={() => { setEditingProject(project); setProjectDialog(true) }}>Edit project</button>
         <button className="button button-outline" onClick={() => void mutate(async () => { await api(`/projects/${project.id}`, { method: 'PATCH', body: JSON.stringify({ archived: !project.archived }) }); await refresh() })}>{project.archived ? 'Restore' : 'Archive'}</button></>}
-        {canDeleteProject && <button className="button button-danger" onClick={() => void mutate(async () => { await api(`/projects/${project.id}`, { method: 'DELETE' }); navigate('/projects') })}>Delete</button>}</div></div>
+        {canDeleteProject && <button className="button button-danger" onClick={() => void mutate(async () => { await api(`/projects/${project.id}`, { method: 'DELETE' }); navigate('/projects') })}>Delete</button>}</div>
+    </header>
+    <div className="panel project-detail-card">
       {project.description && <p className="project-detail-description">{project.description}</p>}
       <div className="project-detail-meta"><span className="project-detail-status">{project.status}</span><span>Deadline: {project.deadline ?? 'Not set'}</span>{project.archived && <span>Archived</span>}</div>
-      <p>Progress: {project.progress}%</p></section>
-    <section className="panel project-tasks-card"><div className="project-tasks-heading"><div><span className="eyebrow">PROJECT WORK</span><h2>Tasks <span>{tasks.filter((task) => task.status === 'Done').length} completed · {tasks.length} total</span></h2></div><button className="button button-primary" onClick={() => { setEditingTask(null); setTaskDialog(true) }}>Add task</button></div>
+      <p className="project-detail-progress">Progress: {project.progress}%</p>
+    </div>
+    <section className="project-detail-section" aria-labelledby="project-tasks-title">
+      <header className="project-tasks-heading">
+        <h2 id="project-tasks-title">Tasks <span>{tasks.filter((task) => task.status === 'Done').length} completed · {tasks.length} total</span></h2>
+        <button className="button button-primary" onClick={() => { setEditingTask(null); setTaskDialog(true) }}>Add task</button>
+      </header>
+      <div className="panel project-tasks-card">
       {tasks.length ? <ul className="project-task-list">{tasks.map((task) => <li key={task.id}><label className="project-task-main"><input type="checkbox" checked={task.status === 'Done'} aria-label={`Mark ${task.title} complete`} onChange={(event) => void mutate(async () => { await api(`/projects/${project.id}/tasks/${task.id}`, { method: 'PATCH', body: JSON.stringify({ status: event.currentTarget.checked ? 'Done' : 'New' }) }); await refresh() })} /><span className="project-task-copy"><strong>{task.title}</strong>{task.description && <small>{task.description}</small>}</span></label>
         <select className="project-select" aria-label={`Status for ${task.title}`} value={task.status} onChange={(event) => void mutate(async () => { await api(`/projects/${project.id}/tasks/${task.id}`, { method: 'PATCH', body: JSON.stringify({ status: event.currentTarget.value }) }); await refresh() })}><option>New</option><option>In Progress</option><option>In Testing</option><option>Needs Fixes</option><option>Done</option></select>
         <select className="project-select" aria-label={`Priority for ${task.title}`} value={task.priority} onChange={(event) => void mutate(async () => { await api(`/projects/${project.id}/tasks/${task.id}`, { method: 'PATCH', body: JSON.stringify({ priority: event.currentTarget.value }) }); await refresh() })}><option>Low</option><option>Medium</option><option>High</option></select>
         {task.due_date && <time>{task.due_date}</time>}<button className="project-task-action" onClick={() => { setEditingTask(task); setTaskDialog(true) }}>Edit</button><button className="project-task-delete" aria-label={`Delete task ${task.title}`} onClick={() => void mutate(async () => { await api(`/projects/${project.id}/tasks/${task.id}`, { method: 'DELETE' }); await refresh() })}>×</button>
-      </li>)}</ul> : <p className="project-no-tasks">No tasks yet. Add the first task to start planning this project.</p>}</section>
-     <section className="panel project-tasks-card">
-       <div className="project-tasks-heading project-members-heading">
-         <h2>Project members</h2>
+      </li>)}</ul> : <p className="project-no-tasks">No tasks yet. Add the first task to start planning this project.</p>}
+      </div>
+    </section>
+     <section className="project-detail-section" aria-labelledby="project-members-title">
+       <header className="project-tasks-heading">
+         <h2 id="project-members-title">Project members</h2>
          {canManageMembers && availableMembers.length > 0 && (
-           <form className="project-member-form" onSubmit={(event) => void addMember(event)}>
-             <select className="project-select" aria-label="Workspace member to add" value={selectedMemberId} onChange={(event) => setSelectedMemberId(event.currentTarget.value)} required>
-               <option value="" disabled>Select workspace member</option>
-               {availableMembers.map((user) => <option key={user.user_id} value={user.user_id}>{user.username}</option>)}
-             </select>
-             <select className="project-select" aria-label="Project role" name="role" defaultValue="Employee">
-               {canManageRoles && <option>PM</option>}
-               <option>Employee</option>
-               <option>Tester</option>
-             </select>
-             <button className="button button-outline" type="submit" disabled={!selectedMember || saving}>Add member</button>
-           </form>
+           <button
+             className="button button-primary"
+             type="button"
+             aria-haspopup="dialog"
+             onClick={() => {
+               setMemberError('')
+               addMemberDialog.current?.showModal()
+             }}
+           >
+             Add member
+           </button>
          )}
-       </div>
+       </header>
+       <div className="panel project-tasks-card">
        {canManageMembers && !error && availableMembers.length === 0 && (
          <p className="project-no-tasks">All workspace members are already in this project.</p>
        )}
        <ul className="project-member-list">
-         {members.map((member) => {
-           const isOwner = member.user_id === project.created_by
+         {orderedMembers.map((member) => {
+           const isOwner = member.role.toLowerCase() === 'owner'
+           const profile = workspaceProfiles.get(member.user_id)
+           const displayName = getMemberDisplayName(profile ?? member)
            return (
-             <li className="project-member-row" key={member.id}>
-               <span className="project-member-name">{member.username}</span>
-               <span className={isOwner ? 'project-member-role project-member-owner' : 'project-member-role'}>
-                 {member.role}
+             <li className={isOwner ? 'project-member-row project-member-head' : 'project-member-row'} key={member.id}>
+               <span className="project-member-name">
+                 <UserAvatar
+                   className="users-avatar"
+                   avatarUrl={profile?.avatar_url}
+                   cacheKey={`${member.user_id}:${profile?.updated_at}`}
+                   initials={getMemberInitials(displayName)}
+                   alt={`${displayName} profile photo`}
+                 />
+                 <span>{displayName}</span>
                </span>
+               <span className="project-member-role">{isOwner ? 'Head of project' : member.role}</span>
                {canManageMembers && !isOwner && (
                  <button
-                   className="project-member-edit"
+                   className="project-member-remove"
                    type="button"
-                   aria-label={`Edit ${member.username}`}
-                   onClick={() => editMember(member)}
+                   aria-label={`Remove ${displayName} from project`}
+                   title="Remove from project"
+                   onClick={() => { setMemberError(''); setMemberToRemove(member) }}
                    disabled={saving}
                  >
-                   Edit
+                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7" /></svg>
                  </button>
                )}
              </li>
            )
          })}
        </ul>
+       </div>
      </section>
-    {editingMember && (
+    {canManageMembers && availableMembers.length > 0 && (
       <dialog
         className="project-dialog project-member-dialog"
-        ref={memberDialog}
-        aria-labelledby="project-member-dialog-title"
-        onClose={() => setEditingMember(null)}
+        ref={addMemberDialog}
+        aria-labelledby="add-project-member-title"
         onCancel={(event) => { if (saving) event.preventDefault() }}
+        onClose={(event) => {
+          event.currentTarget.querySelector('form')?.reset()
+          setSelectedMemberId('')
+        }}
       >
-        <h2 id="project-member-dialog-title">Edit project member</h2>
-        <p>{editingMember.username}</p>
+        <h2 id="add-project-member-title">Add project member</h2>
         {memberError && <p className="project-error" role="alert">{memberError}</p>}
-        <form onSubmit={(event) => void saveMemberRole(event)}>
-          {canManageRoles ? (
-            <>
-              <label htmlFor="project-member-role">Project role</label>
-              <select
-                className="project-select"
-                id="project-member-role"
-                value={draftRole}
-                onChange={(event) => setDraftRole(event.currentTarget.value)}
-                disabled={saving}
-              >
-                <option>PM</option>
-                <option>Employee</option>
-                <option>Tester</option>
-              </select>
-            </>
-          ) : (
-            <p className="project-member-current-role">Project role: {editingMember.role}</p>
-          )}
+        <form onSubmit={(event) => void addMember(event)}>
+          <label htmlFor="project-member-user">Workspace member</label>
+          <select
+            className="project-select"
+            id="project-member-user"
+            value={selectedMemberId}
+            onChange={(event) => setSelectedMemberId(event.currentTarget.value)}
+            disabled={saving}
+            required
+          >
+            <option value="" disabled>Select workspace member</option>
+            {availableMembers.map((user) => <option key={user.user_id} value={user.user_id}>{getMemberDisplayName(user)}</option>)}
+          </select>
+          <label htmlFor="add-project-member-role">Project role</label>
+          <select className="project-select" id="add-project-member-role" name="role" defaultValue="Employee" disabled={saving}>
+            {canManageRoles && <option>PM</option>}
+            <option>Employee</option>
+            <option>Tester</option>
+          </select>
           <div className="dialog-actions">
-            <button className="button button-outline" type="button" onClick={() => memberDialog.current?.close()} disabled={saving}>
-              {canManageRoles ? 'Cancel' : 'Close'}
+            <button className="button button-outline" type="button" onClick={() => addMemberDialog.current?.close()} disabled={saving}>
+              Cancel
             </button>
-            {canManageRoles && (
-              <button className="button button-primary" type="submit" disabled={saving || draftRole === editingMember.role}>
-                Save changes
-              </button>
-            )}
+            <button className="button button-primary" type="submit" disabled={!selectedMember || saving}>
+              Add member
+            </button>
           </div>
         </form>
-        <div className="project-member-dialog-footer">
+      </dialog>
+    )}
+    {memberToRemove && (
+      <dialog
+        className="project-dialog project-member-dialog"
+        ref={removeMemberDialog}
+        aria-labelledby="project-member-dialog-title"
+        aria-describedby="remove-project-member-description"
+        onClose={() => setMemberToRemove(null)}
+        onCancel={(event) => { if (saving) event.preventDefault() }}
+      >
+        <h2 id="project-member-dialog-title">Remove project member?</h2>
+        <p id="remove-project-member-description">
+          Are you sure you want to remove <strong>{getMemberDisplayName(workspaceProfiles.get(memberToRemove.user_id) ?? memberToRemove)}</strong> from this project?
+        </p>
+        {memberError && <p className="project-error" role="alert">{memberError}</p>}
+        <div className="dialog-actions">
+          <button className="button button-outline" type="button" onClick={() => removeMemberDialog.current?.close()} disabled={saving}>
+            Cancel
+          </button>
           <button className="button button-danger" type="button" onClick={() => void removeMember()} disabled={saving}>
             Remove from project
           </button>

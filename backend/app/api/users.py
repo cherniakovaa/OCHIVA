@@ -33,10 +33,14 @@ def get_me(
 
 @router.get("/me/avatar")
 def get_my_avatar(current_user: User = Depends(get_current_user)):
-    if not current_user.avatar_path:
+    return avatar_file_response(current_user.avatar_path)
+
+
+def avatar_file_response(avatar_path: str | None) -> FileResponse:
+    if not avatar_path:
         raise HTTPException(status_code=404, detail="Profile photo not found")
     try:
-        path = resolve_avatar_file(settings.media_root, current_user.avatar_path)
+        path = resolve_avatar_file(settings.media_root, avatar_path)
     except InvalidAvatar as exc:
         raise HTTPException(status_code=404, detail="Profile photo not found") from exc
     if not path.is_file():

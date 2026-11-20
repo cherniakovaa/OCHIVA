@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.models.user import User
+from app.models.workspace_member import WorkspaceMember
 
 
 def _auth_token(client: TestClient, payload: dict) -> str:
@@ -24,6 +25,41 @@ def _image_bytes(image_format: str) -> bytes:
     image.save(output, format=image_format)
     image.close()
     return output.getvalue()
+
+
+def test_workspace_member_photo_is_shared_only_with_workspace_members(
+    client: TestClient, registered_user: dict, db_session: Session, monkeypatch: pytest.MonkeyPatch, tmp_path,
+):
+    monkeypatch.setattr(settings, "media_root", tmp_path)
+    owner = registered_user["user"]
+    membership = db_session.query(WorkspaceMember).filter_by(user_id=owner.id).one()
+    members_url = f"/api/workspaces/{membership.workspace_id}/members"
+    owner_headers = {"Authorization": f"Bearer {_auth_token(client, registered_user['payload'])}"}
+    colleague = {"username": "colleague", "email": "colleague@example.com", "password": "ValidPass1!"}
+    colleague_response = client.post("/api/auth/register", json=colleague)
+    assert colleague_response.status_code == 200
+    colleague_headers = {"Authorization": f"Bearer {_auth_token(client, colleague)}"}
+
+    upload = client.post(
+        "/api/users/me/avatar",
+        headers=owner_headers,
+        files={"file": ("photo.png", _image_bytes("PNG"), "image/png")},
+    )
+    assert upload.status_code == 200
+    avatar_url = client.get(members_url, headers=owner_headers).json()[0]["avatar_url"]
+    assert avatar_url == f"{members_url}/{membership.id}/avatar"
+    assert client.get(avatar_url, headers=colleague_headers).status_code == 404
+
+    db_session.add(WorkspaceMember(
+        workspace_id=membership.workspace_id, user_id=colleague_response.json()["id"], role="Member",
+    ))
+    db_session.commit()
+    photo = client.get(avatar_url, headers=colleague_headers)
+    assert photo.status_code == 200
+    assert photo.headers["content-type"] == "image/webp"
+
+    assert client.delete("/api/users/me/avatar", headers=owner_headers).status_code == 200
+    assert client.get(avatar_url, headers=colleague_headers).status_code == 404
 
 
 @pytest.mark.parametrize("image_format", ["JPEG", "PNG", "WEBP"])

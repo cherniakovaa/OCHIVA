@@ -134,6 +134,8 @@ def list_workspace_members(
             "role": membership.role,
             "joined_at": membership.joined_at,
             "last_login_at": user.last_login_at,
+            "avatar_url": f"/api/workspaces/{workspace_id}/members/{membership.id}/avatar" if user.avatar_path else None,
+            "updated_at": user.updated_at,
         }
         for membership, user in rows
     ]
