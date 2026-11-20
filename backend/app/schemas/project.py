@@ -24,6 +24,7 @@ class ProjectMemberResponse(BaseModel):
 
 class ProjectCreate(BaseModel):
     workspace_id: int
+    owner_user_id: int | None = Field(default=None, gt=0)
     name: str = Field(min_length=1, max_length=100)
     description: str | None = Field(default=None, max_length=2000)
     status: str = Field(default="In progress", pattern="^(In progress|On hold|Completed)$")

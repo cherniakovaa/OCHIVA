@@ -86,9 +86,10 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
   async function saveProject(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
+    const owner = form.get('owner_user_id')
     const payload = { name: String(form.get('name')).trim(), description: String(form.get('description') ?? '').trim() || null,
       status: String(form.get('status')), deadline: String(form.get('deadline') ?? '') || null,
-      ...(editingProject ? {} : { workspace_id: workspaceId }) }
+      ...(editingProject ? {} : { workspace_id: workspaceId, owner_user_id: owner ? Number(owner) : null }) }
     await mutate(async () => {
       if (editingProject) await api(`/projects/${editingProject.id}`, { method: 'PATCH', body: JSON.stringify(payload) })
       else await api('/projects', { method: 'POST', body: JSON.stringify(payload) })
@@ -118,6 +119,7 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
   }
 
   const project = projects.find((item) => String(item.id) === projectId)
+  const isWorkspaceAdmin = workspaceUsers.some((user) => user.user_id === currentUserId && user.role === 'Admin')
   const visibleProjects = projects.filter((item) => item.archived === showArchived)
   if (loading) return <section className="panel project-empty-state" aria-live="polite"><p>Loading projects…</p></section>
 
@@ -139,6 +141,11 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
     {projectDialog && <div className="dialog-backdrop"><section className="project-dialog" role="dialog" aria-modal="true"><h2>{editingProject ? 'Edit project' : 'Create a project'}</h2>
       <form onSubmit={(event) => void saveProject(event)}><label>Project name</label><input name="name" required maxLength={100} defaultValue={editingProject?.name ?? ''} />
         <label>Description</label><textarea name="description" defaultValue={editingProject?.description ?? ''} />
+        <label htmlFor="new-project-owner">Head of project</label>
+        <select className="project-select" id="new-project-owner" name="owner_user_id" required={!isWorkspaceAdmin} defaultValue="">
+          {isWorkspaceAdmin ? <option value="">Assign to me by default</option> : <option value="" disabled>Select head of project</option>}
+          {workspaceUsers.map((user) => <option key={user.user_id} value={user.user_id}>{getMemberDisplayName(user)}{user.user_id === currentUserId ? ' (you)' : ''}</option>)}
+        </select>
         <label>Status</label><select className="project-select" name="status" defaultValue={editingProject?.status ?? 'In progress'}><option>In progress</option><option>On hold</option><option>Completed</option></select>
         <label>Deadline</label><input name="deadline" type="date" defaultValue={editingProject?.deadline ?? ''} />
         <div className="dialog-actions"><button type="button" className="button button-outline" onClick={() => setProjectDialog(false)}>Cancel</button><button className="button button-primary" disabled={saving}>{saving ? 'Saving…' : 'Save'}</button></div></form></section></div>}
@@ -149,7 +156,9 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
   const canManageProject = currentRole === 'owner' || currentRole === 'pm'
   const canManageMembers = canManageProject
   const canManageRoles = currentRole === 'owner'
-  const canDeleteProject = currentRole === 'owner' || project.created_by === currentUserId
+  const canDeleteProject = currentRole === 'owner'
+  const owner = members.find((member) => member.role.toLowerCase() === 'owner')
+  const orderedMembers = owner ? [owner, ...members.filter((member) => member.id !== owner.id)] : members
   const projectMemberIds = new Set(members.map((member) => member.user_id))
   const workspaceProfiles = new Map(workspaceUsers.map((user) => [user.user_id, user]))
   const availableMembers = workspaceUsers.filter((user) => !projectMemberIds.has(user.user_id))
@@ -226,12 +235,12 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
          <p className="project-no-tasks">All workspace members are already in this project.</p>
        )}
        <ul className="project-member-list">
-         {members.map((member) => {
-           const isOwner = member.user_id === project.created_by
+         {orderedMembers.map((member) => {
+           const isOwner = member.role.toLowerCase() === 'owner'
            const profile = workspaceProfiles.get(member.user_id)
            const displayName = getMemberDisplayName(profile ?? member)
            return (
-             <li className="project-member-row" key={member.id}>
+             <li className={isOwner ? 'project-member-row project-member-head' : 'project-member-row'} key={member.id}>
                <span className="project-member-name">
                  <UserAvatar
                    className="users-avatar"
@@ -242,7 +251,7 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
                  />
                  <span>{displayName}</span>
                </span>
-               <span className="project-member-role">{member.role}</span>
+               <span className="project-member-role">{isOwner ? 'Head of project' : member.role}</span>
                {canManageMembers && !isOwner && (
                  <button
                    className="project-member-remove"

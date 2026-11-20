@@ -164,7 +164,7 @@ def remove_workspace_member(
     membership = db.scalar(select(WorkspaceMember).where(
         WorkspaceMember.workspace_id == workspace_id,
         WorkspaceMember.id == member_id,
-    ))
+    ).with_for_update())
     if membership is None:
         raise HTTPException(status_code=404, detail="Workspace member not found")
     if membership.role == "Admin":
@@ -175,6 +175,13 @@ def remove_workspace_member(
         if admins <= 1:
             raise HTTPException(status_code=409, detail="The last Workspace Admin cannot be removed")
     project_ids = select(Project.id).where(Project.workspace_id == workspace_id)
+    owns_project = db.scalar(select(ProjectMember.id).where(
+        ProjectMember.project_id.in_(project_ids),
+        ProjectMember.user_id == membership.user_id,
+        func.lower(ProjectMember.role) == "owner",
+    ).limit(1))
+    if owns_project is not None:
+        raise HTTPException(status_code=409, detail="This member owns a project in this workspace")
     db.execute(delete(ProjectMember).where(
         ProjectMember.project_id.in_(project_ids),
         ProjectMember.user_id == membership.user_id,
