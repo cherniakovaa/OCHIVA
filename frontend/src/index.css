@@ -826,6 +826,26 @@ button { color: inherit; }
 .profile-account-menu { position: absolute; z-index: 30; right: 5px; bottom: calc(100% - 4px); width: 190px; display: grid; gap: 3px; padding: 7px; border: 1px solid var(--line); border-radius: 10px; background: #30303c; box-shadow: 0 14px 36px rgba(0,0,0,.34); }
 .profile-account-menu button { min-height: 36px; padding: 0 10px; border: 0; border-radius: 6px; color: var(--ink); background: transparent; text-align: left; font-size: 12px; cursor: pointer; }
 .profile-account-menu button:hover, .profile-account-menu button:focus-visible { outline: 0; background: rgba(255,255,255,.08); }
+.settings-modal-backdrop { position: fixed; z-index: 50; inset: 0; display: grid; place-items: center; padding: 18px; background: rgba(10,11,16,.72); backdrop-filter: blur(4px); }
+.settings-email-modal { position: relative; width: min(100%, 480px); max-height: 90vh; overflow-y: auto; padding: 27px; border: 1px solid rgba(255,215,166,.22); border-radius: 12px; background: #2b2c37; box-shadow: 0 24px 70px rgba(0,0,0,.46); }
+.settings-email-modal h2 { margin: 9px 0 6px; color: #f4f1ef; font-size: 21px; }
+.settings-email-modal > p { color: #aaa7b2; font-size: 12px; line-height: 1.55; }
+.settings-modal-close { position: absolute; top: 12px; right: 12px; width: 32px; height: 32px; border: 0; border-radius: 6px; color: var(--muted); background: transparent; font-size: 22px; cursor: pointer; }
+.settings-email-field { min-width: 0; }
+.settings-email-value { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.settings-email-value > span { overflow-wrap: anywhere; font-weight: 400; }
+.settings-email-value .button { min-height: 38px; flex: 0 0 auto; padding: 0 12px; font-size: 11px; }
+.verification-pending { display: grid; gap: 13px; }
+.verification-pending .auth-intro { margin-bottom: 0 !important; }
+.verification-pending strong { color: var(--ink); overflow-wrap: anywhere; }
+.verification-code-input { letter-spacing: .35em; text-align: center; font-size: 20px !important; font-variant-numeric: tabular-nums; }
+.verification-resend { display: grid; gap: 12px; margin-top: 18px; }
+.verification-resend > p { color: var(--muted); font-size: 12px; }
+.resend-code-control { display: grid; justify-items: center; gap: 7px; margin-top: 12px; }
+.resend-code-countdown { margin: 0; color: var(--muted); font-size: 11px; }
+.resend-code-button { min-height: 36px; color: #aaa7b2; border-color: var(--line); background: rgba(255,255,255,.025); }
+.resend-code-button:disabled { opacity: .48; cursor: not-allowed; }
+.resend-code-button:not(:disabled):hover { color: var(--ink); background: rgba(255,255,255,.07); }
 .settings-page { width: min(100%, 1120px); margin: 0 auto; }
 .settings-heading { margin: 5px 0 24px; }
 .settings-heading h1 { margin: 7px 0 5px; font-size: clamp(25px, 3vw, 33px); letter-spacing: -.7px; }

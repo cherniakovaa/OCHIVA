@@ -57,7 +57,18 @@ def client(db_session: Session):
 
 
 @pytest.fixture
-def registered_user(client: TestClient, db_session: Session) -> dict:
+def registered_user(client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch) -> dict:
+    sent_verification_codes: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        "app.api.auth.send_account_verification",
+        lambda *, recipient, code, expires_minutes: sent_verification_codes.append((recipient, code)),
+    )
+
+    def verify_account(email: str) -> None:
+        code = next(code for recipient, code in reversed(sent_verification_codes) if recipient == email)
+        response = client.post("/api/auth/verify-email-code", json={"email": email, "code": code})
+        assert response.status_code == 200
+
     payload = {
         "username": "auth_test_user",
         "email": "auth-test@example.com",
@@ -65,8 +76,9 @@ def registered_user(client: TestClient, db_session: Session) -> dict:
     }
     response = client.post("/api/auth/register", json=payload)
     assert response.status_code == 200
+    verify_account(payload["email"])
 
     db_session.expire_all()
     user = db_session.query(User).filter_by(email=payload["email"]).one()
 
-    return {"payload": payload, "user": user}
+    return {"payload": payload, "user": user, "verify_account": verify_account}

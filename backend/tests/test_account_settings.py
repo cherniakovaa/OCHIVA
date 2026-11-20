@@ -86,6 +86,7 @@ def test_workspace_settings_require_membership_and_admin_for_updates(
         },
     )
     assert member_response.status_code == 200
+    registered_user["verify_account"]("workspace-member@example.com")
     member = db_session.query(User).filter_by(username="workspace_member").one()
     db_session.add(WorkspaceMember(workspace_id=workspace.id, user_id=member.id, role="Member"))
     db_session.commit()

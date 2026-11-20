@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     smtp_password: str | None = None
     smtp_from_email: str | None = None
     smtp_use_tls: bool = True
+    email_verification_expire_minutes: int = 10
+    email_verification_max_attempts: int = 5
 
     @field_validator("media_root", mode="before")
     @classmethod

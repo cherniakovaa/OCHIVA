@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import ochivaLogo from '../assets/ochiva-logo.png'
+import { registerAccount } from '../api/users'
 
 type RegisterField = 'first_name' | 'last_name' | 'username' | 'email' | 'password'
 type FieldErrors = Partial<Record<RegisterField, string>>
@@ -68,28 +69,20 @@ export default function RegisterPage() {
 
     setIsLoading(true)
     try {
-      const response = await fetch('http://localhost:8000/api/auth/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ first_name: firstName.trim(), last_name: lastName.trim(), username, email, password }),
-      })
-
-      if (!response.ok) {
-        const data = await response.json()
-        if (data.detail === 'Email already registered') {
+      const result = await registerAccount({ first_name: firstName.trim(), last_name: lastName.trim(), username, email, password })
+      const resendUntil = Date.now() + result.resend_after_seconds * 1000
+      navigate(`/verify-email?email=${encodeURIComponent(result.email)}&resendUntil=${resendUntil}${result.email_sent ? '' : '&deliveryFailed=1'}`, { replace: true })
+    } catch (requestError) {
+      const message = requestError instanceof Error ? requestError.message : 'Something went wrong. Please try again.'
+      if (message === 'Email already registered') {
           setFieldErrors({ email: 'This email is already in use.' })
           return
-        }
-        if (data.detail === 'Username already registered') {
+      }
+      if (message === 'Username already registered') {
           setFieldErrors({ username: 'This username is already taken.' })
           return
-        }
-        throw new Error(data.detail || 'Could not create your account. Please try again.')
       }
-
-      navigate('/onboarding')
-    } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : 'Something went wrong. Please try again.')
+      setError(message)
     } finally {
       setIsLoading(false)
     }

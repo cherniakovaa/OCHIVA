@@ -121,6 +121,48 @@ export function getCurrentUser(token: string, signal?: AbortSignal) {
   return request<ApiUser>('/api/users/me', token, { signal })
 }
 
+export function registerAccount(payload: { first_name: string; last_name: string; username: string; email: string; password: string }) {
+  return request<{ email: string; verification_required: boolean; email_sent: boolean; resend_after_seconds: number }>('/api/auth/register', undefined, {
+    method: 'POST', body: JSON.stringify(payload),
+  })
+}
+
+export function verifyAccountEmail(email: string, code: string) {
+  return request<{ message: string }>('/api/auth/verify-email-code', undefined, {
+    method: 'POST', body: JSON.stringify({ email, code }),
+  })
+}
+
+export function resendAccountVerification(email: string) {
+  return request<{ message: string; resend_after_seconds: number }>('/api/auth/resend-verification', undefined, {
+    method: 'POST', body: JSON.stringify({ email }),
+  })
+}
+
+export function requestEmailChange(payload: { email: string; current_password: string }, token: string) {
+  return request<{ message: string; resend_after_seconds: number }>('/api/users/me/email-change/request', token, {
+    method: 'POST', body: JSON.stringify(payload),
+  })
+}
+
+export function getPendingEmailChange(token: string) {
+  return request<{ pending_email: string | null; expires_at: string | null; resend_after_seconds: number }>('/api/users/me/email-change/pending', token)
+}
+
+export function confirmEmailChange(code: string, accessToken: string) {
+  return request<ApiUser>('/api/users/me/email-change/confirm-code', accessToken, {
+    method: 'POST', body: JSON.stringify({ code }),
+  })
+}
+
+export function resendEmailChangeCode(accessToken: string) {
+  return request<{ message: string; resend_after_seconds: number }>('/api/users/me/email-change/resend-code', accessToken, { method: 'POST' })
+}
+
+export function cancelEmailChange(accessToken: string) {
+  return request<void>('/api/users/me/email-change/cancel', accessToken, { method: 'POST' })
+}
+
 export function uploadCurrentAvatar(file: File, token: string) {
   const form = new FormData()
   form.append('file', file)

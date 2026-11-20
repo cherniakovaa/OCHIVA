@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, String
+from sqlalchemy import Boolean, DateTime, Index, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -51,6 +51,14 @@ class User(Base):
 
     avatar_path: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
+    # Legacy accounts remain usable without claiming that their historical
+    # email ownership was verified. New accounts opt into verification.
+    email_verification_required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    email_verified_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
     @property
     def avatar_url(self) -> str | None:
         return "/api/users/me/avatar" if self.avatar_path else None
+
+
+Index("uq_users_email_lower", func.lower(User.email), unique=True)

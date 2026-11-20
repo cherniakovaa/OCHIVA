@@ -51,4 +51,10 @@ def get_current_user(
             detail="User not found",
         )
 
+    if user.email_verification_required and user.email_verified_at is None:
+        raise HTTPException(
+            status_code=403,
+            detail="Email verification is required before you can use this account",
+        )
+
     return user

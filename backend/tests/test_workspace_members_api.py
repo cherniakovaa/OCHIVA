@@ -73,6 +73,7 @@ def test_workspace_members_are_hidden_from_non_members(
     }
     registration = client.post("/api/auth/register", json=outsider_payload)
     assert registration.status_code == 200
+    registered_user["verify_account"]("workspace-outsider@example.com")
 
     token = login(client, outsider_payload["email"])
     response = client.get(

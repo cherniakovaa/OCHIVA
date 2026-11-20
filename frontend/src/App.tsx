@@ -5,6 +5,7 @@ import RegisterPage from './pages/RegisterPage'
 import OnboardingPage from './pages/OnboardingPage'
 import DashboardPage from './pages/DashboardPage'
 import InvitationPage from './pages/InvitationPage'
+import EmailVerificationPage from './pages/EmailVerificationPage'
 
 export default function App() {
   return (
@@ -13,6 +14,8 @@ export default function App() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/invite/:token" element={<InvitationPage />} />
+      <Route path="/verify-email" element={<EmailVerificationPage />} />
+      <Route path="/email-confirmation" element={<EmailVerificationPage legacyChange />} />
       <Route path="/onboarding" element={<OnboardingPage />} />
       <Route path="/dashboard" element={<DashboardPage />} />
       <Route path="/projects" element={<DashboardPage />} />
