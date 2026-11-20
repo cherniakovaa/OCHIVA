@@ -146,6 +146,9 @@ class WorkspaceUsersTest(unittest.TestCase):
         self.assertEqual(membership.role, "Member")
         self.assertEqual(user.first_name, "New")
         self.assertEqual(user.last_name, "Person")
+        self.assertEqual(user.token_type, "bearer")
+        self.assertTrue(user.access_token)
+        self.assertIsNotNone(user.last_login_at)
         self.assertEqual(invitation.status, "Accepted")
         self.assertEqual(self.db.scalar(select(WorkspaceMember).where(
             WorkspaceMember.user_id == user.id, WorkspaceMember.role == "Admin"

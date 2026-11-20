@@ -12,6 +12,7 @@ from app.models.workspace import Workspace
 from app.models.workspace_member import WorkspaceMember
 from app.api.workspace_users import _get_invitation
 from app.schemas.user import (
+    InvitationRegistrationResponse,
     LoginRequest,
     TokenResponse,
     UserCreate,
@@ -105,7 +106,7 @@ def login(
     )
 
 
-@router.post("/register-with-invitation", response_model=UserResponse, status_code=201)
+@router.post("/register-with-invitation", response_model=InvitationRegistrationResponse, status_code=201)
 def register_with_invitation(
     payload: UserCreateWithInvitation,
     db: Session = Depends(get_db),
@@ -125,6 +126,7 @@ def register_with_invitation(
         first_name=payload.first_name.strip(),
         last_name=payload.last_name.strip(),
         password_hash=hash_password(payload.password),
+        last_login_at=datetime.utcnow(),
     )
     try:
         db.add(user)
@@ -136,9 +138,14 @@ def register_with_invitation(
         db.add(WorkspaceMember(workspace_id=invitation.workspace_id, user_id=user.id, role="Member"))
         invitation.status = "Accepted"
         invitation.accepted_at = datetime.utcnow()
+        access_token = create_access_token(user.id)
         db.commit()
         db.refresh(user)
-        return user
+        return InvitationRegistrationResponse(
+            **UserResponse.model_validate(user).model_dump(),
+            access_token=access_token,
+            token_type="bearer",
+        )
     except Exception:
         db.rollback()
         raise

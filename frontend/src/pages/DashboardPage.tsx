@@ -13,7 +13,7 @@ import ProjectsBackendView from './ProjectsBackendView'
 
 type View = 'dashboard' | 'projects' | 'users' | 'reports' | 'settings' | 'notifications' | 'chat' | 'calendar'
 type Workspace = { id: number; name: string }
-type WorkspaceState = { workspaceName?: string }
+type WorkspaceState = { workspaceName?: string; workspaceId?: number }
 type CurrentUser = ApiUser
 
 const sidebarItems: { id: View; label: string; icon: IconName }[] = [
@@ -117,7 +117,8 @@ export default function DashboardPage() {
         setWorkspaceRoles(Object.fromEntries(memberships.map(({ workspace, role }) => [workspace.id, role as 'Admin' | 'Member'])))
         setWorkspaces(actualWorkspaces)
         if (actualWorkspaces.length) {
-          const selected = actualWorkspaces.find((workspace) => workspace.name === onboardingWorkspace)
+          const selected = actualWorkspaces.find((workspace) => workspace.id === locationState?.workspaceId)
+            ?? actualWorkspaces.find((workspace) => workspace.name === onboardingWorkspace)
             ?? actualWorkspaces.find((workspace) => workspace.name === workspaceName)
             ?? actualWorkspaces[0]
           setWorkspaceName(selected.name)
