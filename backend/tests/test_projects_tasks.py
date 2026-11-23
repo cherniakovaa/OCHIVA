@@ -2,13 +2,17 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from fastapi import HTTPException
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
 
 from app.api import projects, tasks
+from app.db.base import Base
 from app.models.project import Project
 from app.models.project_member import ProjectMember
 from app.models.task import Task
 from app.models.user import User
-from app.schemas.project import ProjectCreate, ProjectMemberAdd
+from app.models.workspace import Workspace
+from app.schemas.project import ProjectCreate, ProjectMemberAdd, ProjectUpdate
 from app.schemas.task import TaskCreate, TaskUpdate
 
 
@@ -122,11 +126,6 @@ class ProjectPermissionTests(unittest.TestCase):
         self.assertEqual(raised.exception.status_code, 404)
         self.db.add.assert_not_called()
 
-    def test_list_projects_uses_database_results(self):
-        expected = [self.project]
-        self.db.scalars.return_value.all.return_value = expected
-        self.assertIs(projects.list_projects(3, self.pm, self.db), expected)
-
     def test_project_manager_cannot_assign_pm_role(self):
         target = User(id=8, username="newpm", email="newpm@example.test")
         self.db.get.return_value = target
@@ -157,6 +156,45 @@ class ProjectPermissionTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as raised:
             projects.require_project_member(self.project, self.pm, self.db)
         self.assertEqual(raised.exception.status_code, 404)
+
+
+class ProjectProgressTests(unittest.TestCase):
+    def test_progress_follows_tasks_and_project_membership(self):
+        engine = create_engine("sqlite+pysqlite://")
+        self.addCleanup(engine.dispose)
+        Base.metadata.create_all(engine)
+        with Session(engine) as db:
+            user = User(id=1, username="owner", email="owner@example.test", password_hash="fixture")
+            db.add_all([
+                user,
+                Workspace(id=1, name="Workspace", created_by=1),
+                Project(id=1, name="Visible", workspace_id=1, created_by=1, progress=75, status="On hold"),
+                Project(id=2, name="Empty", workspace_id=1, created_by=1),
+                Project(id=3, name="Private", workspace_id=1, created_by=1),
+                ProjectMember(project_id=1, user_id=1, role="Owner"),
+                ProjectMember(project_id=2, user_id=1, role="Owner"),
+            ])
+            db.commit()
+
+            done = tasks.create_task(1, TaskCreate(title="Done", status="Done"), user, db)
+            testing = tasks.create_task(1, TaskCreate(title="Testing", status="In Testing"), user, db)
+            tasks.create_task(1, TaskCreate(title="New"), user, db)
+            db.add(Task(project_id=3, title="Private task", status="Done", created_by=1))
+            db.commit()
+
+            visible = {project.id: project for project in projects.list_projects(1, user, db)}
+            self.assertEqual(set(visible), {1, 2})
+            self.assertEqual((visible[1].completed_tasks, visible[1].total_tasks, visible[1].progress), (1, 3, 33))
+            self.assertEqual((visible[2].completed_tasks, visible[2].total_tasks, visible[2].progress), (0, 0, 0))
+            self.assertEqual(projects.read_project(1, user, db), visible[1])
+
+            tasks.update_task(1, testing.id, TaskUpdate(status="Done"), user, db)
+            updated = projects.update_project(1, ProjectUpdate(description="Updated"), user, db)
+            self.assertEqual((updated.status, updated.progress), ("On hold", 67))
+            tasks.delete_task(1, done.id, user, db)
+            self.assertEqual(projects.read_project(1, user, db).progress, 50)
+            tasks.update_task(1, testing.id, TaskUpdate(status="Needs Fixes"), user, db)
+            self.assertEqual(projects.read_project(1, user, db).progress, 0)
 
 
 class TaskPermissionTests(unittest.TestCase):

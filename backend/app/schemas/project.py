@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 
 class ProjectMemberAdd(BaseModel):
@@ -28,7 +28,6 @@ class ProjectCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     description: str | None = Field(default=None, max_length=2000)
     status: str = Field(default="In progress", pattern="^(In progress|On hold|Completed)$")
-    progress: int = Field(default=0, ge=0, le=100)
     deadline: date | None = None
 
 
@@ -36,7 +35,6 @@ class ProjectUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
     description: str | None = Field(default=None, max_length=2000)
     status: str | None = Field(default=None, pattern="^(In progress|On hold|Completed)$")
-    progress: int | None = Field(default=None, ge=0, le=100)
     deadline: date | None = None
     archived: bool | None = None
 
@@ -48,12 +46,20 @@ class ProjectResponse(BaseModel):
     name: str
     description: str | None
     status: str
-    progress: int
+    total_tasks: int = 0
+    completed_tasks: int = 0
     deadline: date | None
     archived: bool
     created_by: int
     created_at: datetime
     updated_at: datetime
+
+    @computed_field
+    @property
+    def progress(self) -> int:
+        if not self.total_tasks:
+            return 0
+        return (200 * self.completed_tasks + self.total_tasks) // (2 * self.total_tasks)
 
 
 class ProjectMemberDetailResponse(ProjectMemberResponse):
