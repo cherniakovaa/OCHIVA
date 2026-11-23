@@ -380,3 +380,23 @@ before introducing architectural decisions.
 
 Keep the implementation appropriate for
 a three-person engineering diploma project.
+
+## OCHIVA Frontend Design Standards
+
+- Use the shared pill radius (`--control-radius: 9999px`) for ordinary action buttons, single-line inputs, closed selects and filter triggers.
+- Use the shared multiline radius (`--control-radius-multiline: 14px`) for textareas. Place multiline descriptions after the other fields and before form actions.
+- Use circular styling for icon-only buttons. Keep calendar event chips compact and retain their semantic colors.
+- Use the shared pill radius on the closed Workspace selector and Work Time outer containers. Preserve their internal layouts and use the moderately rounded dropdown token for the open Workspace menu, other dropdowns and popovers.
+- Use rounded rectangular sidebar highlights with the existing peach indicator.
+- Use the shared field height for ordinary inputs, closed selects and search fields. Use 36px by default and 40px on coarse-pointer layouts for usable touch targets. Textareas keep their multiline height.
+- Use the shared button size tokens. Default action buttons are 40px high, compact actions are 34px and emphasized actions can use 44px.
+- Use compact labeled rows for Settings metadata. Show internal database identifiers only when a user-facing operation requires them.
+- Style every button variant for the dark theme. Primary actions use the peach accent with dark text, secondary actions use a dark surface with a subtle border and light text, and destructive actions use the semantic red variant.
+- Reuse existing UI primitives and design tokens. Preserve the dark theme, branding and styling system.
+
+### Task UI
+
+- Order task fields as Name, Status, Priority, Deadline, Assignees, Tester when supported, and Description. Use shared pill controls and action buttons, with the shared multiline radius for Description and comments.
+- Use project-specific roles and offer only project members as assignees, following the backend contract.
+- Start tasks in New and offer only the next workflow actions. Enable In Testing → Needs Fixes only when a Tester can submit a nonempty reason that the backend persists as a task comment.
+- Display the deadline separately from time spent. Use recorded time entries when the API supports them.

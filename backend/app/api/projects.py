@@ -1,6 +1,6 @@
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -9,7 +9,7 @@ from app.api.dependencies import get_current_user
 from app.db.session import get_db
 from app.models.project import Project
 from app.models.project_member import ProjectMember
-from app.models.task import TaskAssignment
+from app.models.task import Task, TaskAssignment
 from app.models.user import User
 from app.models.workspace_member import WorkspaceMember
 from app.schemas.project import (ProjectCreate, ProjectMemberAdd, ProjectMemberDetailResponse,
@@ -60,6 +60,24 @@ def can_delete_project(project: Project, user: User, db: Session) -> bool:
     return is_project_owner(project, user, db)
 
 
+def projects_with_progress(projects: list[Project], db: Session) -> list[ProjectResponse]:
+    if not projects:
+        return []
+
+    counts = {
+        project_id: {"total_tasks": total, "completed_tasks": completed}
+        for project_id, total, completed in db.execute(
+            select(Task.project_id, func.count(), func.count().filter(Task.status == "Done"))
+            .where(Task.project_id.in_([project.id for project in projects]))
+            .group_by(Task.project_id)
+        )
+    }
+    return [
+        ProjectResponse.model_validate(project).model_copy(update=counts.get(project.id))
+        for project in projects
+    ]
+
+
 @router.post("", response_model=ProjectResponse, status_code=status.HTTP_201_CREATED)
 def create_project(payload: ProjectCreate, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     workspace_member = db.scalar(select(WorkspaceMember).where(
@@ -97,14 +115,14 @@ def list_projects(workspace_id: int | None = None, current_user: User = Depends(
     statement = select(Project).join(ProjectMember, ProjectMember.project_id == Project.id).where(ProjectMember.user_id == current_user.id)
     if workspace_id is not None:
         statement = statement.where(Project.workspace_id == workspace_id)
-    return db.scalars(statement.order_by(Project.updated_at.desc())).all()
+    return projects_with_progress(list(db.scalars(statement.order_by(Project.updated_at.desc())).all()), db)
 
 
 @router.get("/{project_id}", response_model=ProjectResponse)
 def read_project(project_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     project = get_project_or_404(project_id, db)
     require_project_member(project, current_user, db)
-    return project
+    return projects_with_progress([project], db)[0]
 
 
 @router.patch("/{project_id}", response_model=ProjectResponse)
@@ -113,13 +131,13 @@ def update_project(project_id: int, payload: ProjectUpdate, current_user: User =
     if not can_manage_project(project, current_user, db):
         raise HTTPException(status_code=403, detail="You do not have permission to manage this project")
     changes = payload.model_dump(exclude_unset=True)
-    if any(changes.get(required) is None for required in ("name", "status", "progress") if required in changes):
-        raise HTTPException(status_code=422, detail="Name, status, and progress cannot be null")
+    if any(changes[required] is None for required in ("name", "status") if required in changes):
+        raise HTTPException(status_code=422, detail="Name and status cannot be null")
     for key, value in changes.items():
         setattr(project, key, value)
     db.commit()
     db.refresh(project)
-    return project
+    return projects_with_progress([project], db)[0]
 
 
 @router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
