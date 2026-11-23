@@ -8,10 +8,25 @@ from app.api.users import router as users_router
 from app.api.workspace_users import router as workspace_users_router
 from app.api.projects import router as projects_router
 from app.api.tasks import router as tasks_router
+from app.api.task_attachments import router as task_attachments_router
 from app.api.workspaces import router as workspaces_router
 
 
-app = FastAPI()
+from contextlib import asynccontextmanager
+from app.core.attachment_cleanup_scheduler import start_attachment_cleanup_scheduler
+
+
+@asynccontextmanager
+async def attachment_lifespan(app: FastAPI):
+    stop_event, thread = start_attachment_cleanup_scheduler()
+    try:
+        yield
+    finally:
+        stop_event.set()
+        thread.join(timeout=5)
+
+
+app = FastAPI(lifespan=attachment_lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -26,6 +41,7 @@ app.include_router(users_router)
 app.include_router(workspace_users_router)
 app.include_router(projects_router)
 app.include_router(tasks_router)
+app.include_router(task_attachments_router)
 app.include_router(workspaces_router)
 
 

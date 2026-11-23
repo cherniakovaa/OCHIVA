@@ -4,6 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.attachment_deletion import stage_project_deletion
 from app.api.dependencies import get_current_user
 from app.db.session import get_db
 from app.models.project import Project
@@ -126,7 +127,7 @@ def delete_project(project_id: int, current_user: User = Depends(get_current_use
     project = get_project_or_404(project_id, db)
     if not can_delete_project(project, current_user, db):
         raise HTTPException(status_code=403, detail="Only the project Owner can delete this project")
-    db.delete(project)
+    stage_project_deletion(db, project)
     db.commit()
 
 

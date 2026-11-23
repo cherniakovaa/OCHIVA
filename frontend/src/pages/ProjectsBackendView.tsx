@@ -9,7 +9,8 @@ import { getMemberDisplayName, getMemberInitials } from '../components/memberPro
 type Project = { id: number; workspace_id: number; created_by: number; name: string; description: string | null; status: string; progress: number; deadline: string | null; archived: boolean }
 type Member = { id: number; project_id: number; user_id: number; username: string; role: string }
 
-const apiBase = 'http://localhost:8000/api'
+const apiRoot = (import.meta.env.VITE_API_URL ?? 'http://localhost:8000').replace(/\/+$/, '').replace(/\/api$/, '');
+const apiBase = `${apiRoot}/api`;
 async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = localStorage.getItem('access_token')
   const response = await fetch(`${apiBase}${path}`, {
