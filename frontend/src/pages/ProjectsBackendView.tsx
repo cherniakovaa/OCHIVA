@@ -2,10 +2,10 @@ import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import type { ApiWorkspaceMember } from '../api/users'
 import UserAvatar from '../components/UserAvatar'
+import ProjectTaskBoard, { formatTaskDate, type ProjectTask, TaskPriorityBadge, taskPriorities, taskStatuses } from '../components/ProjectTaskBoard'
 import { getMemberDisplayName, getMemberInitials } from '../components/memberProfile'
 
 type Project = { id: number; workspace_id: number; created_by: number; name: string; description: string | null; status: string; progress: number; deadline: string | null; archived: boolean }
-type Task = { id: number; project_id: number; title: string; description: string | null; status: string; priority: string; due_date: string | null; assignee_id: number | null }
 type Member = { id: number; project_id: number; user_id: number; username: string; role: string }
 
 const apiBase = 'http://localhost:8000/api'
@@ -26,7 +26,7 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
   const { projectId } = useParams()
   const navigate = useNavigate()
   const [projects, setProjects] = useState<Project[]>([])
-  const [tasks, setTasks] = useState<Task[]>([])
+  const [tasks, setTasks] = useState<ProjectTask[]>([])
   const [members, setMembers] = useState<Member[]>([])
   const [workspaceUsers, setWorkspaceUsers] = useState<ApiWorkspaceMember[]>([])
   const [selectedMemberId, setSelectedMemberId] = useState('')
@@ -38,7 +38,12 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
   const [projectDialog, setProjectDialog] = useState(false)
   const [taskDialog, setTaskDialog] = useState(false)
   const [editingProject, setEditingProject] = useState<Project | null>(null)
-  const [editingTask, setEditingTask] = useState<Task | null>(null)
+  const [editingTask, setEditingTask] = useState<ProjectTask | null>(null)
+  const [taskEditing, setTaskEditing] = useState(false)
+  const [newTaskStatus, setNewTaskStatus] = useState<ProjectTask['status']>('New')
+  const [taskError, setTaskError] = useState('')
+  const [confirmTaskDelete, setConfirmTaskDelete] = useState(false)
+  const taskDialogRef = useRef<HTMLDialogElement>(null)
   const [memberToRemove, setMemberToRemove] = useState<Member | null>(null)
   const [memberError, setMemberError] = useState('')
   const removeMemberDialog = useRef<HTMLDialogElement>(null)
@@ -60,11 +65,13 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
       if (projectId) {
         const project = await api<Project>(`/projects/${projectId}`)
         if (project.workspace_id !== workspaceId) throw new Error('Project not found in this workspace')
-        const [taskRows, memberRows] = await Promise.all([
-          api<Task[]>(`/projects/${projectId}/tasks`), api<Member[]>(`/projects/${projectId}/members`),
+        const [taskResult, memberResult] = await Promise.allSettled([
+          api<ProjectTask[]>(`/projects/${projectId}/tasks`), api<Member[]>(`/projects/${projectId}/members`),
         ])
-        setTasks(taskRows)
-        setMembers(memberRows)
+        setTasks(taskResult.status === 'fulfilled' ? taskResult.value : [])
+        setMembers(memberResult.status === 'fulfilled' ? memberResult.value : [])
+        if (memberResult.status === 'rejected') throw memberResult.reason
+        if (taskResult.status === 'rejected') throw taskResult.reason
       } else {
         setTasks([])
         setMembers([])
@@ -77,6 +84,16 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
   }
 
   useEffect(() => { void refresh() }, [workspaceId, projectId])
+
+  useEffect(() => {
+    const dialog = taskDialogRef.current
+    if (taskDialog && dialog && !dialog.open) dialog.showModal()
+  }, [taskDialog])
+
+  useEffect(() => {
+    if (!taskDialog) return
+    taskDialogRef.current?.querySelector<HTMLElement>(taskEditing ? '#task-title' : '.task-preview-edit')?.focus()
+  }, [taskDialog, taskEditing])
 
   useEffect(() => {
     const dialog = removeMemberDialog.current
@@ -99,17 +116,54 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
 
   async function saveTask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!projectId) return
+    if (!projectId || saving) return
     const form = new FormData(event.currentTarget)
-    const assignee = String(form.get('assignee_id') ?? '')
-    const payload = { title: String(form.get('title')).trim(), description: String(form.get('description') ?? '').trim() || null,
+    const title = String(form.get('title')).trim()
+    if (!title) {
+      setTaskError('Enter a task name.')
+      return
+    }
+    const assigneeIds = form.getAll('assignee_ids').map(Number).sort((a, b) => a - b)
+    const previousAssignees = editingTask?.assignee_ids ?? []
+    const assigneesChanged = assigneeIds.length !== previousAssignees.length
+      || assigneeIds.some((id, index) => id !== previousAssignees[index])
+    const payload = { title, description: String(form.get('description') ?? '').trim() || null,
       status: String(form.get('status')), priority: String(form.get('priority')),
-      due_date: String(form.get('due_date') ?? '') || null, assignee_id: assignee ? Number(assignee) : null }
+      due_date: String(form.get('due_date') ?? '') || null,
+      ...(!editingTask || assigneesChanged ? { assignee_ids: assigneeIds } : {}),
+    }
     await mutate(async () => {
-      if (editingTask) await api(`/projects/${projectId}/tasks/${editingTask.id}`, { method: 'PATCH', body: JSON.stringify(payload) })
-      else await api(`/projects/${projectId}/tasks`, { method: 'POST', body: JSON.stringify(payload) })
-      setTaskDialog(false); setEditingTask(null); await refresh()
-    })
+      const path = `/projects/${projectId}/tasks`
+      const saved = await api<ProjectTask>(editingTask ? `${path}/${editingTask.id}` : path, {
+        method: editingTask ? 'PATCH' : 'POST',
+        body: JSON.stringify(payload),
+      })
+      if (editingTask) {
+        setEditingTask(saved)
+        setTaskEditing(false)
+      } else {
+        taskDialogRef.current?.close()
+      }
+      setTasks((rows) => editingTask ? rows.map((task) => task.id === saved.id ? saved : task) : [...rows, saved])
+    }, setTaskError)
+  }
+
+  function openTask(task: ProjectTask | null, status: ProjectTask['status'] = 'New') {
+    setTaskError('')
+    setConfirmTaskDelete(false)
+    setEditingTask(task)
+    setTaskEditing(task === null)
+    setNewTaskStatus(status)
+    setTaskDialog(true)
+  }
+
+  async function deleteTask() {
+    if (!projectId || !editingTask || saving) return
+    await mutate(async () => {
+      await api(`/projects/${projectId}/tasks/${editingTask.id}`, { method: 'DELETE' })
+      taskDialogRef.current?.close()
+      setTasks((rows) => rows.filter((task) => task.id !== editingTask.id))
+    }, setTaskError)
   }
 
   async function mutate(operation: () => Promise<void>, reportError = setError) {
@@ -161,6 +215,14 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
   const orderedMembers = owner ? [owner, ...members.filter((member) => member.id !== owner.id)] : members
   const projectMemberIds = new Set(members.map((member) => member.user_id))
   const workspaceProfiles = new Map(workspaceUsers.map((user) => [user.user_id, user]))
+  const assignees = new Map(members.map((member) => {
+    const profile = workspaceProfiles.get(member.user_id)
+    return [member.user_id, {
+      name: getMemberDisplayName(profile ?? member),
+      avatarUrl: profile?.avatar_url,
+      cacheKey: `${member.user_id}:${profile?.updated_at}`,
+    }] as const
+  }))
   const availableMembers = workspaceUsers.filter((user) => !projectMemberIds.has(user.user_id))
   const selectedMember = availableMembers.find((user) => String(user.user_id) === selectedMemberId)
 
@@ -203,15 +265,9 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
     <section className="project-detail-section" aria-labelledby="project-tasks-title">
       <header className="project-tasks-heading">
         <h2 id="project-tasks-title">Tasks <span>{tasks.filter((task) => task.status === 'Done').length} completed · {tasks.length} total</span></h2>
-        <button className="button button-primary" onClick={() => { setEditingTask(null); setTaskDialog(true) }}>Add task</button>
+        <button className="button button-primary" type="button" aria-haspopup="dialog" onClick={() => openTask(null)}>Add task</button>
       </header>
-      <div className="panel project-tasks-card">
-      {tasks.length ? <ul className="project-task-list">{tasks.map((task) => <li key={task.id}><label className="project-task-main"><input type="checkbox" checked={task.status === 'Done'} aria-label={`Mark ${task.title} complete`} onChange={(event) => void mutate(async () => { await api(`/projects/${project.id}/tasks/${task.id}`, { method: 'PATCH', body: JSON.stringify({ status: event.currentTarget.checked ? 'Done' : 'New' }) }); await refresh() })} /><span className="project-task-copy"><strong>{task.title}</strong>{task.description && <small>{task.description}</small>}</span></label>
-        <select className="project-select" aria-label={`Status for ${task.title}`} value={task.status} onChange={(event) => void mutate(async () => { await api(`/projects/${project.id}/tasks/${task.id}`, { method: 'PATCH', body: JSON.stringify({ status: event.currentTarget.value }) }); await refresh() })}><option>New</option><option>In Progress</option><option>In Testing</option><option>Needs Fixes</option><option>Done</option></select>
-        <select className="project-select" aria-label={`Priority for ${task.title}`} value={task.priority} onChange={(event) => void mutate(async () => { await api(`/projects/${project.id}/tasks/${task.id}`, { method: 'PATCH', body: JSON.stringify({ priority: event.currentTarget.value }) }); await refresh() })}><option>Low</option><option>Medium</option><option>High</option></select>
-        {task.due_date && <time>{task.due_date}</time>}<button className="project-task-action" onClick={() => { setEditingTask(task); setTaskDialog(true) }}>Edit</button><button className="project-task-delete" aria-label={`Delete task ${task.title}`} onClick={() => void mutate(async () => { await api(`/projects/${project.id}/tasks/${task.id}`, { method: 'DELETE' }); await refresh() })}>×</button>
-      </li>)}</ul> : <p className="project-no-tasks">No tasks yet. Add the first task to start planning this project.</p>}
-      </div>
+      <ProjectTaskBoard tasks={tasks} assignees={assignees} onOpenTask={openTask} onAddTask={(status) => openTask(null, status)} />
     </section>
      <section className="project-detail-section" aria-labelledby="project-members-title">
        <header className="project-tasks-heading">
@@ -338,6 +394,115 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
       </dialog>
     )}
     {projectDialog && <div className="dialog-backdrop"><section className="project-dialog" role="dialog" aria-modal="true"><h2>Edit project</h2><form onSubmit={(event) => void saveProject(event)}><label>Project name</label><input name="name" required defaultValue={editingProject?.name ?? ''} /><label>Description</label><textarea name="description" defaultValue={editingProject?.description ?? ''} /><label>Status</label><select className="project-select" name="status" defaultValue={editingProject?.status}><option>In progress</option><option>On hold</option><option>Completed</option></select><label>Deadline</label><input name="deadline" type="date" defaultValue={editingProject?.deadline ?? ''} /><div className="dialog-actions"><button type="button" onClick={() => setProjectDialog(false)}>Cancel</button><button className="button button-primary" disabled={saving}>Save</button></div></form></section></div>}
-    {taskDialog && <div className="dialog-backdrop"><section className="project-dialog" role="dialog" aria-modal="true"><h2>{editingTask ? 'Edit task' : 'Add task'}</h2><form onSubmit={(event) => void saveTask(event)}><label>Task name</label><input name="title" required defaultValue={editingTask?.title ?? ''} /><label>Description</label><textarea name="description" defaultValue={editingTask?.description ?? ''} /><label>Status</label><select className="project-select" name="status" defaultValue={editingTask?.status ?? 'New'}><option>New</option><option>In Progress</option><option>In Testing</option><option>Needs Fixes</option><option>Done</option></select><label>Priority</label><select className="project-select" name="priority" defaultValue={editingTask?.priority ?? 'Medium'}><option>Low</option><option>Medium</option><option>High</option></select><label>Deadline</label><input name="due_date" type="date" defaultValue={editingTask?.due_date ?? ''} /><label>Assignee</label><select className="project-select" name="assignee_id" defaultValue={editingTask?.assignee_id ?? ''}><option value="">Unassigned</option>{members.map((member) => <option key={member.user_id} value={member.user_id}>{member.username}</option>)}</select><div className="dialog-actions"><button type="button" onClick={() => setTaskDialog(false)}>Cancel</button><button className="button button-primary" disabled={saving}>Save task</button></div></form></section></div>}
+    {taskDialog && (
+      <dialog
+        className="project-dialog project-member-dialog project-task-dialog"
+        ref={taskDialogRef}
+        aria-labelledby="project-task-dialog-title"
+        onCancel={(event) => { if (saving) event.preventDefault() }}
+        onClose={() => setTaskDialog(false)}
+      >
+        <header className="task-preview-heading">
+          <h2 id="project-task-dialog-title">
+            {taskEditing ? (editingTask ? 'Edit task' : 'Add task') : editingTask?.title}
+          </h2>
+          {editingTask && !taskEditing && (
+            <button
+              className="button button-outline task-preview-edit"
+              type="button"
+              aria-label="Edit task"
+              title="Edit task"
+              onClick={() => setTaskEditing(true)}
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="m14 6 4 4M4 20l1-5L16 4a2.8 2.8 0 0 1 4 4L9 19l-5 1Z" />
+              </svg>
+            </button>
+          )}
+        </header>
+        {taskError && <p className="project-error" role="alert">{taskError}</p>}
+        {editingTask && !taskEditing ? (
+          <>
+            <dl className="task-preview-details">
+              <div><dt>Status</dt><dd>{editingTask.status}</dd></div>
+              <div><dt>Priority</dt><dd><TaskPriorityBadge priority={editingTask.priority} /></dd></div>
+              <div>
+                <dt>Deadline</dt>
+                <dd>{editingTask.due_date ? <time dateTime={editingTask.due_date}>{formatTaskDate(editingTask.due_date)}</time> : 'Not set'}</dd>
+              </div>
+            </dl>
+            {editingTask.description && <p className="task-preview-description">{editingTask.description}</p>}
+            <dl className="task-preview-details task-preview-assignees">
+              <div>
+                <dt>Assignees</dt>
+                <dd>{editingTask.assignee_ids.length ? (
+                  <ul>
+                    {editingTask.assignee_ids.map((id) => {
+                      const member = assignees.get(id)
+                      const name = member?.name ?? 'Project member'
+                      return (
+                        <li key={id}>
+                          <UserAvatar className="users-avatar" avatarUrl={member?.avatarUrl} cacheKey={member?.cacheKey ?? String(id)} initials={getMemberInitials(name)} alt={name} />
+                          <span>{name}</span>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                ) : 'Unassigned'}</dd>
+              </div>
+            </dl>
+            <div className="dialog-actions">
+              <button type="button" className="button button-outline" onClick={() => taskDialogRef.current?.close()}>Close</button>
+            </div>
+          </>
+        ) : <form onSubmit={(event) => void saveTask(event)}>
+          <label htmlFor="task-title">Task name</label>
+          <input id="task-title" name="title" required maxLength={120} defaultValue={editingTask?.title ?? ''} disabled={saving} />
+          <label htmlFor="task-description">Description</label>
+          <textarea id="task-description" name="description" maxLength={2000} defaultValue={editingTask?.description ?? ''} disabled={saving} />
+          <label htmlFor="task-status">Status</label>
+          <select id="task-status" className="project-select" name="status" defaultValue={editingTask?.status ?? newTaskStatus} disabled={saving}>
+            {taskStatuses.map((status) => <option key={status}>{status}</option>)}
+          </select>
+          <label htmlFor="task-priority">Priority</label>
+          <select id="task-priority" className="project-select" name="priority" defaultValue={editingTask?.priority ?? 'Medium'} disabled={saving}>
+            {taskPriorities.map((priority) => <option key={priority}>{priority}</option>)}
+          </select>
+          <label htmlFor="task-deadline">Deadline</label>
+          <input id="task-deadline" name="due_date" type="date" defaultValue={editingTask?.due_date ?? ''} disabled={saving} />
+          <fieldset className="task-assignee-options" disabled={saving}>
+            <legend>Assignees</legend>
+            <div className="task-assignee-list">
+              {assignees.size === 0 && <span>No project members available</span>}
+              {Array.from(assignees, ([id, { name }]) => (
+                <label key={id}>
+                  <input type="checkbox" name="assignee_ids" value={id} defaultChecked={editingTask?.assignee_ids.includes(id)} />
+                  {name}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          {confirmTaskDelete && <p role="status">Permanently delete this task?</p>}
+          <div className="dialog-actions">
+            {editingTask && (
+              <button type="button" className="button button-danger" disabled={saving} onClick={() => {
+                if (confirmTaskDelete) void deleteTask()
+                else setConfirmTaskDelete(true)
+              }}>
+                {confirmTaskDelete ? 'Confirm delete' : 'Delete task'}
+              </button>
+            )}
+            <button type="button" className="button button-outline" disabled={saving} onClick={() => {
+              if (confirmTaskDelete) setConfirmTaskDelete(false)
+              else if (editingTask) {
+                setTaskError('')
+                setTaskEditing(false)
+              } else taskDialogRef.current?.close()
+            }}>Cancel</button>
+            <button className="button button-primary" disabled={saving || confirmTaskDelete}>Save task</button>
+          </div>
+        </form>}
+      </dialog>
+    )}
   </div>
 }
