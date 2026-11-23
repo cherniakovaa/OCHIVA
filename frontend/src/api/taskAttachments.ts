@@ -15,7 +15,7 @@ export const ALLOWED_ATTACHMENT_EXTENSIONS = [
   '.pdf', '.docx', '.txt',
 ]
 
-const API_BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
+const API_BASE_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:8000').replace(/\/+$/, '').replace(/\/api$/, '')
 
 function attachmentPath(projectId: number, taskId: number): string {
   return `/api/projects/${projectId}/tasks/${taskId}/attachments`

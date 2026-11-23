@@ -3,6 +3,8 @@ import { useNavigate, useParams } from 'react-router'
 import type { ApiWorkspaceMember } from '../api/users'
 import UserAvatar from '../components/UserAvatar'
 import TaskAssigneePicker from '../components/TaskAssigneePicker'
+import TaskAttachments from '../components/TaskAttachments'
+import '../components/TaskAttachments.css'
 import ProjectTaskBoard, { formatTaskDate, type ProjectTask, TaskPriorityBadge, taskPriorities, taskStatusOptions } from '../components/ProjectTaskBoard'
 import { getMemberDisplayName, getMemberInitials } from '../components/memberProfile'
 
@@ -486,6 +488,13 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
                 ) : 'Unassigned'}</dd>
               </div>
             </dl>
+            <TaskAttachments
+              key={editingTask.id}
+              projectId={project.id}
+              taskId={editingTask.id}
+              currentUserId={currentUserId}
+              canManageProject={canManageProject}
+            />
             <p className="task-preview-meta">
               Created by {assignees.get(editingTask.created_by)?.name ?? 'Former project member'}
               {' · '}<time dateTime={editingTask.created_at}>{formatTaskDate(editingTask.created_at)}</time>
