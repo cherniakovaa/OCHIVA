@@ -340,7 +340,7 @@ def get_my_workspaces(
     db: Session = Depends(get_db),
 ):
     statement = (
-        select(Workspace, WorkspaceMember.role)
+        select(Workspace, WorkspaceMember.role, WorkspaceMember.qualification)
         .join(WorkspaceMember, Workspace.id == WorkspaceMember.workspace_id)
         .where(WorkspaceMember.user_id == current_user.id)
         .order_by(Workspace.id)
@@ -352,6 +352,7 @@ def get_my_workspaces(
         {
             "workspace": workspace,
             "role": role,
+            "qualification": qualification,
         }
-        for workspace, role in results
+        for workspace, role, qualification in results
     ]

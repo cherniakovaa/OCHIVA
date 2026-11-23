@@ -383,7 +383,7 @@ textarea { border-radius: var(--control-radius-multiline); }
 .profile-avatar { width: 33px; height: 33px; flex: 0 0 auto; display: grid; place-items: center; overflow: hidden; border: 1px solid rgba(255,215,166,.55); border-radius: 50%; color: #29252a; background: linear-gradient(145deg,#f5c9a4,#a7d8ce); font-size: 13px; font-weight: 700; object-fit: cover; }
 .profile-copy { min-width: 0; flex: 1; display: grid; gap: 3px; }
 .profile-copy strong { overflow: hidden; color: #e7e5e7; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
-.profile-copy span { color: #8d8c98; font-size: 9px; }
+.profile-copy span { color: #8d8c98; font-size: 9px; overflow-wrap: anywhere; }
 .profile-menu-button { width: 26px; height: 26px; }
 .profile-menu-button svg { width: 16px; height: 16px; }
 .admin-content { min-width: 0; min-height: 0; height: 100%; overflow: auto; overscroll-behavior: contain; padding: 26px clamp(18px,3vw,42px) 46px; scrollbar-color: rgba(255,215,166,.24) transparent; scrollbar-width: thin; }
@@ -521,6 +521,7 @@ textarea { border-radius: var(--control-radius-multiline); }
 .users-table { width: 100%; border-collapse: collapse; text-align: left; }
 .users-table th { padding: 13px 16px; color: #a9a6b1; font-size: 10px; font-weight: 600; white-space: nowrap; }
 .users-table td { padding: 10px 16px; border-top: 1px solid rgba(255,255,255,.1); color: #e1dee5; font-size: 11px; white-space: nowrap; }
+.users-table .users-member-actions { width: 1%; text-align: right; }
 .users-member-button { display: inline-flex; align-items: center; gap: 9px; padding: 0; border: 0; color: inherit; background: transparent; font: inherit; cursor: pointer; }
 .users-member-button:hover > span:last-child { color: var(--accent); }
 .users-status {
@@ -552,16 +553,14 @@ textarea { border-radius: var(--control-radius-multiline); }
 .users-details-list > div { display: grid; grid-template-columns: 110px 1fr; gap: 12px; padding: 10px 0; border-top: 1px solid rgba(255,255,255,.1); }
 .users-details-list dt { color: #9c9aa6; font-size: 11px; }
 .users-details-list dd { min-width: 0; margin: 0; color: #e1dee5; font-size: 11px; overflow-wrap: anywhere; }
+.workspace-add-qualification { justify-self: start; }
 .users-details-note { margin: 11px 0 0; color: #92909c; font-size: 10px; line-height: 1.5; }.project-summary-grid { display: grid; grid-template-columns: minmax(170px,.8fr) repeat(2,minmax(0,1.1fr)); gap: 14px; margin-bottom: 25px; }
 .users-invite-label { display: block; margin-top: 15px; color: #d5d2da; font-size: 10px; }
 .users-details-dialog > input { width: 100%; margin-top: 6px; padding: 0 10px; border: 1px solid rgba(255,255,255,.15); color: #f2f0ef; background: #22232c; font: inherit; font-size: 11px; }
 .users-details-dialog .dialog-actions { margin-top: 16px; }
 .users-details-dialog form { display: grid; gap: 8px; }
 .users-details-dialog form > input { width: 100%; margin-top: 0; padding: 0 10px; border: 1px solid rgba(255,255,255,.15); color: #f2f0ef; background: #22232c; font: inherit; font-size: 11px; }
-.users-invite-workspace { display: grid; gap: 4px; margin-top: 5px; padding: 9px 10px; border-radius: 6px; color: #9c9aa6; background: rgba(255,255,255,.035); font-size: 10px; }
-.users-invite-workspace strong { color: #e4e1e8; font-weight: 500; }
 .users-invite-error { margin: 0; color: #ff9a8b; font-size: 10px; }
-.users-success { margin: 0; color: #72e69c; font-size: 12px; }
 .auth-success { color: #72e69c; }
 .project-summary-card { min-height: 145px; padding: 14px 16px; }
 .project-summary-card h2 { margin: 0; color: #f1eff1; font-size: 14px; font-weight: 600; }
@@ -716,6 +715,7 @@ textarea { border-radius: var(--control-radius-multiline); }
 .project-detail-fields .project-archived-label { color: var(--accent); border-color: rgba(255,215,166,.35); font-size: 11px; }
 .project-notice { margin: 0; color: #a8d0b5; font-size: 12px; }
 .project-confirmation > p { margin: 10px 0; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.project-dialog.users-confirmation { width: min(calc(100% - 32px), 360px); }
 .project-edit-dialog > h2 { margin-bottom: 12px; }
 .project-tasks-heading h2 { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; margin: 0; color: #f3f0f1; font-size: 18px; }
 .project-tasks-heading h2 span { color: #9996a1; font-size: 11px; font-weight: 400; }
@@ -743,6 +743,7 @@ textarea { border-radius: var(--control-radius-multiline); }
 .project-member-role {
   justify-self: start;
   font-size: 11px;
+  overflow-wrap: anywhere;
 }
 .project-member-head {
   margin-bottom: 8px;
@@ -912,6 +913,7 @@ textarea { border-radius: var(--control-radius-multiline); }
   .users-table td { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 12px; border-top: 1px solid rgba(255,255,255,.07); white-space: normal; text-align: right; }
   .users-table td::before { flex: 0 0 auto; color: #96939e; content: attr(data-label); font-size: 10px; text-align: left; }
   .users-table td:first-child { border-top: 0; }
+  .users-table .users-member-actions { width: auto; }
   .users-table-scroll { overflow: visible; padding-top: 10px; }
   .project-summary-grid { grid-template-columns: 1fr; gap: 10px; }
   .project-summary-card { min-height: 125px; }

@@ -1,7 +1,7 @@
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import ochivaLogo from '../assets/ochiva-logo.png'
-import { ApiError, createWorkspace, getCurrentUser, getMyWorkspaces, type ApiUser, type ApiWorkspaceSettings } from '../api/users'
+import { ApiError, createWorkspace, getCurrentUser, getMyWorkspaces, workspacePositionLabel, type WorkspacePosition, type ApiUser, type ApiWorkspaceSettings } from '../api/users'
 import UsersPage from './UsersPage'
 import SettingsPage from './SettingsPage'
 import UserAvatar from '../components/UserAvatar'
@@ -80,12 +80,13 @@ export default function DashboardPage() {
   const [timerRunning, setTimerRunning] = useState(false)
   const [timerSeconds, setTimerSeconds] = useState(0)
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null)
-  const [workspaceRoles, setWorkspaceRoles] = useState<Record<number, 'Admin' | 'Member'>>({})
+  const [workspacePositions, setWorkspacePositions] = useState<Record<number, WorkspacePosition>>({})
   const [profileMenuOpen, setProfileMenuOpen] = useState(false)
   const profileMenuRef = useRef<HTMLDivElement>(null)
   const [authLoading, setAuthLoading] = useState(true)
   const [authError, setAuthError] = useState('')
   const [projectWorkspaceId, setProjectWorkspaceId] = useState<number | null>(null)
+  const position = workspacePositions[projectWorkspaceId ?? 0]
   const [statisticsProjects, setStatisticsProjects] = useState<{ id: string; name: string }[]>([])
 
   useEffect(() => {
@@ -114,7 +115,7 @@ export default function DashboardPage() {
         }
         setCurrentUser(user)
         const actualWorkspaces = memberships.map(({ workspace }) => ({ id: workspace.id, name: workspace.name }))
-        setWorkspaceRoles(Object.fromEntries(memberships.map(({ workspace, role }) => [workspace.id, role as 'Admin' | 'Member'])))
+        setWorkspacePositions(Object.fromEntries(memberships.map(({ workspace, role, qualification }) => [workspace.id, { role, qualification }])))
         setWorkspaces(actualWorkspaces)
         if (actualWorkspaces.length) {
           const selected = actualWorkspaces.find((workspace) => workspace.id === locationState?.workspaceId)
@@ -204,6 +205,7 @@ export default function DashboardPage() {
       const membership = await createWorkspace(name, token)
       const workspace = { id: membership.workspace.id, name: membership.workspace.name }
       setWorkspaces((current) => [...current, workspace])
+      setWorkspacePositions((current) => ({ ...current, [workspace.id]: membership }))
       setWorkspaceName(workspace.name)
       setProjectWorkspaceId(workspace.id)
       setNewWorkspaceName('')
@@ -219,7 +221,7 @@ export default function DashboardPage() {
     localStorage.removeItem('ochiva_active_workspace')
     localStorage.removeItem('ochiva_workspaces')
     setCurrentUser(null)
-    setWorkspaceRoles({})
+    setWorkspacePositions({})
     setWorkspaces([])
     setWorkspaceName('')
     setProjectWorkspaceId(null)
@@ -382,7 +384,7 @@ export default function DashboardPage() {
                 : <div className="profile-avatar">—</div>}
               <div className="profile-copy">
                 <strong>{currentUser ? getUserDisplayName(currentUser) : 'Account'}</strong>
-                <span>{workspaceRoles[projectWorkspaceId ?? 0] ?? 'Workspace member'}</span>
+                <span>{position ? workspacePositionLabel(position) : 'Workspace member'}</span>
               </div>
               <button className="icon-button profile-menu-button" type="button" aria-label="Profile options" aria-haspopup="menu" aria-expanded={profileMenuOpen} onClick={() => setProfileMenuOpen((open) => !open)}><Icon name="more" /></button>
               {profileMenuOpen && <div className="profile-account-menu" role="menu">
@@ -404,10 +406,11 @@ export default function DashboardPage() {
             )
           ) : activeView === 'users' ? (
             <UsersPage
+              key={projectWorkspaceId}
               workspaceName={workspaceName}
               workspaceId={projectWorkspaceId}
               currentUserId={currentUser?.id ?? null}
-              onCurrentUserRoleChanged={(workspaceId, role) => setWorkspaceRoles((current) => ({ ...current, [workspaceId]: role }))}
+              onCurrentUserRoleChanged={(workspaceId, nextPosition) => setWorkspacePositions((current) => ({ ...current, [workspaceId]: nextPosition }))}
             />
           ) : activeView === 'settings' && currentUser ? (
             <SettingsPage

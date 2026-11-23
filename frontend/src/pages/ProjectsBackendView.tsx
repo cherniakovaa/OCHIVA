@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
-import type { ApiWorkspaceMember } from '../api/users'
+import { workspacePositionLabel, type ApiWorkspaceMember } from '../api/users'
 import UserAvatar from '../components/UserAvatar'
 import DatePicker from '../components/DatePicker'
 import { getDateKey } from '../features/calendar/calendarUtils'
@@ -283,7 +283,7 @@ export default function ProjectsBackendView({ workspaceId, workspaceName }: { wo
         <label htmlFor="new-project-owner">Head of project</label>
         <select className="project-select" id="new-project-owner" name="owner_user_id" required={!isWorkspaceAdmin} defaultValue="">
           {isWorkspaceAdmin ? <option value="">Assign to me by default</option> : <option value="" disabled>Select head of project</option>}
-          {workspaceUsers.map((user) => <option key={user.user_id} value={user.user_id}>{getMemberDisplayName(user)}{user.user_id === currentUserId ? ' (you)' : ''}</option>)}
+          {workspaceUsers.map((user) => <option key={user.user_id} value={user.user_id}>{getMemberDisplayName(user)} · {workspacePositionLabel(user)}{user.user_id === currentUserId ? ' (you)' : ''}</option>)}
         </select>
         <label>Status</label><select className="project-select status-control" name="status" defaultValue={projectStatuses[0]}>{projectStatuses.map((status) => <option key={status} value={status}>{status}</option>)}</select>
         <DatePicker name="deadline" disabled={saving} />
@@ -301,6 +301,7 @@ export default function ProjectsBackendView({ workspaceId, workspaceName }: { wo
   const currentRole = members.find((member) => member.user_id === currentUserId)?.role.toLowerCase()
   const canManageProject = currentRole === 'owner' || currentRole === 'pm'
   const canManageMembers = canManageProject
+  const canAddMembers = canManageMembers || Boolean(currentRole && isWorkspaceAdmin)
   const canManageRoles = currentRole === 'owner'
   const canDeleteProject = currentRole === 'owner'
   const canCreateTask = currentRole === 'owner' || Boolean(currentRole && isWorkspaceAdmin)
@@ -313,6 +314,7 @@ export default function ProjectsBackendView({ workspaceId, workspaceName }: { wo
     const profile = workspaceProfiles.get(member.user_id)
     return [member.user_id, {
       name: getMemberDisplayName(profile ?? member),
+      position: profile ? workspacePositionLabel(profile) : undefined,
       avatarUrl: profile?.avatar_url,
       cacheKey: `${member.user_id}:${profile?.updated_at}`,
     }] as const
@@ -322,7 +324,7 @@ export default function ProjectsBackendView({ workspaceId, workspaceName }: { wo
 
   async function addMember(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!selectedMember || !canManageMembers || saving) return
+    if (!selectedMember || !canAddMembers || saving) return
     const role = new FormData(event.currentTarget).get('role')
     await mutate(async () => {
       await api(`/projects/${projectId}/members`, {
@@ -496,7 +498,7 @@ export default function ProjectsBackendView({ workspaceId, workspaceName }: { wo
      <section className="project-detail-section" aria-labelledby="project-members-title">
        <header className="project-tasks-heading">
          <h2 id="project-members-title">Project members</h2>
-         {canManageMembers && availableMembers.length > 0 && (
+         {canAddMembers && availableMembers.length > 0 && (
            <button
              className="button button-primary"
              type="button"
@@ -511,7 +513,7 @@ export default function ProjectsBackendView({ workspaceId, workspaceName }: { wo
          )}
        </header>
        <div className="panel project-tasks-card">
-       {canManageMembers && !error && availableMembers.length === 0 && (
+       {canAddMembers && !error && availableMembers.length === 0 && (
          <p className="project-no-tasks">All workspace members are already in this project.</p>
        )}
        <ul className="project-member-list">
@@ -531,7 +533,7 @@ export default function ProjectsBackendView({ workspaceId, workspaceName }: { wo
                  />
                  <span>{displayName}</span>
                </span>
-               <span className="project-member-role">{isOwner ? 'Head of project' : member.role}</span>
+               <span className="project-member-role">{isOwner ? 'Head of project' : profile ? workspacePositionLabel(profile) : member.role}</span>
                {canManageMembers && !isOwner && (
                  <button
                    className="project-member-remove"
@@ -550,7 +552,7 @@ export default function ProjectsBackendView({ workspaceId, workspaceName }: { wo
        </ul>
        </div>
      </section>
-    {canManageMembers && availableMembers.length > 0 && (
+    {canAddMembers && availableMembers.length > 0 && (
       <dialog
         className="project-dialog project-member-dialog"
         ref={addMemberDialog}
@@ -574,7 +576,7 @@ export default function ProjectsBackendView({ workspaceId, workspaceName }: { wo
             required
           >
             <option value="" disabled>Select workspace member</option>
-            {availableMembers.map((user) => <option key={user.user_id} value={user.user_id}>{getMemberDisplayName(user)}</option>)}
+            {availableMembers.map((user) => <option key={user.user_id} value={user.user_id}>{getMemberDisplayName(user)} · {workspacePositionLabel(user)}</option>)}
           </select>
           <label htmlFor="add-project-member-role">Project role</label>
           <select className="project-select" id="add-project-member-role" name="role" defaultValue="Employee" disabled={saving}>
@@ -666,7 +668,7 @@ export default function ProjectsBackendView({ workspaceId, workspaceName }: { wo
                       return (
                         <li key={id}>
                           <UserAvatar className="users-avatar" avatarUrl={member?.avatarUrl} cacheKey={member?.cacheKey ?? String(id)} initials={getMemberInitials(name)} alt={name} />
-                          <span>{name}</span>
+                          <span>{name}{member?.position && ` · ${member.position}`}</span>
                         </li>
                       )
                     })}

@@ -1,9 +1,9 @@
 import { type FormEvent, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import ochivaLogo from '../assets/ochiva-logo.png'
-import { acceptInvitation, ApiError, registerWithInvitation, validateInvitation } from '../api/users'
+import { acceptInvitation, ApiError, registerWithInvitation, validateInvitation, workspacePositionLabel } from '../api/users'
 
-type InvitationInfo = { workspace_id: number; workspace_name: string; email: string; expires_at: string; status: string }
+type InvitationInfo = Awaited<ReturnType<typeof validateInvitation>>
 
 export default function InvitationPage() {
   const { token = '' } = useParams()
@@ -68,7 +68,7 @@ export default function InvitationPage() {
         {!loading && invitation && (
           <>
             <p className="auth-intro">
-              You have been invited to <strong>{invitation.workspace_name}</strong> as a Workspace Member.
+              You have been invited to <strong>{invitation.workspace_name}</strong> as {workspacePositionLabel(invitation)}.
             </p>
             {message ? (
               <>

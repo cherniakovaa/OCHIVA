@@ -34,11 +34,24 @@ class WorkspaceMember(Base):
     role: Mapped[str] = mapped_column(
         String(20),
         nullable=False,
-        default="Member",
+        default="Employee",
     )
+
+    qualification: Mapped[str | None] = mapped_column(String(80))
 
     joined_at: Mapped[datetime] = mapped_column(
         DateTime,
         default=datetime.utcnow,
         nullable=False,
     )
+
+
+class WorkspaceQualification(Base):
+    __tablename__ = "workspace_qualifications"
+    __table_args__ = (UniqueConstraint("workspace_id", "role", "name_key", name="uq_workspace_qualification_name"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    workspace_id: Mapped[int] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    role: Mapped[str] = mapped_column(String(20), nullable=False)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    name_key: Mapped[str] = mapped_column(String(240), nullable=False)

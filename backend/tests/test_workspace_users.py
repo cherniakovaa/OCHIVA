@@ -12,14 +12,17 @@ os.environ.setdefault("POSTGRES_PORT", "5432")
 os.environ.setdefault("JWT_SECRET_KEY", "test-only-secret")
 
 from fastapi import HTTPException
-from sqlalchemy import create_engine, func, select
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from app.api.auth import register_with_invitation
+from app.api.projects import add_project_member
 from app.api.workspace_users import (
     accept_invitation,
     create_invitation,
+    create_qualification,
+    list_qualifications,
     remove_workspace_member,
     revoke_invitation,
     update_workspace_member_role,
@@ -35,8 +38,9 @@ from app.models.project_member import ProjectMember
 from app.models.user import User
 from app.models.workspace import Workspace
 from app.models.workspace_member import WorkspaceMember
+from app.schemas.project import ProjectMemberAdd
 from app.schemas.user import UserCreateWithInvitation
-from app.schemas.workspace_users import InvitationCreate, RoleUpdate
+from app.schemas.workspace_users import InvitationCreate, QualificationCreate, RoleUpdate
 
 
 class WorkspaceUsersTest(unittest.TestCase):
@@ -57,7 +61,7 @@ class WorkspaceUsersTest(unittest.TestCase):
             workspace_id=self.workspace.id, user_id=self.admin.id, role="Admin"
         )
         self.member_membership = WorkspaceMember(
-            workspace_id=self.workspace.id, user_id=self.member.id, role="Member"
+            workspace_id=self.workspace.id, user_id=self.member.id, role="Employee"
         )
         self.db.add_all([self.admin_membership, self.member_membership])
         self.db.commit()
@@ -77,7 +81,7 @@ class WorkspaceUsersTest(unittest.TestCase):
         with patch("app.api.workspace_users.send_workspace_invitation") as send_email:
             result = create_invitation(
                 self.workspace.id,
-                InvitationCreate(email=email),
+                InvitationCreate(email=email, role="Tester", qualification="Manual QA Tester"),
                 self.admin,
                 self.db,
             )
@@ -88,13 +92,13 @@ class WorkspaceUsersTest(unittest.TestCase):
         stats = workspace_activity_stats(self.workspace.id, self.admin, self.db)
         self.assertEqual(stats["member_count"], 2)
         self.assertEqual(stats["recently_active_count"], 1)
-        self.assertEqual(stats["role_counts"], {"Admin": 1, "Member": 1})
+        self.assertEqual(stats["role_counts"], {"Admin": 1, "PM": 0, "Employee": 1, "Tester": 0})
 
     def test_member_cannot_create_invitation(self):
         with self.assertRaises(HTTPException) as raised:
             create_invitation(
                 self.workspace.id,
-                InvitationCreate(email="new@example.com"),
+                InvitationCreate(email="new@example.com", role="PM"),
                 self.member,
                 self.db,
             )
@@ -108,7 +112,7 @@ class WorkspaceUsersTest(unittest.TestCase):
             with self.assertRaises(HTTPException) as raised:
                 create_invitation(
                     self.workspace.id,
-                    InvitationCreate(email="new@example.com"),
+                    InvitationCreate(email="new@example.com", role="PM"),
                     self.admin,
                     self.db,
                 )
@@ -143,7 +147,8 @@ class WorkspaceUsersTest(unittest.TestCase):
             WorkspaceInvitation.email == "new@example.com"
         ))
         self.assertIsNotNone(membership)
-        self.assertEqual(membership.role, "Member")
+        self.assertEqual((membership.role, membership.qualification), ("Tester", "Manual QA Tester"))
+        self.assertIsNone(self.db.scalar(select(ProjectMember.id).where(ProjectMember.user_id == user.id)))
         self.assertEqual(user.first_name, "New")
         self.assertEqual(user.last_name, "Person")
         self.assertEqual(user.token_type, "bearer")
@@ -159,10 +164,42 @@ class WorkspaceUsersTest(unittest.TestCase):
         _, token = self.create_invite("existing@example.com")
         self.assertEqual(accept_invitation(token, existing_user, self.db)["message"], "Invitation accepted")
         self.assertEqual(accept_invitation(token, existing_user, self.db)["message"], "Invitation already accepted")
-        self.assertEqual(self.db.scalar(select(func.count()).select_from(WorkspaceMember).where(
+        membership = self.db.scalar(select(WorkspaceMember).where(
             WorkspaceMember.workspace_id == self.workspace.id,
             WorkspaceMember.user_id == existing_user.id,
-        )), 1)
+        ))
+        self.assertEqual((membership.role, membership.qualification), ("Tester", "Manual QA Tester"))
+
+    def test_custom_qualifications_are_scoped_to_workspace_and_role(self):
+        other = Workspace(name="Other", created_by=self.admin.id)
+        self.db.add(other)
+        self.db.flush()
+        self.db.add(WorkspaceMember(workspace_id=other.id, user_id=self.admin.id, role="Admin"))
+        self.db.commit()
+        payload = QualificationCreate(role="Employee", name=" Platform Specialist ")
+        self.assertNotIn("Other", list_qualifications(self.workspace.id, self.admin, self.db)["Tester"])
+        self.assertEqual(create_qualification(self.workspace.id, payload, self.admin, self.db), "Platform Specialist")
+        self.assertIn("Platform Specialist", list_qualifications(self.workspace.id, self.admin, self.db)["Employee"])
+        self.assertNotIn("Platform Specialist", list_qualifications(other.id, self.admin, self.db)["Employee"])
+        with self.assertRaises(HTTPException) as duplicate:
+            create_qualification(self.workspace.id, QualificationCreate(role="Employee", name="platform specialist"), self.admin, self.db)
+        self.assertEqual(duplicate.exception.status_code, 409)
+        with self.assertRaises(HTTPException) as forbidden:
+            create_qualification(self.workspace.id, payload, self.member, self.db)
+        self.assertEqual(forbidden.exception.status_code, 403)
+        for workspace_id, role in ((other.id, "Employee"), (self.workspace.id, "Tester")):
+            with self.assertRaises(HTTPException) as invalid:
+                create_invitation(workspace_id, InvitationCreate(email="custom@example.com", role=role, qualification="Platform Specialist"), self.admin, self.db)
+            self.assertEqual(invalid.exception.status_code, 422)
+        updated = update_workspace_member_role(
+            self.workspace.id, self.member_membership.id,
+            RoleUpdate(role="Employee", qualification="Platform Specialist"), self.admin, self.db,
+        )
+        self.assertEqual(updated["qualification"], "Platform Specialist")
+        manager = update_workspace_member_role(
+            self.workspace.id, self.member_membership.id, RoleUpdate(role="PM"), self.admin, self.db,
+        )
+        self.assertIsNone(manager["qualification"])
 
     def test_last_admin_cannot_be_demoted_or_removed(self):
         self.db.delete(self.member_membership)
@@ -171,7 +208,7 @@ class WorkspaceUsersTest(unittest.TestCase):
             update_workspace_member_role(
                 self.workspace.id,
                 self.admin_membership.id,
-                RoleUpdate(role="Member"),
+                RoleUpdate(role="Employee", qualification="Frontend Developer"),
                 self.admin,
                 self.db,
             )
@@ -179,6 +216,26 @@ class WorkspaceUsersTest(unittest.TestCase):
         with self.assertRaises(HTTPException) as removal:
             remove_workspace_member(self.workspace.id, self.admin_membership.id, self.admin, self.db)
         self.assertEqual(removal.exception.status_code, 409)
+
+    def test_admin_can_add_team_members_only_to_projects_they_belong_to(self):
+        project = Project(workspace_id=self.workspace.id, name="Team project", created_by=self.member.id)
+        self.db.add(project)
+        self.db.flush()
+        candidate = self.make_user("qa", "qa@example.com")
+        self.db.add_all([
+            ProjectMember(project_id=project.id, user_id=self.member.id, role="Owner"),
+            WorkspaceMember(workspace_id=self.workspace.id, user_id=candidate.id, role="Tester", qualification="Manual QA Tester"),
+        ])
+        self.db.commit()
+        payload = ProjectMemberAdd(user_id=candidate.id, role="Tester")
+        with self.assertRaises(HTTPException) as denied:
+            add_project_member(project.id, payload, self.admin, self.db)
+        self.assertEqual(denied.exception.status_code, 403)
+
+        self.db.add(ProjectMember(project_id=project.id, user_id=self.admin.id, role="Employee"))
+        self.db.commit()
+        added = add_project_member(project.id, payload, self.admin, self.db)
+        self.assertEqual((added.user_id, added.role), (candidate.id, "Tester"))
 
     def test_admin_can_remove_membership_without_deleting_account(self):
         project = Project(
