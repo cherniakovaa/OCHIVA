@@ -1,3 +1,5 @@
+import type { CalendarEvent } from './calendarTypes'
+
 export function getDateKey(date: Date) { return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}` }
 
 export function getMonthDays(month: Date) {
@@ -12,6 +14,14 @@ export function getMonthDays(month: Date) {
 }
 
 export function formatMonth(month: Date) { return new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' }).format(month) }
+
+export function formatCalendarDate(date: string, options: Intl.DateTimeFormatOptions) {
+  return new Intl.DateTimeFormat(undefined, options).format(new Date(`${date}T00:00:00`))
+}
+
+export function getCalendarEventClass(event: CalendarEvent) {
+  return `is-${event.type} is-${event.completed || event.archived ? 'inactive' : getTaskUrgency(event.date)}`
+}
 
 export type TaskUrgency = 'normal' | 'soon' | 'overdue'
 

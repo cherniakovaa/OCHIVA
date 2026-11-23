@@ -7,13 +7,18 @@ import SettingsPage from './SettingsPage'
 import UserAvatar from '../components/UserAvatar'
 import StatisticsPage from '../features/statistics/StatisticsPage'
 import CalendarPage from '../features/calendar/CalendarPage'
-import { calendarMockEvents } from '../features/calendar/calendarMockData'
-import { getTaskUrgency } from '../features/calendar/calendarUtils'
+import type { CalendarEvent } from '../features/calendar/calendarTypes'
+import { formatCalendarDate, getCalendarEventClass, getDateKey } from '../features/calendar/calendarUtils'
+import { useCalendarEvents } from '../features/calendar/useCalendarEvents'
 import ProjectsBackendView from './ProjectsBackendView'
 
 type View = 'dashboard' | 'projects' | 'users' | 'reports' | 'settings' | 'notifications' | 'chat' | 'calendar'
 type Workspace = { id: number; name: string }
-type WorkspaceState = { workspaceName?: string; workspaceId?: number }
+type WorkspaceState = {
+  workspaceName?: string
+  workspaceId?: number
+  calendarEvent?: { id: string; date: string; workspaceId: number | null }
+}
 type CurrentUser = ApiUser
 
 const sidebarItems: { id: View; label: string; icon: IconName }[] = [
@@ -398,7 +403,14 @@ export default function DashboardPage() {
           {activeView === 'dashboard' ? (
             <DashboardOverview
               workspaceName={workspaceName}
-              onOpenCalendar={() => navigateToView('calendar')}
+              workspaceId={projectWorkspaceId}
+              onOpenCalendar={(event) => {
+                if (event) {
+                  navigate('/calendar', { state: { calendarEvent: { id: event.id, date: event.date, workspaceId: projectWorkspaceId } } })
+                } else {
+                  navigateToView('calendar')
+                }
+              }}
             />
           ) : activeView === 'projects' ? (
             projectWorkspaceId ? <ProjectsBackendView key={`${projectWorkspaceId}:${location.pathname}`} workspaceId={projectWorkspaceId} /> : (
@@ -422,7 +434,12 @@ export default function DashboardPage() {
           ) : activeView === 'reports' ? (
             <StatisticsPage workspaceName={workspaceName} projects={statisticsProjects} />
           ) : activeView === 'calendar' ? (
-            <CalendarPage workspaceName={workspaceName} />
+            <CalendarPage
+              key={projectWorkspaceId}
+              workspaceId={projectWorkspaceId}
+              workspaceName={workspaceName}
+              initialEvent={locationState?.calendarEvent?.workspaceId === projectWorkspaceId ? locationState?.calendarEvent : undefined}
+            />
           ) : (
             <WorkspaceSection view={activeView} workspaceName={workspaceName} />
           )}
@@ -432,7 +449,9 @@ export default function DashboardPage() {
   )
 }
 
-function DashboardOverview({ workspaceName, onOpenCalendar }: { workspaceName: string; onOpenCalendar: () => void }) {
+type DashboardCalendarProps = { workspaceId: number | null; onOpenCalendar: (event?: CalendarEvent) => void }
+
+function DashboardOverview({ workspaceName, workspaceId, onOpenCalendar }: DashboardCalendarProps & { workspaceName: string }) {
   return (
     <div className="dashboard-overview">
       <div className="content-heading">
@@ -447,14 +466,48 @@ function DashboardOverview({ workspaceName, onOpenCalendar }: { workspaceName: s
         <FutureDashboardCard title="Activity" label="TEAM PULSE" description="Team activity and active member insights will appear here." icon="dashboard" />
         <FutureDashboardCard title="Work time" label="TEAM EFFORT" description="Tracked hours and workload reports will appear here." icon="clock" />
         <FutureDashboardCard title="Manage members" label="PEOPLE & ACCESS" description="Workspace members, roles, and access controls will appear here." icon="users" />
-        <CalendarPreview onOpenCalendar={onOpenCalendar} />
+        <CalendarPreview key={workspaceId} workspaceId={workspaceId} onOpenCalendar={onOpenCalendar} />
       </div>
     </div>
   )
 }
 
-function CalendarPreview({ onOpenCalendar }: { onOpenCalendar: () => void }) {
-  return <section className="panel dashboard-calendar-preview" aria-labelledby="dashboard-calendar-title"><div className="dashboard-calendar-heading"><div><span className="panel-kicker">UPCOMING</span><h2 id="dashboard-calendar-title">Calendar</h2></div><button className="statistics-link-button" type="button" onClick={onOpenCalendar}>View all</button></div><div className="dashboard-calendar-events">{calendarMockEvents.slice(0, 3).map((event) => { const urgency = event.type === 'task' ? getTaskUrgency(event.date) : null; return <button className="dashboard-calendar-event" type="button" key={event.id} onClick={onOpenCalendar}><span className={`dashboard-calendar-event-date is-${event.type}${urgency ? ` is-${urgency}` : ''}`}>{new Date(`${event.date}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</span><span className="dashboard-calendar-event-copy"><strong>{event.title}</strong><small>{event.projectName}{event.time ? ` · ${event.time}` : ''}</small></span><span className={`dashboard-calendar-event-dot is-${event.type}${urgency ? ` is-${urgency}` : ''}`} /></button> })}</div></section>
+function CalendarPreview({ workspaceId, onOpenCalendar }: DashboardCalendarProps) {
+  const today = new Date()
+  const end = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 29)
+  const { events, loading, error, retry } = useCalendarEvents(workspaceId, getDateKey(today), getDateKey(end))
+  const upcoming = events.filter((event) => !event.completed && !event.archived).slice(0, 3)
+
+  return (
+    <section className="panel dashboard-calendar-preview" aria-labelledby="dashboard-calendar-title">
+      <div className="dashboard-calendar-heading">
+        <div><span className="panel-kicker">UPCOMING</span><h2 id="dashboard-calendar-title">Calendar</h2></div>
+        <button className="statistics-link-button" type="button" onClick={() => onOpenCalendar()}>View all</button>
+      </div>
+      {loading && <p role="status">Loading deadlines…</p>}
+      {error && <div className="calendar-detail-actions"><p role="alert">{error}</p><button className="button button-outline button-small" type="button" onClick={retry}>Try again</button></div>}
+      {!loading && !error && !upcoming.length && (
+        <p>{workspaceId === null ? 'Select a workspace to see deadlines.' : 'No upcoming deadlines in the next 30 days.'}</p>
+      )}
+      <div className="dashboard-calendar-events">
+        {upcoming.map((event) => {
+          const eventClass = getCalendarEventClass(event)
+          return (
+            <button className="dashboard-calendar-event" type="button" key={event.id} onClick={() => onOpenCalendar(event)}>
+              <time className={`dashboard-calendar-event-date ${eventClass}`} dateTime={event.date}>
+                {formatCalendarDate(event.date, { day: 'numeric', month: 'short' })}
+              </time>
+              <span className="dashboard-calendar-event-copy">
+                <strong>{event.title}</strong>
+                <small>{event.type === 'task' ? event.project_name : 'Project deadline'}</small>
+              </span>
+              <span className={`dashboard-calendar-event-dot ${eventClass}`} aria-hidden="true" />
+            </button>
+          )
+        })}
+      </div>
+    </section>
+  )
 }
 
 function FutureDashboardCard({ title, label, description, icon }: { title: string; label: string; description: string; icon: IconName }) {
