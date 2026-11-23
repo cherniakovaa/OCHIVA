@@ -125,7 +125,14 @@ Never rely only on frontend visibility restrictions.
 Workspace roles:
 
 - Admin
-- Member
+- PM (Project Manager)
+- Employee
+- Tester
+
+Workspace roles are scoped to a membership. Employee and Tester positions include a
+qualification. Default qualifications are available in every Workspace, and custom
+qualifications are available only in the Workspace where an Admin creates them.
+Show the qualification as the person's position when available.
 
 Project roles:
 
@@ -145,6 +152,10 @@ Do not invent administrative permissions.
 ## Invitations
 
 Workspace Admin manages Workspace invitations.
+
+Workspace invitations assign PM, Employee, or Tester. Employee and Tester invitations
+require a qualification. Accepting an invitation creates Workspace membership.
+Project access and project roles are assigned separately.
 
 Project Manager can add existing Workspace members
 to their projects.

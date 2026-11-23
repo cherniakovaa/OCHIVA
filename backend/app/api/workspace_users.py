@@ -17,12 +17,13 @@ from app.models.project import Project
 from app.models.project_member import ProjectMember
 from app.models.user import User
 from app.models.workspace import Workspace
-from app.models.workspace_member import WorkspaceMember
+from app.models.workspace_member import WorkspaceMember, WorkspaceQualification
 from app.schemas.workspace_users import (
     InvitationCreate,
     InvitationCreated,
     InvitationResponse,
     InvitationValidation,
+    QualificationCreate,
     RoleUpdate,
     TimeSpentStats,
     WorkspaceActivityStats,
@@ -33,6 +34,17 @@ from app.schemas.workspace_users import InvitationAcceptance
 router = APIRouter(tags=["workspace users"])
 TOKEN_LIFETIME = timedelta(days=7)
 RECENT_ACTIVITY_DAYS = 30
+DEFAULT_QUALIFICATIONS = {
+    "Employee": (
+        "Frontend Developer", "Backend Developer", "Full Stack Developer", "Mobile Developer",
+        "Software Developer", "Game Developer", "DevOps Engineer", "UI/UX Designer",
+        "Data Analyst", "Database Engineer", "System Analyst", "AI/ML Engineer",
+    ),
+    "Tester": (
+        "Manual QA Tester", "QA Automation Engineer", "API Tester", "Performance Tester",
+        "Security Tester", "Mobile QA Tester", "Game Tester",
+    ),
+}
 
 
 def _member_or_404(db: Session, workspace_id: int, user_id: int) -> WorkspaceMember:
@@ -59,6 +71,51 @@ def _lock_admin_change(db: Session, workspace_id: int, user_id: int) -> None:
     if workspace is None:
         raise HTTPException(status_code=404, detail="Workspace not found")
     _require_admin(db, workspace_id, user_id)
+
+
+def _qualification_catalog(db: Session, workspace_id: int) -> dict[str, list[str]]:
+    catalog = {role: list(names) for role, names in DEFAULT_QUALIFICATIONS.items()}
+    items = db.scalars(select(WorkspaceQualification).where(
+        WorkspaceQualification.workspace_id == workspace_id
+    ).order_by(WorkspaceQualification.name_key))
+    for item in items:
+        catalog[item.role].append(item.name)
+    return catalog
+
+
+def _validate_qualification(db: Session, workspace_id: int, role: str, name: str | None) -> str | None:
+    if role not in DEFAULT_QUALIFICATIONS:
+        if name is not None:
+            raise HTTPException(status_code=422, detail="This role does not use qualifications")
+        return None
+    if not name or not name.strip():
+        raise HTTPException(status_code=422, detail="Choose a qualification for this role")
+    canonical = next((item for item in _qualification_catalog(db, workspace_id)[role]
+                      if item.casefold() == name.strip().casefold()), None)
+    if canonical is None:
+        raise HTTPException(status_code=422, detail="Qualification is unavailable for this role in this Workspace")
+    return canonical
+
+
+@router.get("/api/workspaces/{workspace_id}/qualifications", response_model=dict[str, list[str]])
+def list_qualifications(workspace_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    _require_admin(db, workspace_id, current_user.id)
+    return _qualification_catalog(db, workspace_id)
+
+
+@router.post("/api/workspaces/{workspace_id}/qualifications", response_model=str, status_code=201)
+def create_qualification(workspace_id: int, payload: QualificationCreate,
+                         current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    _lock_admin_change(db, workspace_id, current_user.id)
+    name = " ".join(payload.name.split())
+    if not name:
+        raise HTTPException(status_code=422, detail="Enter a qualification name")
+    key = name.casefold()
+    if any(item.casefold() == key for item in _qualification_catalog(db, workspace_id)[payload.role]):
+        raise HTTPException(status_code=409, detail="This qualification already exists for the selected role")
+    db.add(WorkspaceQualification(workspace_id=workspace_id, role=payload.role, name=name, name_key=key))
+    db.commit()
+    return name
 
 
 def _token_hash(token: str) -> str:
@@ -107,6 +164,7 @@ def get_workspace_member(
         "last_name": user.last_name,
         "email": user.email,
         "role": membership.role,
+        "qualification": membership.qualification,
         "joined_at": membership.joined_at,
         "last_login_at": user.last_login_at,
         "avatar_url": f"/api/workspaces/{workspace_id}/members/{membership.id}/avatar" if user.avatar_path else None,
@@ -148,6 +206,7 @@ def update_workspace_member_role(
         )) or 0
         if admins <= 1:
             raise HTTPException(status_code=409, detail="The last Workspace Admin cannot be demoted")
+    membership.qualification = _validate_qualification(db, workspace_id, payload.role, payload.qualification)
     membership.role = payload.role
     db.commit()
     return get_workspace_member(workspace_id, member_id, current_user, db)
@@ -198,6 +257,7 @@ def create_invitation(
     db: Session = Depends(get_db),
 ):
     _require_admin(db, workspace_id, current_user.id)
+    qualification = _validate_qualification(db, workspace_id, payload.role, payload.qualification)
     email = str(payload.email).strip().lower()
     if db.scalar(select(WorkspaceMember.id).join(User).where(
         WorkspaceMember.workspace_id == workspace_id, func.lower(User.email) == email
@@ -217,6 +277,8 @@ def create_invitation(
         workspace_id=workspace_id,
         email=email,
         invited_by=current_user.id,
+        role=payload.role,
+        qualification=qualification,
         token_hash=_token_hash(token),
         status="Pending",
         expires_at=datetime.utcnow() + TOKEN_LIFETIME,
@@ -244,6 +306,8 @@ def create_invitation(
         "id": invitation.id,
         "workspace_id": workspace_id,
         "email": invitation.email,
+        "role": invitation.role,
+        "qualification": invitation.qualification,
         "status": invitation.status,
         "created_at": invitation.created_at,
         "expires_at": invitation.expires_at,
@@ -301,6 +365,8 @@ def validate_invitation(token: str, db: Session = Depends(get_db)):
         "workspace_id": workspace.id,
         "workspace_name": workspace.name,
         "email": invitation.email,
+        "role": invitation.role,
+        "qualification": invitation.qualification,
         "expires_at": invitation.expires_at,
         "status": invitation.status,
     }
@@ -329,7 +395,8 @@ def accept_invitation(
         db.add(WorkspaceMember(
             workspace_id=invitation.workspace_id,
             user_id=current_user.id,
-            role="Member",
+            role=invitation.role,
+            qualification=invitation.qualification,
         ))
     invitation.status = "Accepted"
     invitation.accepted_at = datetime.utcnow()
@@ -350,7 +417,7 @@ def workspace_activity_stats(
         .where(WorkspaceMember.workspace_id == workspace_id)
     ).all()
     cutoff = datetime.utcnow() - timedelta(days=RECENT_ACTIVITY_DAYS)
-    counts = {"Admin": 0, "Member": 0}
+    counts = {"Admin": 0, "PM": 0, "Employee": 0, "Tester": 0}
     recently_active = 0
     for role, last_login_at in memberships:
         counts[role] = counts.get(role, 0) + 1

@@ -169,6 +169,19 @@ def can_manage_members(
     return project_member is not None and project_member.role.lower() in {"owner", "pm"}
 
 
+def can_add_project_members(project: Project, user: User, db: Session) -> bool:
+    if can_manage_members(project, user, db):
+        return True
+    return db.scalar(select(ProjectMember.id).join(
+        WorkspaceMember, WorkspaceMember.user_id == ProjectMember.user_id,
+    ).where(
+        ProjectMember.project_id == project.id,
+        ProjectMember.user_id == user.id,
+        WorkspaceMember.workspace_id == project.workspace_id,
+        WorkspaceMember.role == "Admin",
+    )) is not None
+
+
 @router.post(
     "/{project_id}/members",
     response_model=ProjectMemberResponse,
@@ -182,7 +195,7 @@ def add_project_member(
 ):
     project = get_project_or_404(project_id, db)
 
-    if not can_manage_members(project, current_user, db):
+    if not can_add_project_members(project, current_user, db):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You do not have permission to manage project members",
