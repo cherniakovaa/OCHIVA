@@ -129,7 +129,7 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
 
   async function saveTask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!projectId || !tasksAvailable || saving) return
+    if (!projectId || tasks === null || saving) return
     const form = new FormData(event.currentTarget)
     const title = String(form.get('title')).trim()
     if (!title) {
@@ -176,7 +176,7 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
   }
 
   async function deleteTask() {
-    if (!projectId || !tasksAvailable || !editingTask || saving) return
+    if (!projectId || tasks === null || !editingTask || saving) return
     await mutate(async () => {
       await api(`/projects/${projectId}/tasks/${editingTask.id}`, { method: 'DELETE' })
       taskDialogRef.current?.close()
@@ -290,7 +290,8 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
         <h2 id="project-tasks-title">Tasks</h2>
         <button className="button button-primary" type="button" aria-haspopup="dialog" disabled={tasks === null} onClick={() => openTask(null)}>Add task</button>
       </header>
-{tasks !== null && <ProjectTaskBoard tasks={tasks} assignees={assignees} onOpenTask={openTask} onAddTask={() => openTask(null)} />}    </section>
+      {tasks !== null && <ProjectTaskBoard tasks={tasks} assignees={assignees} onOpenTask={openTask} onAddTask={() => openTask(null)} />}
+    </section>
      <section className="project-detail-section" aria-labelledby="project-members-title">
        <header className="project-tasks-heading">
          <h2 id="project-members-title">Project members</h2>
