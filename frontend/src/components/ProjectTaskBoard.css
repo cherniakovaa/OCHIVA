@@ -288,25 +288,29 @@
 }
 
 .task-preview-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 22px;
   margin: 0;
+  padding: 8px 0 12px;
+  border-bottom: 1px solid var(--line);
   font-size: 12px;
 }
 
 .task-preview-details > div {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-  align-items: baseline;
-  gap: 8px;
-  padding: 7px 0;
-  border-bottom: 1px solid var(--line);
+  align-content: start;
+  gap: 4px;
 }
 
-.task-preview-details dt {
+.task-preview-details dt,
+.task-preview-assignees dt {
   color: #b9b6c1;
   font-size: 10px;
 }
 
-.task-preview-details dd {
+.task-preview-details dd,
+.task-preview-assignees dd {
   margin: 0;
   overflow-wrap: anywhere;
 }
@@ -315,6 +319,15 @@
   margin: 0;
   color: var(--muted);
   font-size: 11px;
+}
+
+.task-preview-assignees {
+  margin: 14px 0 0;
+  font-size: 12px;
+}
+
+.task-preview-assignees dt {
+  margin-bottom: 6px;
 }
 
 .task-preview-assignees ul {
@@ -337,6 +350,14 @@
 .task-preview-assignees .users-avatar {
   width: 25px;
   height: 25px;
+}
+
+.project-task-dialog > .task-preview-meta {
+  margin: 14px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 .project-task-dialog .button-danger {

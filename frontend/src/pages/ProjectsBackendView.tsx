@@ -464,10 +464,10 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
                 <dt>Deadline</dt>
                 <dd>{editingTask.due_date ? <time dateTime={editingTask.due_date}>{formatTaskDate(editingTask.due_date)}</time> : 'Not set'}</dd>
               </div>
-              <div><dt>Created</dt><dd><time dateTime={editingTask.created_at}>{formatTaskDate(editingTask.created_at)}</time></dd></div>
-              <div><dt>Updated</dt><dd><time dateTime={editingTask.updated_at}>{formatTaskDate(editingTask.updated_at)}</time></dd></div>
-              <div><dt>Created by</dt><dd>{assignees.get(editingTask.created_by)?.name ?? 'Former project member'}</dd></div>
-              <div className="task-preview-assignees">
+            </dl>
+            {editingTask.description && <p className="task-preview-description">{editingTask.description}</p>}
+            <dl className="task-preview-assignees">
+              <div>
                 <dt>Assignees</dt>
                 <dd>{editingTask.assignee_ids.length ? (
                   <ul>
@@ -485,7 +485,13 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
                 ) : 'Unassigned'}</dd>
               </div>
             </dl>
-            {editingTask.description && <p className="task-preview-description">{editingTask.description}</p>}
+            <p className="task-preview-meta">
+              Created by {assignees.get(editingTask.created_by)?.name ?? 'Former project member'}
+              {' · '}<time dateTime={editingTask.created_at}>{formatTaskDate(editingTask.created_at)}</time>
+              {editingTask.updated_at.slice(0, 10) !== editingTask.created_at.slice(0, 10) && (
+                <> {'· Updated '}<time dateTime={editingTask.updated_at}>{formatTaskDate(editingTask.updated_at)}</time></>
+              )}
+            </p>
             <div className="dialog-actions">
               <button type="button" className="button button-outline" onClick={() => taskDialogRef.current?.close()}>Close</button>
             </div>
