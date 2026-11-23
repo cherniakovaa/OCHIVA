@@ -69,6 +69,7 @@ def _workspace_settings(db: Session, workspace: Workspace, membership: Workspace
         "member_count": member_count,
         "admin_count": admin_count,
         "regular_member_count": member_count - admin_count,
+        "current_user_qualification": membership.qualification,
         "pending_invitation_count": pending_count,
     }
 
@@ -132,6 +133,7 @@ def list_workspace_members(
             "last_name": user.last_name,
             "email": user.email,
             "role": membership.role,
+            "qualification": membership.qualification,
             "joined_at": membership.joined_at,
             "last_login_at": user.last_login_at,
             "avatar_url": f"/api/workspaces/{workspace_id}/members/{membership.id}/avatar" if user.avatar_path else None,

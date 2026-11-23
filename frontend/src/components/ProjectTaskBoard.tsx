@@ -64,7 +64,7 @@ function compareTasks(a: ProjectTask, b: ProjectTask) {
 
 type Props = {
   tasks: ProjectTask[]
-  assignees: ReadonlyMap<number, { name: string; avatarUrl?: string | null; cacheKey: string }>
+  assignees: ReadonlyMap<number, { name: string; position?: string; avatarUrl?: string | null; cacheKey: string }>
   onOpenTask: (task: ProjectTask) => void
   onAddTask?: (status: ProjectTask['status']) => void
   onMoveTask?: (taskId: number, status: ProjectTask['status']) => void
@@ -107,7 +107,7 @@ export default function ProjectTaskBoard({ tasks, assignees, onOpenTask, onAddTa
                       const member = assignees.get(id)
                       return member ? [member] : []
                     })
-                    const memberNames = assignedMembers.map(({ name }) => name).join(', ')
+                    const memberNames = assignedMembers.map(({ name, position }) => position ? `${name} (${position})` : name).join(', ')
                     const overdue = task.due_date && task.status !== 'Done' && task.due_date < today
                     return (
                       <li key={task.id}>

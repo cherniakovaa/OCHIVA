@@ -28,10 +28,12 @@ class WorkspaceResponse(BaseModel):
 class WorkspaceMembershipResponse(BaseModel):
     workspace: WorkspaceResponse
     role: str
+    qualification: str | None = None
 
 
 class WorkspaceSettingsResponse(WorkspaceResponse):
     current_user_role: str
+    current_user_qualification: str | None = None
     member_count: int
     admin_count: int
     regular_member_count: int
