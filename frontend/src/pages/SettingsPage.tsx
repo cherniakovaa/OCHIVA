@@ -152,7 +152,13 @@ function WorkspaceGeneral({ workspaceId, workspaceName, onWorkspaceUpdated }: Pi
     {error && <p className="settings-feedback is-error" role="alert">{error}</p>}{success && <p className="settings-feedback is-success" role="status">{success}</p>}
     <form className="settings-form" onSubmit={(event) => void save(event)}>
       <label className="settings-field"><span>Workspace name</span><input value={name} maxLength={100} required disabled={!isAdmin || busy} onChange={(event) => setName(event.currentTarget.value)} /></label>
-      <div className="settings-readonly-grid"><ReadOnly label="Workspace ID" value={String(workspace.id)} /><ReadOnly label="Your role" value={workspace.current_user_role} /><ReadOnly label="Created" value={new Date(workspace.created_at).toLocaleDateString()} /></div>
+      <section className="settings-metadata">
+        <h3>Workspace information</h3>
+        <dl>
+          <MetadataRow label="Your role" value={workspace.current_user_role} />
+          <MetadataRow label="Created" value={new Date(workspace.created_at).toLocaleDateString()} />
+        </dl>
+      </section>
       {isAdmin && <div className="settings-actions"><button className="button button-primary" type="submit" disabled={busy || name.trim() === workspace.name}>{busy ? 'Saving…' : 'Save changes'}</button></div>}
     </form>
     {!isAdmin && <p className="settings-note">Workspace Admins can change Workspace settings.</p>}
@@ -395,8 +401,8 @@ function PersonalInformation({ user, onUserUpdated }: { user: ApiUser; onUserUpd
       <div className="settings-photo-content">
         <div><h3 id="profile-photo-title">Profile Photo</h3><p>JPEG, PNG, or WebP · maximum 5 MB</p></div>
         <input ref={photoInputRef} className="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp" aria-label="Choose profile photo" onChange={selectPhoto} />
-        {selectedPhoto && photoPreview ? <div className="settings-photo-actions"><button className="button button-primary" type="button" disabled={photoBusy} onClick={() => void savePhoto()}>{photoBusy ? 'Uploading…' : 'Save Photo'}</button><button className="button button-outline" type="button" disabled={photoBusy} onClick={cancelPhoto}>Cancel</button></div>
-          : <div className="settings-photo-actions"><button className="button button-outline" type="button" disabled={photoBusy} onClick={() => photoInputRef.current?.click()}>{user.avatar_url ? 'Change Photo' : 'Upload Photo'}</button>{user.avatar_url && <button className="settings-remove-photo" type="button" disabled={photoBusy} onClick={() => void removePhoto()}>{photoBusy ? 'Removing…' : 'Remove Photo'}</button>}</div>}
+        {selectedPhoto && photoPreview ? <div className="settings-photo-actions"><button className="button button-primary button-small" type="button" disabled={photoBusy} onClick={() => void savePhoto()}>{photoBusy ? 'Uploading…' : 'Save Photo'}</button><button className="button button-outline button-small" type="button" disabled={photoBusy} onClick={cancelPhoto}>Cancel</button></div>
+          : <div className="settings-photo-actions"><button className="button button-outline button-small" type="button" disabled={photoBusy} onClick={() => photoInputRef.current?.click()}>{user.avatar_url ? 'Change Photo' : 'Upload Photo'}</button>{user.avatar_url && <button className="button button-danger button-small" type="button" disabled={photoBusy} onClick={() => void removePhoto()}>{photoBusy ? 'Removing…' : 'Remove Photo'}</button>}</div>}
       </div>
     </section>
     {(photoError || photoPreviewError) && <p className="settings-feedback is-error" role="alert">{photoError || photoPreviewError}</p>}{photoSuccess && <p className="settings-feedback is-success" role="status">{photoSuccess}</p>}
@@ -406,7 +412,13 @@ function PersonalInformation({ user, onUserUpdated }: { user: ApiUser; onUserUpd
     <form className="settings-form" onSubmit={(event) => void save(event)}>
       <div className="settings-two-columns"><label className="settings-field"><span>First name</span><input autoComplete="given-name" value={firstName} maxLength={80} required onChange={(event) => setFirstName(event.currentTarget.value)} /></label><label className="settings-field"><span>Last name</span><input autoComplete="family-name" value={lastName} maxLength={80} required onChange={(event) => setLastName(event.currentTarget.value)} /></label></div>
       <div className="settings-field settings-email-field"><span>Email address</span><div className="settings-email-value"><span>{user.email}</span><button className="button button-outline" type="button" onClick={() => { setEmailError(''); setEmailCodeStep(false); setEmailModalOpen(true) }}>Change Email</button></div></div>
-      <div className="settings-readonly-grid"><ReadOnly label="Username" value={user.username} /><ReadOnly label="Account created" value={new Date(user.created_at).toLocaleDateString()} /><ReadOnly label="Account ID" value={String(user.id)} /></div>
+      <section className="settings-metadata">
+        <h3>Account information</h3>
+        <dl>
+          <MetadataRow label="Username" value={user.username} />
+          <MetadataRow label="Account created" value={new Date(user.created_at).toLocaleDateString()} />
+        </dl>
+      </section>
       <div className="settings-actions"><button className="button button-primary" type="submit" disabled={busy || (firstName.trim() === (user.first_name ?? '') && lastName.trim() === (user.last_name ?? ''))}>{busy ? 'Saving…' : 'Save changes'}</button></div>
     </form>
     {emailModalOpen && <div className="settings-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) void cancelEmailCode() }}><section className="settings-email-modal" role="dialog" aria-modal="true" aria-labelledby="email-change-title"><button className="settings-modal-close" type="button" aria-label="Close dialog" onClick={() => void cancelEmailCode()}>×</button><span className="eyebrow">ACCOUNT SECURITY</span>
@@ -455,7 +467,13 @@ function Security({ user }: { user: ApiUser }) {
   }
   return <>
     <SettingsSectionHeading kicker="MY ACCOUNT" title="Security" description="Change the password used to sign in to OCHIVA." />
-    <div className="settings-readonly-grid settings-security-summary"><ReadOnly label="Account email" value={user.email} />{user.last_login_at && <ReadOnly label="Last successful login" value={new Date(user.last_login_at).toLocaleString()} />}</div>
+    <section className="settings-metadata settings-security-summary">
+      <h3>Account information</h3>
+      <dl>
+        <MetadataRow label="Email address" value={user.email} />
+        {user.last_login_at && <MetadataRow label="Last successful login" value={new Date(user.last_login_at).toLocaleString()} />}
+      </dl>
+    </section>
     {error && <p className="settings-feedback is-error" role="alert">{error}</p>}{success && <p className="settings-feedback is-success" role="status">{success}</p>}
     <form className="settings-form" onSubmit={(event) => void save(event)}>
       <label className="settings-field"><span>Current password</span><input type="password" autoComplete="current-password" value={currentPassword} required onChange={(event) => setCurrentPassword(event.currentTarget.value)} /></label>
@@ -503,5 +521,7 @@ function SettingsSectionHeading({ kicker, title, description }: { kicker: string
   return <header className="settings-section-heading"><span className="eyebrow">{kicker}</span><h2>{title}</h2><p>{description}</p></header>
 }
 function SettingsMessage({ error }: { error: string }) { return <div className="settings-feedback is-error" role="alert">{error}</div> }
-function ReadOnly({ label, value }: { label: string; value: string }) { return <div className="settings-readonly"><span>{label}</span><strong>{value}</strong></div> }
+function MetadataRow({ label, value }: { label: string; value: string }) {
+  return <div><dt>{label}</dt><dd>{value}</dd></div>
+}
 function Stat({ label, value }: { label: string; value: number }) { return <div className="settings-stat"><strong>{value}</strong><span>{label}</span></div> }

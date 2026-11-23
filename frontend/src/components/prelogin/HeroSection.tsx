@@ -10,8 +10,8 @@ export default function HeroSection() {
           <h1>Build projects.<br />Stay in sync.<br /><span>Get more done.</span></h1>
           <p className="hero-description">One place for your projects, tasks, meetings, and team chats.</p>
           <div className="hero-actions">
-            <Link className="button button-primary" to="/login">Log in</Link>
-            <a className="button button-small text-link" href="#funkcje">
+            <Link className="button button-primary button-large" to="/login">Log in</Link>
+            <a className="button button-outline button-large" href="#funkcje">
               Explore features <span aria-hidden="true">↓</span>
             </a>
           </div>
