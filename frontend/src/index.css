@@ -543,7 +543,7 @@ button { color: inherit; }
 .project-card { position: relative; min-height: 218px; display: flex; flex-direction: column; padding: 18px 20px 14px; }
 .project-card-overlay { position: absolute; inset: 0; z-index: 2; padding: 0; border: 0; border-radius: inherit; color: inherit; background: transparent; cursor: pointer; }
 .project-card > :not(.project-card-overlay) { position: relative; z-index: 1; }
-.project-status-select, .project-progress-input, .project-archive-button { position: relative; z-index: 3; }
+.project-status-select, .project-archive-button { position: relative; z-index: 3; }
 .project-card-heading { min-width: 0; display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .project-card-heading h2 { overflow-wrap: anywhere; margin: 0; color: #f4f1f2; font-size: 18px; font-weight: 500; }
 .project-open-link { position: relative; z-index: 1; display: grid; justify-items: start; gap: 8px; min-width: 0; color: inherit; text-decoration: none; }
@@ -559,10 +559,15 @@ button { color: inherit; }
 .project-status-select.status-on-hold select { border-color: rgba(179,177,184,.65); color: #aaa8b0; background: rgba(151,149,157,.17); }
 .project-status-select.status-completed select { border-color: rgba(151,198,169,.42); color: #a8d0b5; background: rgba(151,198,169,.1); }
 .project-status-select option { color: #eee; background: #292a35; }
-.project-progress-label { display: flex; justify-content: space-between; gap: 10px; margin: auto 16px 5px; color: #bdbac4; font-size: 10px; }
-.project-progress-input { width: calc(100% - 32px); height: 6px; appearance: none; margin: 0 16px 20px; border: 0; border-radius: 99px; outline: 0; background: linear-gradient(90deg,#ffd7a6 var(--progress),#5a5862 var(--progress)); cursor: pointer; }
-.project-progress-input::-webkit-slider-thumb { width: 10px; height: 10px; appearance: none; border: 0; border-radius: 50%; background: #ffe0b7; box-shadow: 0 0 0 2px rgba(32,33,42,.7); }
-.project-progress-input::-moz-range-thumb { width: 10px; height: 10px; border: 0; border-radius: 50%; background: #ffe0b7; box-shadow: 0 0 0 2px rgba(32,33,42,.7); }
+.project-progress { display: grid; gap: 6px; color: #bdbac4; font-size: 11px; }
+.project-card > .project-progress { margin: auto 16px 14px; font-size: 10px; }
+.project-detail-card > .project-progress { margin-top: 14px; }
+.project-progress-label { display: flex; justify-content: space-between; gap: 10px; }
+.project-progress-label strong { color: var(--ink); }
+.project-progress-bar { width: 100%; height: 6px; appearance: none; overflow: hidden; border: 0; border-radius: 99px; background: #5a5862; }
+.project-progress-bar::-webkit-progress-bar { background: #5a5862; }
+.project-progress-bar::-webkit-progress-value { border-radius: 99px; background: var(--accent); }
+.project-progress-bar::-moz-progress-bar { border-radius: 99px; background: var(--accent); }
 .project-card-footer { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; margin: auto 16px 0; }
 .project-card-footer > div { display: grid; gap: 4px; }
 .project-card-footer span { color: #a7a4af; font-size: 10px; }
@@ -582,13 +587,11 @@ button { color: inherit; }
 .button-danger:hover { border-color: rgba(255,96,107,.8); background: rgba(166,40,52,.23); }
 .project-detail-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; color: #aaa7b0; font-size: 11px; }
 .project-detail-description { margin: 0 0 12px; color: #c2bec8; font-size: 12px; line-height: 1.6; white-space: pre-wrap; }
-.project-detail-progress { margin: 12px 0 0; }
 .project-detail-status, .project-archived-label { padding: 5px 10px; border: 1px solid rgba(255,255,255,.14); border-radius: 99px; }
 .project-detail-status.status-in-progress { color: #b8c7de; border-color: rgba(166,185,214,.42); background: rgba(166,185,214,.08); }
 .project-detail-status.status-on-hold { color: #b7b4bd; }
 .project-detail-status.status-completed { color: #a8d0b5; border-color: rgba(151,198,169,.38); background: rgba(151,198,169,.08); }
 .project-detail-meta .project-archived-label { color: var(--accent); border-color: rgba(255,215,166,.35); }
-.project-detail-card > .project-progress-label { margin-top: 20px; }
 .project-tasks-heading h2 { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; margin: 0; color: #f3f0f1; font-size: 18px; }
 .project-tasks-heading h2 span { color: #9996a1; font-size: 11px; font-weight: 400; }
 .project-tasks-heading > .button { flex: 0 0 auto; }

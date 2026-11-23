@@ -6,8 +6,19 @@ import TaskAssigneePicker from '../components/TaskAssigneePicker'
 import ProjectTaskBoard, { formatTaskDate, type ProjectTask, TaskPriorityBadge, taskPriorities, taskStatuses } from '../components/ProjectTaskBoard'
 import { getMemberDisplayName, getMemberInitials } from '../components/memberProfile'
 
-type Project = { id: number; workspace_id: number; created_by: number; name: string; description: string | null; status: string; progress: number; deadline: string | null; archived: boolean }
+type ProjectProgress = { progress: number; total_tasks: number; completed_tasks: number }
+type Project = ProjectProgress & { id: number; workspace_id: number; created_by: number; name: string; description: string | null; status: string; deadline: string | null; archived: boolean }
 type Member = { id: number; project_id: number; user_id: number; username: string; role: string }
+
+function ProjectProgressIndicator({ progress, completed_tasks, total_tasks }: ProjectProgress) {
+  return (
+    <div className="project-progress">
+      <div className="project-progress-label"><span>Project progress</span><strong>{progress}%</strong></div>
+      <progress className="project-progress-bar" aria-label="Project progress" value={progress} max={100} />
+      <span>{total_tasks ? `${completed_tasks} of ${total_tasks} tasks completed` : 'No tasks yet'}</span>
+    </div>
+  )
+}
 
 const apiBase = 'http://localhost:8000/api'
 async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -27,7 +38,7 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
   const { projectId } = useParams()
   const navigate = useNavigate()
   const [projects, setProjects] = useState<Project[]>([])
-  const [tasks, setTasks] = useState<ProjectTask[]>([])
+  const [tasks, setTasks] = useState<ProjectTask[] | null>(null)
   const [members, setMembers] = useState<Member[]>([])
   const [workspaceUsers, setWorkspaceUsers] = useState<ApiWorkspaceMember[]>([])
   const [selectedMemberId, setSelectedMemberId] = useState('')
@@ -54,6 +65,7 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
     setLoading(true)
     setSelectedMemberId('')
     setError('')
+    setTasks(null)
     try {
       const result = await api<Project[]>(`/projects?workspace_id=${workspaceId}`)
       setProjects(result)
@@ -69,12 +81,11 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
         const [taskResult, memberResult] = await Promise.allSettled([
           api<ProjectTask[]>(`/projects/${projectId}/tasks`), api<Member[]>(`/projects/${projectId}/members`),
         ])
-        setTasks(taskResult.status === 'fulfilled' ? taskResult.value : [])
+        if (taskResult.status === 'fulfilled') setTasks(taskResult.value)
         setMembers(memberResult.status === 'fulfilled' ? memberResult.value : [])
         if (memberResult.status === 'rejected') throw memberResult.reason
         if (taskResult.status === 'rejected') throw taskResult.reason
       } else {
-        setTasks([])
         setMembers([])
       }
     } catch (reason) {
@@ -145,7 +156,7 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
       } else {
         taskDialogRef.current?.close()
       }
-      setTasks((rows) => editingTask ? rows.map((task) => task.id === saved.id ? saved : task) : [...rows, saved])
+      setTasks((rows) => rows && (editingTask ? rows.map((task) => task.id === saved.id ? saved : task) : [...rows, saved]))
     }, setTaskError)
   }
 
@@ -163,7 +174,7 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
     await mutate(async () => {
       await api(`/projects/${projectId}/tasks/${editingTask.id}`, { method: 'DELETE' })
       taskDialogRef.current?.close()
-      setTasks((rows) => rows.filter((task) => task.id !== editingTask.id))
+      setTasks((rows) => rows?.filter((task) => task.id !== editingTask.id) ?? null)
     }, setTaskError)
   }
 
@@ -189,8 +200,7 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
       <button className="project-card-overlay" type="button" aria-label={`Open project ${item.name}`} onClick={() => navigate(`/projects/${item.id}`)} />
       <div className="project-card-heading"><div className="project-open-link"><h2>{item.name}</h2><span>Open project</span></div>
         <span className={`project-detail-status status-${item.status.toLowerCase().replace(' ', '-')}`}>{item.status}</span></div>
-      <label className="project-progress-label"><span>Project progress</span><output>{item.progress}%</output></label>
-      <input className="project-progress-input" aria-label={`Progress for ${item.name}`} type="range" min="0" max="100" value={item.progress} onChange={(event) => { const progress = Number(event.currentTarget.value); void mutate(async () => { await api(`/projects/${item.id}`, { method: 'PATCH', body: JSON.stringify({ progress }) }); await refresh() }) }} />
+      <ProjectProgressIndicator {...item} />
       <div className="project-card-footer"><div><span>Deadline</span><strong>{item.deadline || 'Not set'}</strong></div>
       </div></article>)}</div> : <section className="panel project-empty-state"><h2>{showArchived ? 'No archived projects' : 'No projects yet'}</h2><p>Create a project to start tracking its work.</p></section>}
     {projectDialog && <div className="dialog-backdrop"><section className="project-dialog" role="dialog" aria-modal="true"><h2>{editingProject ? 'Edit project' : 'Create a project'}</h2>
@@ -207,6 +217,12 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
   </div>
 
   if (!project) return <section className="panel project-empty-state"><h1>Project not found</h1><p>{error || 'This project is unavailable.'}</p><button className="button button-primary" onClick={() => navigate('/projects')}>Back to projects</button></section>
+  const completedTasks = tasks?.filter((task) => task.status === 'Done').length ?? project.completed_tasks
+  const projectProgress = tasks === null ? project : {
+    completed_tasks: completedTasks,
+    total_tasks: tasks.length,
+    progress: tasks.length ? Math.round(100 * completedTasks / tasks.length) : 0,
+  }
   const currentRole = members.find((member) => member.user_id === currentUserId)?.role.toLowerCase()
   const canManageProject = currentRole === 'owner' || currentRole === 'pm'
   const canManageMembers = canManageProject
@@ -261,14 +277,14 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
     <div className="panel project-detail-card">
       {project.description && <p className="project-detail-description">{project.description}</p>}
       <div className="project-detail-meta"><span className="project-detail-status">{project.status}</span><span>Deadline: {project.deadline ?? 'Not set'}</span>{project.archived && <span>Archived</span>}</div>
-      <p className="project-detail-progress">Progress: {project.progress}%</p>
+      <ProjectProgressIndicator {...projectProgress} />
     </div>
     <section className="project-detail-section" aria-labelledby="project-tasks-title">
       <header className="project-tasks-heading">
-        <h2 id="project-tasks-title">Tasks <span>{tasks.filter((task) => task.status === 'Done').length} completed · {tasks.length} total</span></h2>
-        <button className="button button-primary" type="button" aria-haspopup="dialog" onClick={() => openTask(null)}>Add task</button>
+        <h2 id="project-tasks-title">Tasks</h2>
+        <button className="button button-primary" type="button" aria-haspopup="dialog" disabled={tasks === null} onClick={() => openTask(null)}>Add task</button>
       </header>
-      <ProjectTaskBoard tasks={tasks} assignees={assignees} onOpenTask={openTask} onAddTask={(status) => openTask(null, status)} />
+      {tasks !== null && <ProjectTaskBoard tasks={tasks} assignees={assignees} onOpenTask={openTask} onAddTask={(status) => openTask(null, status)} />}
     </section>
      <section className="project-detail-section" aria-labelledby="project-members-title">
        <header className="project-tasks-heading">
