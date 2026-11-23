@@ -12,6 +12,7 @@ from app.models.project_member import ProjectMember
 from app.models.task import Task
 from app.models.user import User
 from app.models.workspace import Workspace
+from app.models.workspace_member import WorkspaceMember
 from app.schemas.project import ProjectCreate, ProjectMemberAdd, ProjectUpdate
 from app.schemas.task import TaskCreate, TaskUpdate
 
@@ -221,7 +222,7 @@ class TaskPermissionTests(unittest.TestCase):
     def test_create_task_checks_project_access_and_persists_task(self):
         with patch.object(tasks, "get_authorized_project") as access, patch.object(
             tasks, "validate_assignee"
-        ) as assignee_check:
+        ) as assignee_check, patch.object(tasks, "is_project_owner", return_value=True):
             payload = TaskCreate(title="Implement endpoint", assignee_id=6)
             created = tasks.create_task(15, payload, self.user, self.db)
         access.assert_called_once_with(15, self.user, self.db)
@@ -230,6 +231,37 @@ class TaskPermissionTests(unittest.TestCase):
         self.assertIsInstance(task, Task)
         self.assertEqual(task.created_by, self.user.id)
         self.assertIs(created, task)
+
+    def test_task_creation_requires_owner_or_admin_and_project_membership(self):
+        engine = create_engine("sqlite+pysqlite://")
+        self.addCleanup(engine.dispose)
+        Base.metadata.create_all(engine)
+        with Session(engine) as db:
+            users = {
+                role: User(id=index, username=role, email=f"{role}@example.test", password_hash="fixture")
+                for index, role in enumerate(("owner", "admin", "pm", "employee", "outside"), 1)
+            }
+            db.add_all(users.values())
+            db.add_all([
+                Workspace(id=1, name="Workspace", created_by=1),
+                Project(id=1, name="Project", workspace_id=1, created_by=1),
+                ProjectMember(project_id=1, user_id=1, role="Owner"),
+                ProjectMember(project_id=1, user_id=2, role="Employee"),
+                ProjectMember(project_id=1, user_id=3, role="PM"),
+                ProjectMember(project_id=1, user_id=4, role="Employee"),
+                WorkspaceMember(workspace_id=1, user_id=2, role="Admin"),
+                WorkspaceMember(workspace_id=1, user_id=5, role="Admin"),
+            ])
+            db.commit()
+
+            for role in ("owner", "admin"):
+                task = tasks.create_task(1, TaskCreate(title=role, status="In Testing", assignee_ids=[4]), users[role], db)
+                self.assertEqual((task.status, task.assignee_ids), ("In Testing", [4]))
+            for role, code in (("pm", 403), ("employee", 403), ("outside", 404)):
+                with self.subTest(role=role), self.assertRaises(HTTPException) as raised:
+                    tasks.create_task(1, TaskCreate(title=role), users[role], db)
+                self.assertEqual(raised.exception.status_code, code)
+            self.assertEqual(len(tasks.list_tasks(1, users["employee"], db)), 2)
 
     def test_update_task_is_scoped_to_project_and_revalidates_assignee(self):
         task = Task(id=5, project_id=15, title="Old", status="New", priority="Medium", created_by=4)

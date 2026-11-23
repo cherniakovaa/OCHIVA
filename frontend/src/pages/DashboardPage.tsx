@@ -282,7 +282,6 @@ export default function DashboardPage() {
           </button>
           {workspaceMenuOpen && (
             <div className="workspace-menu">
-              <span className="menu-caption">YOUR WORKSPACES</span>
               {workspaces.map((workspace) => (
                 <button
                   className={`workspace-menu-item${workspace.name === workspaceName ? ' is-current' : ''}`}
@@ -362,7 +361,6 @@ export default function DashboardPage() {
 
       <div className="admin-body">
         <aside className="admin-sidebar" aria-label="Workspace navigation">
-          <div className="sidebar-workspace-label">WORKSPACE</div>
           <nav className="sidebar-nav">
             {sidebarItems.map((item) => (
               <button
@@ -401,7 +399,7 @@ export default function DashboardPage() {
               onOpenCalendar={() => navigateToView('calendar')}
             />
           ) : activeView === 'projects' ? (
-            projectWorkspaceId ? <ProjectsBackendView key={`${projectWorkspaceId}:${location.pathname}`} workspaceId={projectWorkspaceId} /> : (
+            projectWorkspaceId ? <ProjectsBackendView key={`${projectWorkspaceId}:${location.pathname}`} workspaceId={projectWorkspaceId} workspaceName={workspaceName} /> : (
               <section className="panel project-empty-state"><h1>Workspace unavailable</h1><p>Sign in and select a workspace to load its projects.</p></section>
             )
           ) : activeView === 'users' ? (

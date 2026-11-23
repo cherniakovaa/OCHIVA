@@ -227,7 +227,7 @@ export default function UsersPage({ workspaceName, workspaceId, currentUserId, o
       </div>
 
       <section className="panel users-table-panel" aria-label={`Members of ${workspaceName}`}>
-        <div className="users-management-heading"><div><span className="eyebrow">WORKSPACE</span><h2>Manage Users</h2></div></div>
+        <div className="users-management-heading"><h2>Manage Users</h2></div>
         <div className="users-tabs" role="group" aria-label="Workspace users and invitations"><button type="button" aria-pressed={activeTab === 'members'} className={activeTab === 'members' ? 'is-active' : ''} onClick={() => setActiveTab('members')}>Members</button>{workspaceRole === 'Admin' && <button type="button" aria-pressed={activeTab === 'invitations'} className={activeTab === 'invitations' ? 'is-active' : ''} onClick={() => setActiveTab('invitations')}>Pending Invitations</button>}</div>
         {actionError && <p className="users-invite-error" role="alert">{actionError}</p>}{success && <p className="users-success" role="status">{success}</p>}
         {activeTab === 'members' ? <>

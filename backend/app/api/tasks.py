@@ -5,11 +5,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
-from app.api.projects import get_project_or_404, require_project_member
+from app.api.projects import get_project_or_404, is_project_owner, require_project_member
 from app.db.session import get_db
 from app.models.project_member import ProjectMember
 from app.models.task import Task
 from app.models.user import User
+from app.models.workspace_member import WorkspaceMember
 from app.schemas.task import TaskCreate, TaskResponse, TaskUpdate
 
 
@@ -31,7 +32,15 @@ def validate_assignee(project_id: int, assignee_id: int | None, db: Session) -> 
 
 @router.post("", response_model=TaskResponse, status_code=status.HTTP_201_CREATED)
 def create_task(project_id: int, payload: TaskCreate, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    get_authorized_project(project_id, current_user, db)
+    project = get_authorized_project(project_id, current_user, db)
+    if not is_project_owner(project, current_user, db):
+        workspace_admin = db.scalar(select(WorkspaceMember.id).where(
+            WorkspaceMember.workspace_id == project.workspace_id,
+            WorkspaceMember.user_id == current_user.id,
+            WorkspaceMember.role == "Admin",
+        ))
+        if workspace_admin is None:
+            raise HTTPException(status_code=403, detail="Only the project Owner or a Workspace Admin can create tasks")
     assignees = payload.requested_assignees() or []
     for user_id in assignees:
         validate_assignee(project_id, user_id, db)

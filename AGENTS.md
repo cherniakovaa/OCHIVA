@@ -392,11 +392,13 @@ a three-person engineering diploma project.
 - Use the shared button size tokens. Default action buttons are 40px high, compact actions are 34px and emphasized actions can use 44px.
 - Use compact labeled rows for Settings metadata. Show internal database identifiers only when a user-facing operation requires them.
 - Style every button variant for the dark theme. Primary actions use the peach accent with dark text, secondary actions use a dark surface with a subtle border and light text, and destructive actions use the semantic red variant.
+- Use the shared DatePicker for date selection and the global select styles for native selects. Keep native select semantics and the dark fallback for browsers without customizable select support.
 - Reuse existing UI primitives and design tokens. Preserve the dark theme, branding and styling system.
 
 ### Task UI
 
 - Order task fields as Name, Status, Priority, Deadline, Assignees, Tester when supported, and Description. Use shared pill controls and action buttons, with the shared multiline radius for Description and comments.
 - Use project-specific roles and offer only project members as assignees, following the backend contract.
-- Start tasks in New and offer only the next workflow actions. Enable In Testing → Needs Fixes only when a Tester can submit a nonempty reason that the backend persists as a task comment.
+- Let the project Owner and Workspace Admins who are project members create tasks from any board column. Prefill the new task with the column's status.
+- For existing tasks, offer only the next workflow actions. Enable In Testing → Needs Fixes only when a Tester can submit a nonempty reason that the backend persists as a task comment.
 - Display the deadline separately from time spent. Use recorded time entries when the API supports them.
