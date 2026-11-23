@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import UserAvatar from './UserAvatar'
 import { getMemberInitials } from './memberProfile'
 import './ProjectTaskBoard.css'
@@ -26,10 +27,13 @@ const nextTaskStatus: Partial<Record<ProjectTask['status'], ProjectTask['status'
   'Needs Fixes': 'In Progress',
 }
 
-export function taskStatusOptions(current?: ProjectTask['status']): ProjectTask['status'][] {
-  if (!current) return ['New']
+export function taskStatusOptions(current: ProjectTask['status']): ProjectTask['status'][] {
   const next = nextTaskStatus[current]
   return next ? [current, next] : [current]
+}
+
+export function canMoveTaskTo(current: ProjectTask['status'], destination: ProjectTask['status']) {
+  return nextTaskStatus[current] === destination
 }
 
 const priorityRank = { Low: 1, Medium: 2, High: 3 }
@@ -62,10 +66,12 @@ type Props = {
   tasks: ProjectTask[]
   assignees: ReadonlyMap<number, { name: string; avatarUrl?: string | null; cacheKey: string }>
   onOpenTask: (task: ProjectTask) => void
-  onAddTask: () => void
+  onAddTask?: (status: ProjectTask['status']) => void
+  onMoveTask?: (taskId: number, status: ProjectTask['status']) => void
 }
 
-export default function ProjectTaskBoard({ tasks, assignees, onOpenTask, onAddTask }: Props) {
+export default function ProjectTaskBoard({ tasks, assignees, onOpenTask, onAddTask, onMoveTask }: Props) {
+  const [draggedTask, setDraggedTask] = useState<ProjectTask | null>(null)
   const now = new Date()
   const today = [
     now.getFullYear(),
@@ -78,8 +84,21 @@ export default function ProjectTaskBoard({ tasks, assignees, onOpenTask, onAddTa
       <div className="task-board">
         {taskStatuses.map((status) => {
           const columnTasks = tasks.filter((task) => task.status === status).sort(compareTasks)
+          const dropTask = onMoveTask && draggedTask && canMoveTaskTo(draggedTask.status, status) ? draggedTask : null
           return (
-            <section className="task-board-column" key={status} aria-label={status}>
+            <section className="task-board-column" key={status} aria-label={status}
+              data-drop-target={dropTask ? 'true' : undefined}
+              onDragOver={(event) => {
+                if (!dropTask) return
+                event.preventDefault()
+                event.dataTransfer.dropEffect = 'move'
+              }}
+              onDrop={(event) => {
+                if (!dropTask) return
+                event.preventDefault()
+                setDraggedTask(null)
+                onMoveTask?.(dropTask.id, status)
+              }}>
               <h3>{status} <span>{columnTasks.length}</span></h3>
               {columnTasks.length === 0 ? <p className="task-board-empty">No tasks</p> : (
                 <ul className="task-board-list">
@@ -92,7 +111,18 @@ export default function ProjectTaskBoard({ tasks, assignees, onOpenTask, onAddTa
                     const overdue = task.due_date && task.status !== 'Done' && task.due_date < today
                     return (
                       <li key={task.id}>
-                        <button type="button" className="panel task-board-card" aria-haspopup="dialog" onClick={() => onOpenTask(task)}>
+                        <button type="button" className="panel task-board-card" aria-haspopup="dialog" onClick={() => onOpenTask(task)}
+                          draggable={Boolean(onMoveTask && nextTaskStatus[task.status])}
+                          onDragStart={(event) => {
+                            if (!onMoveTask || !nextTaskStatus[task.status]) {
+                              event.preventDefault()
+                              return
+                            }
+                            event.dataTransfer.effectAllowed = 'move'
+                            event.dataTransfer.setData('application/x-ochiva-task', String(task.id))
+                            setDraggedTask(task)
+                          }}
+                          onDragEnd={() => setDraggedTask(null)}>
                           <span className="task-board-card-heading">
                             <strong>{task.title}</strong>
                             <TaskPriorityBadge priority={task.priority} />
@@ -128,8 +158,8 @@ export default function ProjectTaskBoard({ tasks, assignees, onOpenTask, onAddTa
                   })}
                 </ul>
               )}
-              {status === 'New' && (
-                <button type="button" className="button button-outline button-small task-board-add" aria-haspopup="dialog" onClick={onAddTask}>
+              {onAddTask && (
+                <button type="button" className="button button-outline button-small task-board-add" aria-label={`Add task in ${status}`} aria-haspopup="dialog" onClick={() => onAddTask(status)}>
                   <span aria-hidden="true">+</span> Add task
                 </button>
               )}
