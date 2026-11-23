@@ -1,4 +1,4 @@
-﻿from logging.config import fileConfig
+from logging.config import fileConfig
 
 from sqlalchemy import engine_from_config
 from sqlalchemy import pool
@@ -37,6 +37,8 @@ from app.models.user_preferences import UserPreferences
 from app.models.project import Project
 from app.models.project_member import ProjectMember
 from app.models.task import Task
+from app.models.attachment_cleanup_job import AttachmentCleanupJob
+from app.models.task_attachment import TaskAttachment
 from app.models.email_token import EmailToken
 
 

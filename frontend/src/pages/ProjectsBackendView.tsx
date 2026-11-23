@@ -5,6 +5,8 @@ import UserAvatar from '../components/UserAvatar'
 import DatePicker from '../components/DatePicker'
 import { getDateKey } from '../features/calendar/calendarUtils'
 import TaskAssigneePicker from '../components/TaskAssigneePicker'
+import TaskAttachments from '../components/TaskAttachments'
+import '../components/TaskAttachments.css'
 import ProjectTaskBoard, { canMoveTaskTo, formatTaskDate, type ProjectTask, TaskPriorityBadge, taskPriorities, taskStatuses, taskStatusOptions } from '../components/ProjectTaskBoard'
 import { getMemberDisplayName, getMemberInitials } from '../components/memberProfile'
 
@@ -39,7 +41,8 @@ function ProjectProgressIndicator({ progress, completed_tasks, total_tasks }: Pr
   )
 }
 
-const apiBase = `${import.meta.env.VITE_API_URL ?? 'http://localhost:8000'}/api`
+const apiRoot = (import.meta.env.VITE_API_URL ?? 'http://localhost:8000').replace(/\/+$/, '').replace(/\/api$/, '');
+const apiBase = `${apiRoot}/api`;
 async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = localStorage.getItem('access_token')
   const response = await fetch(`${apiBase}${path}`, {
@@ -676,6 +679,13 @@ export default function ProjectsBackendView({ workspaceId, workspaceName }: { wo
                 ) : 'Unassigned'}</dd>
               </div>
             </dl>
+            <TaskAttachments
+              key={editingTask.id}
+              projectId={project.id}
+              taskId={editingTask.id}
+              currentUserId={currentUserId}
+              canManageProject={canManageProject}
+            />
             <p className="task-preview-meta">
               Created by {assignees.get(editingTask.created_by)?.name ?? 'Former project member'}
               {' · '}<time dateTime={editingTask.created_at}>{formatTaskDate(editingTask.created_at)}</time>

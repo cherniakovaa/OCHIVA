@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
 from app.api.projects import get_project_or_404, is_project_owner, require_project_member
+from app.core.attachment_deletion import stage_task_deletion
 from app.db.session import get_db
 from app.models.project_member import ProjectMember
 from app.models.task import Task
@@ -88,5 +89,5 @@ def delete_task(project_id: int, task_id: int, current_user: User = Depends(get_
     task = db.scalar(select(Task).where(Task.id == task_id, Task.project_id == project_id))
     if task is None:
         raise HTTPException(status_code=404, detail="Task not found")
-    db.delete(task)
+    stage_task_deletion(db, task)
     db.commit()

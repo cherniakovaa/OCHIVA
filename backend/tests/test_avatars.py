@@ -38,6 +38,7 @@ def test_workspace_member_photo_is_shared_only_with_workspace_members(
     colleague = {"username": "colleague", "email": "colleague@example.com", "password": "ValidPass1!"}
     colleague_response = client.post("/api/auth/register", json=colleague)
     assert colleague_response.status_code == 200
+    registered_user["verify_account"](colleague["email"])
     colleague_headers = {"Authorization": f"Bearer {_auth_token(client, colleague)}"}
 
     upload = client.post(
@@ -50,8 +51,9 @@ def test_workspace_member_photo_is_shared_only_with_workspace_members(
     assert avatar_url == f"{members_url}/{membership.id}/avatar"
     assert client.get(avatar_url, headers=colleague_headers).status_code == 404
 
+    colleague_user = db_session.query(User).filter_by(email=colleague["email"]).one()
     db_session.add(WorkspaceMember(
-        workspace_id=membership.workspace_id, user_id=colleague_response.json()["id"], role="Member",
+        workspace_id=membership.workspace_id, user_id=colleague_user.id, role="Employee",
     ))
     db_session.commit()
     photo = client.get(avatar_url, headers=colleague_headers)
