@@ -14,6 +14,22 @@ export type ProjectTask = {
   priority: typeof taskPriorities[number]
   due_date: string | null
   assignee_ids: number[]
+  created_by: number
+  created_at: string
+  updated_at: string
+}
+
+const nextTaskStatus: Partial<Record<ProjectTask['status'], ProjectTask['status']>> = {
+  New: 'In Progress',
+  'In Progress': 'In Testing',
+  'In Testing': 'Done',
+  'Needs Fixes': 'In Progress',
+}
+
+export function taskStatusOptions(current?: ProjectTask['status']): ProjectTask['status'][] {
+  if (!current) return ['New']
+  const next = nextTaskStatus[current]
+  return next ? [current, next] : [current]
 }
 
 const priorityRank = { Low: 1, Medium: 2, High: 3 }
@@ -22,7 +38,7 @@ const dateFormat = new Intl.DateTimeFormat(undefined, {
 })
 
 export function formatTaskDate(date: string) {
-  return dateFormat.format(new Date(date))
+  return dateFormat.format(new Date(date.slice(0, 10)))
 }
 
 export function TaskPriorityBadge({ priority }: { priority: ProjectTask['priority'] }) {
@@ -46,7 +62,7 @@ type Props = {
   tasks: ProjectTask[]
   assignees: ReadonlyMap<number, { name: string; avatarUrl?: string | null; cacheKey: string }>
   onOpenTask: (task: ProjectTask) => void
-  onAddTask: (status: ProjectTask['status']) => void
+  onAddTask: () => void
 }
 
 export default function ProjectTaskBoard({ tasks, assignees, onOpenTask, onAddTask }: Props) {
@@ -112,15 +128,11 @@ export default function ProjectTaskBoard({ tasks, assignees, onOpenTask, onAddTa
                   })}
                 </ul>
               )}
-              <button
-                type="button"
-                className="task-board-add"
-                aria-label={`Add task in ${status}`}
-                aria-haspopup="dialog"
-                onClick={() => onAddTask(status)}
-              >
-                <span aria-hidden="true">+</span> Add task
-              </button>
+              {status === 'New' && (
+                <button type="button" className="button button-outline button-small task-board-add" aria-haspopup="dialog" onClick={onAddTask}>
+                  <span aria-hidden="true">+</span> Add task
+                </button>
+              )}
             </section>
           )
         })}

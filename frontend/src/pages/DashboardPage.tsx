@@ -401,7 +401,7 @@ export default function DashboardPage() {
               onOpenCalendar={() => navigateToView('calendar')}
             />
           ) : activeView === 'projects' ? (
-            projectWorkspaceId ? <ProjectsBackendView workspaceId={projectWorkspaceId} /> : (
+            projectWorkspaceId ? <ProjectsBackendView key={`${projectWorkspaceId}:${location.pathname}`} workspaceId={projectWorkspaceId} /> : (
               <section className="panel project-empty-state"><h1>Workspace unavailable</h1><p>Sign in and select a workspace to load its projects.</p></section>
             )
           ) : activeView === 'users' ? (

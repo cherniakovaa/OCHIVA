@@ -13,7 +13,7 @@ export default function Header() {
           <a href="#o-systemie">About</a>
         </nav>
         <div className="header-actions">
-          <Link className="button button-small" to="/register">Sign up</Link>
+          <Link className="button button-outline button-small" to="/register">Sign up</Link>
           <Link className="button button-primary button-small" to="/login">Log in</Link>
         </div>
       </div>
