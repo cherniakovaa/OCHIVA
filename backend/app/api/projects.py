@@ -8,7 +8,7 @@ from app.api.dependencies import get_current_user
 from app.db.session import get_db
 from app.models.project import Project
 from app.models.project_member import ProjectMember
-from app.models.task import Task
+from app.models.task import TaskAssignment
 from app.models.user import User
 from app.models.workspace_member import WorkspaceMember
 from app.schemas.project import (ProjectCreate, ProjectMemberAdd, ProjectMemberDetailResponse,
@@ -282,7 +282,7 @@ def remove_project_member(
         select(ProjectMember).where(
             ProjectMember.project_id == project_id,
             ProjectMember.user_id == user_id,
-        )
+        ).with_for_update()
     )
     if member is None:
         raise HTTPException(
@@ -293,9 +293,9 @@ def remove_project_member(
         raise HTTPException(status_code=400, detail="The project Owner cannot be removed")
 
     assigned_tasks = db.scalar(
-        select(Task.id).where(
-            Task.project_id == project_id,
-            Task.assignee_id == user_id,
+        select(TaskAssignment.task_id).where(
+            TaskAssignment.project_id == project_id,
+            TaskAssignment.user_id == user_id,
         ).limit(1)
     )
     if assigned_tasks is not None:

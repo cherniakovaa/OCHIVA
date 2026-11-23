@@ -526,7 +526,8 @@ button { color: inherit; }
 .project-filter-menu button:hover, .project-filter-menu button[aria-pressed="true"] { color: var(--accent); background: rgba(255,215,166,.08); }
 .project-toolbar .button,
 .project-detail-actions .button,
-.project-tasks-heading > .button {
+.project-tasks-heading > .button,
+.project-dialog.project-task-dialog .button {
   min-height: 35px;
   gap: 7px;
   padding: 0 11px;
@@ -534,6 +535,7 @@ button { color: inherit; }
   font-size: 10px;
   white-space: nowrap;
 }
+.project-dialog.project-task-dialog .button.task-preview-edit { flex: 0 0 35px; padding-inline: 0; }
 .project-toolbar .button svg, .project-empty-state .button svg { width: 15px; height: 15px; }
 .archived-toggle, .project-detail-actions .button-outline { color: #c8c6ce; }
 .archived-toggle.is-selected { border-color: rgba(255,215,166,.7); color: var(--accent); background: rgba(255,215,166,.1); }
@@ -691,7 +693,7 @@ button { color: inherit; }
 .project-dialog input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(.85); }
 .project-dialog select option { color: #f2f0ef; background: #22232c; }
 .project-dialog .dialog-actions { margin-top: 12px; }
-.project-dialog .dialog-actions .button { min-height: 36px; padding: 0 13px; font-size: 10px; }
+.project-dialog:not(.project-task-dialog) .dialog-actions .button { min-height: 36px; padding: 0 13px; font-size: 10px; }
 .project-dialog.project-member-dialog {
   position: fixed;
   inset: 0;
@@ -801,7 +803,8 @@ button { color: inherit; }
   .project-toolbar-actions { justify-content: space-between; }
   .project-toolbar .button,
   .project-detail-actions .button,
-  .project-tasks-heading > .button { gap: 5px; padding-inline: 9px; font-size: 9px; }
+  .project-tasks-heading > .button,
+  .project-dialog.project-task-dialog .button { gap: 5px; padding-inline: 9px; font-size: 9px; }
   .project-search { width: min(230px,calc(100vw - 120px)); }
   .project-card-grid { grid-template-columns: 1fr; }
   .project-card { min-height: 205px; padding: 16px 14px 13px; }

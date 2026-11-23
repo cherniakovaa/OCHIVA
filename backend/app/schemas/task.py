@@ -1,24 +1,40 @@
 from datetime import date, datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
-class TaskCreate(BaseModel):
+class TaskAssignees(BaseModel):
+    assignee_id: int | None = None
+    assignee_ids: list[int] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_assignee_fields(self):
+        if {"assignee_id", "assignee_ids"} <= self.model_fields_set:
+            raise ValueError("Provide either assignee_ids or assignee_id")
+        return self
+
+    def requested_assignees(self) -> list[int] | None:
+        if "assignee_ids" in self.model_fields_set:
+            return sorted(set(self.assignee_ids))
+        if "assignee_id" in self.model_fields_set:
+            return [] if self.assignee_id is None else [self.assignee_id]
+        return None
+
+
+class TaskCreate(TaskAssignees):
     title: str = Field(min_length=1, max_length=120)
     description: str | None = Field(default=None, max_length=2000)
     status: str = Field(default="New", pattern="^(New|In Progress|In Testing|Needs Fixes|Done)$")
     priority: str = Field(default="Medium", pattern="^(Low|Medium|High)$")
     due_date: date | None = None
-    assignee_id: int | None = None
 
 
-class TaskUpdate(BaseModel):
+class TaskUpdate(TaskAssignees):
     title: str | None = Field(default=None, min_length=1, max_length=120)
     description: str | None = Field(default=None, max_length=2000)
     status: str | None = Field(default=None, pattern="^(New|In Progress|In Testing|Needs Fixes|Done)$")
     priority: str | None = Field(default=None, pattern="^(Low|Medium|High)$")
     due_date: date | None = None
-    assignee_id: int | None = None
 
 
 class TaskResponse(BaseModel):
@@ -31,6 +47,7 @@ class TaskResponse(BaseModel):
     priority: str
     due_date: date | None
     assignee_id: int | None
+    assignee_ids: list[int]
     created_by: int
     created_at: datetime
     updated_at: datetime

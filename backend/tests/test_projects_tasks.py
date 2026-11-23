@@ -214,6 +214,32 @@ class TaskPermissionTests(unittest.TestCase):
         self.db.delete.assert_called_once_with(task)
         self.db.commit.assert_called_once()
 
+    def test_update_task_replaces_assignees_without_duplicates(self):
+        task = Task(id=5, project_id=15, title="Review", status="New", priority="Medium", created_by=4)
+        task.set_assignees([6])
+        self.db.scalar.return_value = task
+        with patch.object(tasks, "get_authorized_project"), patch.object(tasks, "validate_assignee") as check:
+            updated = tasks.update_task(15, 5, TaskUpdate(assignee_ids=[8, 6, 8]), self.user, self.db)
+            self.assertEqual(updated.assignee_ids, [6, 8])
+            self.assertEqual(updated.assignee_id, 6)
+            self.assertEqual([call.args[1] for call in check.call_args_list], [6, 8])
+
+            tasks.update_task(15, 5, TaskUpdate(title="New title"), self.user, self.db)
+            self.assertEqual(task.assignee_ids, [6, 8])
+
+            tasks.update_task(15, 5, TaskUpdate(assignee_ids=[]), self.user, self.db)
+            self.assertEqual(task.assignee_ids, [])
+
+    def test_update_task_does_not_change_assignees_if_one_is_invalid(self):
+        task = Task(id=5, project_id=15, title="Review", status="New", priority="Medium", created_by=4)
+        task.set_assignees([6])
+        self.db.scalar.side_effect = [task, 10, None]
+        with patch.object(tasks, "get_authorized_project"), self.assertRaises(HTTPException) as raised:
+            tasks.update_task(15, 5, TaskUpdate(assignee_ids=[6, 99]), self.user, self.db)
+        self.assertEqual(raised.exception.status_code, 400)
+        self.assertEqual(task.assignee_ids, [6])
+        self.db.commit.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

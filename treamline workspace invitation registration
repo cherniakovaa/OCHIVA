@@ -1,0 +1,8 @@
+ .env.example                          |  2 [32m+[m[31m-[m
+ backend/app/api/auth.py               | 11 [32m++++[m[31m-[m
+ backend/app/schemas/user.py           |  4 [32m++[m
+ backend/tests/test_workspace_users.py |  3 [32m++[m
+ frontend/src/api/users.ts             |  2 [32m+[m[31m-[m
+ frontend/src/pages/DashboardPage.tsx  |  5 [32m++[m[31m-[m
+ frontend/src/pages/InvitationPage.tsx | 79 [32m+++++++++++++++++++++++++++++[m[31m------[m
+ 7 files changed, 88 insertions(+), 18 deletions(-)
