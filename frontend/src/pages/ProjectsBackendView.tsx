@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import type { ApiWorkspaceMember } from '../api/users'
 import UserAvatar from '../components/UserAvatar'
+import TaskAssigneePicker from '../components/TaskAssigneePicker'
 import ProjectTaskBoard, { formatTaskDate, type ProjectTask, TaskPriorityBadge, taskPriorities, taskStatuses } from '../components/ProjectTaskBoard'
 import { getMemberDisplayName, getMemberInitials } from '../components/memberProfile'
 
@@ -470,18 +471,7 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
           </select>
           <label htmlFor="task-deadline">Deadline</label>
           <input id="task-deadline" name="due_date" type="date" defaultValue={editingTask?.due_date ?? ''} disabled={saving} />
-          <fieldset className="task-assignee-options" disabled={saving}>
-            <legend>Assignees</legend>
-            <div className="task-assignee-list">
-              {assignees.size === 0 && <span>No project members available</span>}
-              {Array.from(assignees, ([id, { name }]) => (
-                <label key={id}>
-                  <input type="checkbox" name="assignee_ids" value={id} defaultChecked={editingTask?.assignee_ids.includes(id)} />
-                  {name}
-                </label>
-              ))}
-            </div>
-          </fieldset>
+          <TaskAssigneePicker members={assignees} initialIds={editingTask?.assignee_ids} disabled={saving} />
           {confirmTaskDelete && <p role="status">Permanently delete this task?</p>}
           <div className="dialog-actions">
             {editingTask && (

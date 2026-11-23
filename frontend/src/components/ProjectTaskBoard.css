@@ -200,44 +200,76 @@
   outline: 2px solid var(--accent);
 }
 
-.project-task-dialog .task-assignee-options {
-  min-width: 0;
-  margin: 4px 0 0;
-  padding: 7px 10px;
-  border: 1px solid rgba(255, 255, 255, .13);
-  border-radius: 6px;
+.task-assignee-picker {
+  position: relative;
 }
 
-.task-assignee-options legend {
-  color: #d5d2da;
-  font-size: 10px;
-  font-weight: 600;
+.task-assignee-picker > span {
+  position: absolute;
+  top: 50%;
+  left: 11px;
+  transform: translateY(-50%);
+  color: var(--accent);
+  font-size: 16px;
+  pointer-events: none;
+}
+
+.project-task-dialog .task-assignee-picker select {
+  padding-left: 28px;
+  cursor: pointer;
+}
+
+.project-task-dialog .task-assignee-picker select:disabled {
+  opacity: .65;
+  cursor: default;
 }
 
 .task-assignee-list {
   display: grid;
   gap: 5px;
   max-height: 120px;
+  margin: 0;
+  padding: 0;
   overflow: auto;
+  list-style: none;
 }
 
-.project-task-dialog .task-assignee-list label {
+.task-assignee-list li {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 0;
-  padding: 2px;
+  padding: 4px 8px;
+  border: 1px solid rgba(255, 255, 255, .13);
+  border-radius: 6px;
+  font-size: 11px;
+  overflow-wrap: anywhere;
 }
 
-.project-task-dialog .task-assignee-list input {
-  width: 14px;
-  min-height: 14px;
-  margin: 0;
-  accent-color: var(--accent);
+.task-assignee-list .users-avatar {
+  width: 24px;
+  height: 24px;
 }
 
-.project-task-dialog .task-assignee-list input:focus-visible {
+.task-assignee-remove {
+  flex: 0 0 26px;
+  height: 26px;
+  margin-left: auto;
+  padding: 0;
+  border: 1px solid rgba(255, 215, 166, .26);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--accent);
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.task-assignee-remove:hover:not(:disabled) {
+  background: rgba(255, 215, 166, .10);
+}
+
+.task-assignee-remove:focus-visible {
   outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .project-task-dialog .dialog-actions {
