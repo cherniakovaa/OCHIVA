@@ -242,18 +242,14 @@ export default function TaskAttachments({
     <section className="task-attachments" aria-label="Task attachments">
       <div className="task-attachments__header">
         <h3>Attachments</h3>
-        <p>PNG, JPG, WebP, PDF, DOCX or TXT. Maximum 20 MiB.</p>
+        <p id={`task-attachment-formats-${taskId}`}>PNG, JPG, WebP, PDF, DOCX or TXT · Up to 20 MiB</p>
       </div>
 
       <div className="task-attachments__upload">
-        <label htmlFor={`task-attachment-file-${taskId}`}>
-          Choose a file
-        </label>
-
         <input
           ref={inputRef}
-          id={`task-attachment-file-${taskId}`}
           type="file"
+          hidden
           accept={ALLOWED_ATTACHMENT_EXTENSIONS.join(',')}
           disabled={busy}
           onChange={(event) => {
@@ -261,24 +257,32 @@ export default function TaskAttachments({
           }}
         />
 
-        {selectedFile && (
-          <p className="task-attachments__selection">
-            {selectedFile.name} ({formatFileSize(selectedFile.size)})
-          </p>
-        )}
-
         <button
+          className="button button-outline button-small"
           type="button"
-          onClick={() => void handleUpload()}
-          disabled={!selectedFile || busy}
+          aria-describedby={`task-attachment-formats-${taskId}`}
+          disabled={busy}
+          onClick={() => inputRef.current?.click()}
         >
-          {uploading ? 'Uploading...' : 'Upload file'}
+          {selectedFile ? 'Change file' : 'Choose file'}
         </button>
+        {selectedFile && (
+          <>
+            <p className="task-attachments__selection" role="status">
+              <span>{selectedFile.name}</span>
+              <span className="task-attachments__meta">{formatFileSize(selectedFile.size)}</span>
+            </p>
+            <button
+              className="button button-primary button-small"
+              type="button"
+              onClick={() => void handleUpload()}
+              disabled={busy}
+            >
+              {uploading ? 'Uploading…' : 'Upload file'}
+            </button>
+          </>
+        )}
       </div>
-
-      {uploading && (
-        <p role="status">Uploading your file...</p>
-      )}
 
       {actionError && (
         <p className="task-attachments__error" role="alert">
@@ -294,20 +298,20 @@ export default function TaskAttachments({
 
       <div className="task-attachments__list">
         {attachments === null && !loadError && (
-          <p role="status">Loading attachments...</p>
+          <p className="task-attachments__status" role="status">Loading attachments…</p>
         )}
 
         {loadError && (
           <div className="task-attachments__error" role="alert">
             <p>{loadError}</p>
-            <button type="button" onClick={refresh}>
+            <button className="button button-outline button-small" type="button" onClick={refresh}>
               Try again
             </button>
           </div>
         )}
 
         {attachments !== null && attachments.length === 0 && (
-          <p>No attachments yet.</p>
+          <p className="task-attachments__status">No attachments yet.</p>
         )}
 
         {attachments !== null && attachments.length > 0 && (
@@ -333,6 +337,7 @@ export default function TaskAttachments({
 
                   <div className="task-attachments__actions">
                     <button
+                      className="button button-outline button-small"
                       type="button"
                       disabled={busy}
                       onClick={() => void handleDownload(attachment)}
@@ -344,6 +349,7 @@ export default function TaskAttachments({
 
                     {canDelete && (
                       <button
+                        className="button button-danger button-small"
                         type="button"
                         disabled={busy}
                         onClick={() => void handleDelete(attachment)}

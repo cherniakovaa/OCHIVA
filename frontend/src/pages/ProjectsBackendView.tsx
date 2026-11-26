@@ -89,7 +89,10 @@ export default function ProjectsBackendView({ workspaceId, workspaceName }: { wo
   const [taskError, setTaskError] = useState('')
   const [taskMoveError, setTaskMoveError] = useState('')
   const [confirmTaskDelete, setConfirmTaskDelete] = useState(false)
+  const [taskDeleteError, setTaskDeleteError] = useState('')
+  const taskDeleteDialogRef = useRef<HTMLDialogElement>(null)
   const taskDialogRef = useRef<HTMLDialogElement>(null)
+  const tasksHeadingRef = useRef<HTMLHeadingElement>(null)
   const [memberToRemove, setMemberToRemove] = useState<Member | null>(null)
   const [memberError, setMemberError] = useState('')
   const removeMemberDialog = useRef<HTMLDialogElement>(null)
@@ -147,6 +150,11 @@ export default function ProjectsBackendView({ workspaceId, workspaceName }: { wo
     const dialog = taskDialogRef.current
     if (taskDialog && dialog && !dialog.open) dialog.showModal()
   }, [taskDialog])
+
+  useEffect(() => {
+    const dialog = taskDeleteDialogRef.current
+    if (confirmTaskDelete && dialog && !dialog.open) dialog.showModal()
+  }, [confirmTaskDelete])
 
   useEffect(() => {
     if (!taskDialog) return
@@ -232,12 +240,16 @@ export default function ProjectsBackendView({ workspaceId, workspaceName }: { wo
   }
 
   async function deleteTask() {
-    if (!projectId || tasks === null || !editingTask || saving) return
+    if (!projectId || tasks === null || !editingTask || !confirmTaskDelete || saving) return
+    const taskId = editingTask.id
     await mutate(async () => {
-      await api(`/projects/${projectId}/tasks/${editingTask.id}`, { method: 'DELETE' })
+      await api(`/projects/${projectId}/tasks/${taskId}`, { method: 'DELETE' })
+      taskDeleteDialogRef.current?.close()
       taskDialogRef.current?.close()
-      setTasks((rows) => rows?.filter((task) => task.id !== editingTask.id) ?? null)
-    }, setTaskError)
+      setTasks((rows) => rows?.filter((task) => task.id !== taskId) ?? null)
+      setNotice(`Task "${editingTask.title}" deleted.`)
+      requestAnimationFrame(() => tasksHeadingRef.current?.focus())
+    }, setTaskDeleteError)
   }
 
   function moveTask(taskId: number, status: ProjectTask['status']) {
@@ -491,7 +503,7 @@ export default function ProjectsBackendView({ workspaceId, workspaceName }: { wo
     </dialog>}
     <section className="project-detail-section" aria-labelledby="project-tasks-title">
       <header className="project-tasks-heading">
-        <h2 id="project-tasks-title">Tasks</h2>
+        <h2 ref={tasksHeadingRef} id="project-tasks-title" tabIndex={-1}>Tasks</h2>
       </header>
       {taskMoveError && <p className="project-error" role="alert">{taskMoveError}</p>}
       {tasks !== null && <ProjectTaskBoard tasks={tasks} assignees={assignees} onOpenTask={openTask}
@@ -694,6 +706,7 @@ export default function ProjectsBackendView({ workspaceId, workspaceName }: { wo
               )}
             </p>
             <div className="dialog-actions">
+              <button type="button" className="button button-danger" aria-haspopup="dialog" disabled={saving} onClick={() => setConfirmTaskDelete(true)}>Delete Task</button>
               <button type="button" className="button button-outline" onClick={() => taskDialogRef.current?.close()}>Close</button>
             </div>
           </>
@@ -713,26 +726,35 @@ export default function ProjectsBackendView({ workspaceId, workspaceName }: { wo
           <TaskAssigneePicker members={assignees} initialIds={editingTask?.assignee_ids} disabled={saving} />
           <label htmlFor="task-description">Description</label>
           <textarea id="task-description" name="description" maxLength={2000} defaultValue={editingTask?.description ?? ''} disabled={saving} />
-          {confirmTaskDelete && <p role="status">Permanently delete this task?</p>}
           <div className="dialog-actions">
             {editingTask && (
-              <button type="button" className="button button-danger" disabled={saving} onClick={() => {
-                if (confirmTaskDelete) void deleteTask()
-                else setConfirmTaskDelete(true)
-              }}>
-                {confirmTaskDelete ? 'Confirm delete' : 'Delete task'}
-              </button>
+              <button type="button" className="button button-danger" aria-haspopup="dialog" disabled={saving} onClick={() => setConfirmTaskDelete(true)}>Delete Task</button>
             )}
             <button type="button" className="button button-outline" disabled={saving} onClick={() => {
-              if (confirmTaskDelete) setConfirmTaskDelete(false)
-              else if (editingTask) {
+              if (editingTask) {
                 setTaskError('')
                 setTaskEditing(false)
               } else taskDialogRef.current?.close()
             }}>Cancel</button>
-            <button className="button button-primary" disabled={saving || confirmTaskDelete}>Save task</button>
+            <button className="button button-primary" disabled={saving}>Save task</button>
           </div>
         </form>}
+      </dialog>
+    )}
+    {taskDialog && confirmTaskDelete && editingTask && (
+      <dialog ref={taskDeleteDialogRef} className="project-dialog project-member-dialog project-confirmation"
+        aria-labelledby="task-delete-title" aria-describedby="task-delete-copy"
+        onCancel={(event) => { if (saving) event.preventDefault() }}
+        onClose={() => { setConfirmTaskDelete(false); setTaskDeleteError('') }}>
+        <h2 id="task-delete-title">Delete Task?</h2>
+        <p id="task-delete-copy">Are you sure you want to delete "{editingTask.title}"? This cannot be undone.</p>
+        {taskDeleteError && <p role="alert" className="project-error">{taskDeleteError}</p>}
+        <div className="dialog-actions">
+          <button type="button" className="button button-outline button-small" autoFocus disabled={saving} onClick={() => taskDeleteDialogRef.current?.close()}>Cancel</button>
+          <button type="button" className="button button-danger button-small" disabled={saving} onClick={() => void deleteTask()}>
+            {saving ? 'Deleting…' : 'Delete Task'}
+          </button>
+        </div>
       </dialog>
     )}
   </div>
