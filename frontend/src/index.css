@@ -935,6 +935,23 @@ textarea { border-radius: var(--control-radius-multiline); }
 }
 
 .calendar-detail-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.calendar-day-actions { margin-top: 12px; }
+.calendar-more-events { padding: 3px 4px; border: 0; background: transparent; cursor: pointer; text-align: left; }
+.calendar-more-events:hover { color: var(--accent); }
+.calendar-event > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.calendar-event.is-project { gap: 4px; color: #bbd5f0; background: #303e57; }
+.calendar-project-icon { flex: 0 0 12px; width: 12px; height: 12px; }
+.calendar-event.is-project.is-soon .calendar-project-icon { color: #e2d18a; }
+.calendar-event.is-project.is-overdue .calendar-project-icon { color: #f0a0a8; }
+.calendar-event-label.is-project, .dashboard-calendar-event-date.is-project { color: #bbd5f0; }
+.calendar-legend-dot.is-project, .dashboard-calendar-event-dot.is-project { background: #9bbce6; }
+.calendar-event.is-inactive { color: #b5b4be; background: #3a3945; }
+.calendar-event-label.is-inactive { color: #b5b4be; }
+.calendar-event.is-inactive i, .calendar-legend-dot.is-inactive { background: #a4a2af; }
+.calendar-details-panel h2, .calendar-details-panel dd { overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .calendar-details-panel .calendar-event:not(.is-meeting) { justify-content: flex-start; font-size: 11px; }
+}
 
 .sidebar-profile { position: relative; }
 .profile-account-menu { position: absolute; z-index: 30; right: 5px; bottom: calc(100% - 4px); width: 190px; display: grid; gap: 3px; padding: 7px; border: 1px solid var(--line); border-radius: var(--radius-dropdown); background: #30303c; box-shadow: 0 14px 36px rgba(0,0,0,.34); }
