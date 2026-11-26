@@ -8,6 +8,7 @@ import {
   getWorkspaceSettings,
   updateCurrentUser,
   updateUserPreferences,
+  workspacePositionLabel,
   updateWorkspaceSettings,
   cancelEmailChange,
   confirmEmailChange,
@@ -148,14 +149,14 @@ function WorkspaceGeneral({ workspaceId, workspaceName, onWorkspaceUpdated }: Pi
   if (!workspace) return <SettingsMessage error={error || 'Workspace is unavailable.'} />
   const isAdmin = workspace.current_user_role === 'Admin'
   return <>
-    <SettingsSectionHeading kicker="WORKSPACE" title="General" description="View the current Workspace details and manage its name." />
+    <SettingsSectionHeading title="General" description="View the current Workspace details and manage its name." />
     {error && <p className="settings-feedback is-error" role="alert">{error}</p>}{success && <p className="settings-feedback is-success" role="status">{success}</p>}
     <form className="settings-form" onSubmit={(event) => void save(event)}>
       <label className="settings-field"><span>Workspace name</span><input value={name} maxLength={100} required disabled={!isAdmin || busy} onChange={(event) => setName(event.currentTarget.value)} /></label>
       <section className="settings-metadata">
         <h3>Workspace information</h3>
         <dl>
-          <MetadataRow label="Your role" value={workspace.current_user_role} />
+          <MetadataRow label="Your position" value={workspacePositionLabel({ role: workspace.current_user_role, qualification: workspace.current_user_qualification })} />
           <MetadataRow label="Created" value={new Date(workspace.created_at).toLocaleDateString()} />
         </dl>
       </section>
@@ -180,7 +181,7 @@ function WorkspaceMembers({ workspaceId }: { workspaceId?: number }) {
   if (error) return <SettingsMessage error={error} />
   if (!workspace) return <p role="status">Loading Workspace members…</p>
   return <>
-    <SettingsSectionHeading kicker="WORKSPACE" title="Members & Invitations" description="Review membership totals and use the existing Users module for management." />
+    <SettingsSectionHeading title="Members & Invitations" description="Review membership totals and use the existing Users module for management." />
     <div className="settings-stat-grid"><Stat label="Total members" value={workspace.member_count} /><Stat label="Admins" value={workspace.admin_count} /><Stat label="Members" value={workspace.regular_member_count} />{workspace.pending_invitation_count !== null && <Stat label="Pending invitations" value={workspace.pending_invitation_count} />}</div>
     <p className="settings-note">{workspace.current_user_role === 'Admin' ? 'Manage members and invitations from the existing Users page.' : 'Workspace membership details are visible to you. Only Admins can manage members and invitations.'}</p>
     <div className="settings-actions"><Link className="button button-primary" to="/users">Manage Users</Link>{workspace.current_user_role === 'Admin' && <Link className="button button-outline" to="/users?tab=invitations">View Invitations</Link>}</div>
@@ -189,9 +190,9 @@ function WorkspaceMembers({ workspaceId }: { workspaceId?: number }) {
 
 function WorkspaceRoles() {
   return <>
-    <SettingsSectionHeading kicker="WORKSPACE" title="Roles & Permissions" description="Workspace roles apply only to this Workspace. Project access remains separate." />
+    <SettingsSectionHeading title="Roles & Permissions" description="Workspace roles apply only to this Workspace. Project access remains separate." />
     <div className="settings-role-card"><h3>Workspace Admin</h3><p>Manages Workspace information, settings, members, and invitations.</p></div>
-    <div className="settings-role-card"><h3>Workspace Member</h3><p>Participates in the Workspace and can access only projects where they are explicitly assigned. Members cannot change Workspace administration settings.</p></div>
+    <div className="settings-role-card"><h3>Project Manager, Employee and Tester</h3><p>Can access projects where they are explicitly assigned. Employee and Tester qualifications describe their position in this Workspace.</p></div>
     <p className="settings-note">Project roles (PM, Employee, and Tester) belong to project memberships and are managed separately.</p>
     <div className="settings-actions"><Link className="button button-outline" to="/users">Manage Workspace roles</Link></div>
   </>
@@ -517,8 +518,8 @@ function Notifications() {
   </>
 }
 
-function SettingsSectionHeading({ kicker, title, description }: { kicker: string; title: string; description: string }) {
-  return <header className="settings-section-heading"><span className="eyebrow">{kicker}</span><h2>{title}</h2><p>{description}</p></header>
+function SettingsSectionHeading({ kicker, title, description }: { kicker?: string; title: string; description: string }) {
+  return <header className="settings-section-heading">{kicker && <span className="eyebrow">{kicker}</span>}<h2>{title}</h2><p>{description}</p></header>
 }
 function SettingsMessage({ error }: { error: string }) { return <div className="settings-feedback is-error" role="alert">{error}</div> }
 function MetadataRow({ label, value }: { label: string; value: string }) {

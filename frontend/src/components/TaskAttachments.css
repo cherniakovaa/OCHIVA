@@ -1,0 +1,144 @@
+.task-attachments {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  padding-top: 16px;
+  border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+}
+
+.task-attachments__header h3 {
+  margin: 0 0 6px;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.task-attachments__header p {
+  margin: 0;
+  font-size: 0.875rem;
+  opacity: 0.75;
+}
+
+.task-attachments__upload {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.task-attachments__upload label {
+  font-weight: 500;
+  font-size: 0.9rem;
+}
+
+.task-attachments__upload input[type="file"] {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  font: inherit;
+}
+
+.task-attachments__selection {
+  margin: 0;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.task-attachments button {
+  width: fit-content;
+  max-width: 100%;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.task-attachments button:hover:not(:disabled) {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.task-attachments button:focus-visible,
+.task-attachments input:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+.task-attachments button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.task-attachments__error,
+.task-attachments__success {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.task-attachments__error {
+  color: var(--error-color, #c0392b);
+  border: 1px solid currentColor;
+}
+
+.task-attachments__success {
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+}
+
+.task-attachments__error p {
+  margin: 0 0 8px;
+}
+
+.task-attachments__list ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.task-attachments__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+  border-radius: 10px;
+}
+
+.task-attachments__file {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.task-attachments__filename {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.task-attachments__meta {
+  font-size: 0.8rem;
+  opacity: 0.7;
+}
+
+.task-attachments__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 600px) {
+  .task-attachments__item {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .task-attachments__actions {
+    flex-shrink: 1;
+  }
+}

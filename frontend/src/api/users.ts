@@ -20,7 +20,18 @@ export interface ApiWorkspace {
 
 export interface ApiWorkspaceMembership {
   workspace: ApiWorkspace
-  role: string
+  role: WorkspaceRole
+  qualification?: string | null
+}
+
+export type InviteRole = 'PM' | 'Employee' | 'Tester'
+export type WorkspaceRole = 'Admin' | InviteRole
+export type QualifiedRole = 'Employee' | 'Tester'
+export type WorkspacePosition<T extends WorkspaceRole = WorkspaceRole> = { role: T; qualification?: string | null }
+export type QualificationCatalog = Record<QualifiedRole, string[]>
+
+export function workspacePositionLabel({ role, qualification }: WorkspacePosition) {
+  return qualification || (role === 'PM' ? 'Project Manager' : role)
 }
 
 export interface ApiWorkspaceMember {
@@ -30,7 +41,8 @@ export interface ApiWorkspaceMember {
   first_name: string | null
   last_name: string | null
   email: string
-  role: 'Admin' | 'Member'
+  role: WorkspaceRole
+  qualification?: string | null
   joined_at: string
   last_login_at: string | null
   avatar_url?: string | null
@@ -41,6 +53,8 @@ export interface ApiInvitation {
   id: number
   workspace_id: number
   email: string
+  role: InviteRole
+  qualification?: string | null
   status: string
   created_at: string
   expires_at: string
@@ -54,7 +68,8 @@ export interface ApiWorkspaceStats {
 }
 
 export interface ApiWorkspaceSettings extends ApiWorkspace {
-  current_user_role: 'Admin' | 'Member'
+  current_user_role: WorkspaceRole
+  current_user_qualification?: string | null
   member_count: number
   admin_count: number
   regular_member_count: number
@@ -241,9 +256,9 @@ export function getWorkspaceMember(workspaceId: number, memberId: number, token:
   return request<ApiWorkspaceMember>(`/api/workspaces/${workspaceId}/members/${memberId}`, token)
 }
 
-export function updateWorkspaceMemberRole(workspaceId: number, memberId: number, role: 'Admin' | 'Member', token: string) {
+export function updateWorkspaceMemberRole(workspaceId: number, memberId: number, position: WorkspacePosition, token: string) {
   return request<ApiWorkspaceMember>(`/api/workspaces/${workspaceId}/members/${memberId}/role`, token, {
-    method: 'PATCH', body: JSON.stringify({ role }),
+    method: 'PATCH', body: JSON.stringify(position),
   })
 }
 
@@ -259,9 +274,19 @@ export function getWorkspaceInvitations(workspaceId: number, token: string, sign
   return request<ApiInvitation[]>(`/api/workspaces/${workspaceId}/invitations`, token, { signal })
 }
 
-export function createWorkspaceInvitation(workspaceId: number, email: string, token: string) {
+export function getWorkspaceQualifications(workspaceId: number, token: string, signal?: AbortSignal) {
+  return request<QualificationCatalog>(`/api/workspaces/${workspaceId}/qualifications`, token, { signal })
+}
+
+export function createWorkspaceQualification(workspaceId: number, role: QualifiedRole, name: string, token: string) {
+  return request<string>(`/api/workspaces/${workspaceId}/qualifications`, token, {
+    method: 'POST', body: JSON.stringify({ role, name }),
+  })
+}
+
+export function createWorkspaceInvitation(workspaceId: number, email: string, position: WorkspacePosition<InviteRole>, token: string) {
   return request<ApiInvitation & { email_sent: boolean }>(`/api/workspaces/${workspaceId}/invitations`, token, {
-    method: 'POST', body: JSON.stringify({ email }),
+    method: 'POST', body: JSON.stringify({ email, ...position }),
   })
 }
 
@@ -270,7 +295,7 @@ export function revokeWorkspaceInvitation(workspaceId: number, invitationId: num
 }
 
 export function validateInvitation(invitationToken: string) {
-  return request<{ workspace_id: number; workspace_name: string; email: string; expires_at: string; status: string }>(`/api/invitations/${encodeURIComponent(invitationToken)}`)
+  return request<Pick<ApiInvitation, 'workspace_id' | 'email' | 'role' | 'qualification' | 'expires_at' | 'status'> & { workspace_name: string }>(`/api/invitations/${encodeURIComponent(invitationToken)}`)
 }
 
 export function acceptInvitation(invitationToken: string, token: string) {

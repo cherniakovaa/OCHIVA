@@ -233,7 +233,10 @@ def register_with_invitation(
         db.add(personal_workspace)
         db.flush()
         db.add(WorkspaceMember(workspace_id=personal_workspace.id, user_id=user.id, role="Admin"))
-        db.add(WorkspaceMember(workspace_id=invitation.workspace_id, user_id=user.id, role="Member"))
+        db.add(WorkspaceMember(
+            workspace_id=invitation.workspace_id, user_id=user.id,
+            role=invitation.role, qualification=invitation.qualification,
+        ))
         invitation.status = "Accepted"
         invitation.accepted_at = datetime.utcnow()
         access_token = create_access_token(user.id)

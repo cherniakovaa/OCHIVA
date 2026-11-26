@@ -1,14 +1,35 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
-import type { ApiWorkspaceMember } from '../api/users'
+import { useLocation, useNavigate, useParams } from 'react-router'
+import { workspacePositionLabel, type ApiWorkspaceMember } from '../api/users'
 import UserAvatar from '../components/UserAvatar'
+import DatePicker from '../components/DatePicker'
+import { getDateKey } from '../features/calendar/calendarUtils'
 import TaskAssigneePicker from '../components/TaskAssigneePicker'
-import ProjectTaskBoard, { formatTaskDate, type ProjectTask, TaskPriorityBadge, taskPriorities, taskStatusOptions } from '../components/ProjectTaskBoard'
+import TaskAttachments from '../components/TaskAttachments'
+import '../components/TaskAttachments.css'
+import ProjectTaskBoard, { canMoveTaskTo, formatTaskDate, type ProjectTask, TaskPriorityBadge, taskPriorities, taskStatuses, taskStatusOptions } from '../components/ProjectTaskBoard'
 import { getMemberDisplayName, getMemberInitials } from '../components/memberProfile'
 
 type ProjectProgress = { progress: number; total_tasks: number; completed_tasks: number }
 type Project = ProjectProgress & { id: number; workspace_id: number; created_by: number; name: string; description: string | null; status: string; deadline: string | null; archived: boolean }
 type Member = { id: number; project_id: number; user_id: number; username: string; role: string }
+
+const projectStatuses = ['In progress', 'On hold', 'Completed'] as const
+function displayProjectStatus(project: Project, today: string) {
+  return project.status === 'In progress' && project.deadline && project.deadline < today ? 'Overdue' : project.status
+}
+type ProjectChanges = Partial<Pick<Project, 'name' | 'description' | 'status' | 'deadline' | 'archived'>>
+type ProjectAction = 'archive' | 'restore' | 'delete'
+
+function ProjectIcon({ name }: { name: 'edit' | 'archive' | 'restore' | 'delete' }) {
+  const paths = {
+    edit: 'm14 6 4 4M4 20l1-5L16 4a2.8 2.8 0 0 1 4 4L9 19l-5 1Z',
+    archive: 'M3 4h18v5H3zM5 9v11h14V9m-9 4h4',
+    restore: 'M3 4h18v5H3zM5 9v11h14V9m-7 8v-5m-2 2 2-2 2 2',
+    delete: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7',
+  }
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]} /></svg>
+}
 
 function ProjectProgressIndicator({ progress, completed_tasks, total_tasks }: ProjectProgress) {
   return (
@@ -20,7 +41,8 @@ function ProjectProgressIndicator({ progress, completed_tasks, total_tasks }: Pr
   )
 }
 
-const apiBase = `${import.meta.env.VITE_API_URL ?? 'http://localhost:8000'}/api`
+const apiRoot = (import.meta.env.VITE_API_URL ?? 'http://localhost:8000').replace(/\/+$/, '').replace(/\/api$/, '');
+const apiBase = `${apiRoot}/api`;
 async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = localStorage.getItem('access_token')
   const response = await fetch(`${apiBase}${path}`, {
@@ -36,9 +58,11 @@ async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   return response.status === 204 ? undefined as T : response.json() as Promise<T>
 }
 
-export default function ProjectsBackendView({ workspaceId }: { workspaceId: number }) {
+export default function ProjectsBackendView({ workspaceId, workspaceName }: { workspaceId: number; workspaceName: string }) {
   const { projectId } = useParams()
   const navigate = useNavigate()
+  const { state } = useLocation()
+  const [notice, setNotice] = useState(() => (state as { projectNotice?: string } | null)?.projectNotice ?? '')
   const [projects, setProjects] = useState<Project[]>([])
   const [tasks, setTasks] = useState<ProjectTask[] | null>(null)
   const [members, setMembers] = useState<Member[]>([])
@@ -49,12 +73,21 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [showArchived, setShowArchived] = useState(false)
+  const [today, setToday] = useState(() => getDateKey(new Date()))
   const [projectDialog, setProjectDialog] = useState(false)
   const [taskDialog, setTaskDialog] = useState(false)
-  const [editingProject, setEditingProject] = useState<Project | null>(null)
+  const [initialTaskStatus, setInitialTaskStatus] = useState<ProjectTask['status']>('New')
+  const [projectEdit, setProjectEdit] = useState<'name' | 'description' | null>(null)
+  const [projectAction, setProjectAction] = useState<ProjectAction | null>(null)
+  const [projectError, setProjectError] = useState('')
+  const confirmationRef = useRef<HTMLDialogElement>(null)
+  const projectEditRef = useRef<HTMLDialogElement>(null)
+  const nameEditButton = useRef<HTMLButtonElement>(null)
+  const descriptionEditButton = useRef<HTMLButtonElement>(null)
   const [editingTask, setEditingTask] = useState<ProjectTask | null>(null)
   const [taskEditing, setTaskEditing] = useState(false)
   const [taskError, setTaskError] = useState('')
+  const [taskMoveError, setTaskMoveError] = useState('')
   const [confirmTaskDelete, setConfirmTaskDelete] = useState(false)
   const taskDialogRef = useRef<HTMLDialogElement>(null)
   const [memberToRemove, setMemberToRemove] = useState<Member | null>(null)
@@ -82,10 +115,10 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
         const [taskResult, memberResult] = await Promise.allSettled([
           api<ProjectTask[]>(`/projects/${projectId}/tasks`), api<Member[]>(`/projects/${projectId}/members`),
         ])
-        if (taskResult.status === 'fulfilled') setTasks(taskResult.value)
         setMembers(memberResult.status === 'fulfilled' ? memberResult.value : [])
         if (memberResult.status === 'rejected') throw memberResult.reason
         if (taskResult.status === 'rejected') throw taskResult.reason
+        setTasks(taskResult.value)
       } else {
         setMembers([])
       }
@@ -97,6 +130,18 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
   }
 
   useEffect(() => { void refresh() }, [workspaceId, projectId])
+
+  useEffect(() => {
+    let timer: number
+    function updateToday() {
+      const now = new Date()
+      setToday(getDateKey(now))
+      const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
+      timer = window.setTimeout(updateToday, midnight.getTime() - now.getTime())
+    }
+    updateToday()
+    return () => window.clearTimeout(timer)
+  }, [])
 
   useEffect(() => {
     const dialog = taskDialogRef.current
@@ -113,23 +158,32 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
     if (memberToRemove && dialog && !dialog.open) dialog.showModal()
   }, [memberToRemove])
 
-  async function saveProject(event: FormEvent<HTMLFormElement>) {
+  useEffect(() => {
+    const dialog = confirmationRef.current
+    if (projectAction && dialog && !dialog.open) dialog.showModal()
+  }, [projectAction])
+
+  useEffect(() => {
+    const dialog = projectEditRef.current
+    if (projectEdit && dialog && !dialog.open) dialog.showModal()
+  }, [projectEdit])
+
+  async function createProject(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
     const owner = form.get('owner_user_id')
     const payload = { name: String(form.get('name')).trim(), description: String(form.get('description') ?? '').trim() || null,
       status: String(form.get('status')), deadline: String(form.get('deadline') ?? '') || null,
-      ...(editingProject ? {} : { workspace_id: workspaceId, owner_user_id: owner ? Number(owner) : null }) }
+      workspace_id: workspaceId, owner_user_id: owner ? Number(owner) : null }
     await mutate(async () => {
-      if (editingProject) await api(`/projects/${editingProject.id}`, { method: 'PATCH', body: JSON.stringify(payload) })
-      else await api('/projects', { method: 'POST', body: JSON.stringify(payload) })
-      setProjectDialog(false); setEditingProject(null); await refresh()
+      await api('/projects', { method: 'POST', body: JSON.stringify(payload) })
+      setProjectDialog(false); await refresh()
     })
   }
 
   async function saveTask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!projectId || tasks === null || saving) return
+    if (!projectId || tasks === null || saving || (!editingTask && !canCreateTask)) return
     const form = new FormData(event.currentTarget)
     const title = String(form.get('title')).trim()
     if (!title) {
@@ -137,7 +191,7 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
       return
     }
     const status = String(form.get('status'))
-    if (!taskStatusOptions(editingTask?.status).some((option) => option === status)) {
+    if (!availableTaskStatuses.some((option) => option === status)) {
       setTaskError('Choose an available status.')
       return
     }
@@ -167,7 +221,9 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
     }, setTaskError)
   }
 
-  function openTask(task: ProjectTask | null) {
+  function openTask(task: ProjectTask | null, status: ProjectTask['status'] = 'New') {
+    if (!task && !canCreateTask) return
+    setInitialTaskStatus(status)
     setTaskError('')
     setConfirmTaskDelete(false)
     setEditingTask(task)
@@ -184,6 +240,18 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
     }, setTaskError)
   }
 
+  function moveTask(taskId: number, status: ProjectTask['status']) {
+    const task = tasks?.find((row) => row.id === taskId)
+    if (!projectId || saving || !task || !canMoveTaskTo(task.status, status)) return
+    void mutate(async () => {
+      const updated = await api<ProjectTask>(`/projects/${projectId}/tasks/${taskId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      })
+      setTasks((rows) => rows?.map((row) => row.id === updated.id ? updated : row) ?? null)
+    }, setTaskMoveError)
+  }
+
   async function mutate(operation: () => Promise<void>, reportError = setError) {
     setSaving(true); reportError('')
     try { await operation() } catch (reason) { reportError(reason instanceof Error ? reason.message : 'Request failed') }
@@ -196,29 +264,33 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
   if (loading) return <section className="panel project-empty-state" aria-live="polite"><p>Loading projects…</p></section>
 
   if (!projectId) return <div className="projects-page">
-    <div className="projects-heading"><div><span className="eyebrow">WORKSPACE</span><h1>Projects</h1></div></div>
-    <div className="project-toolbar"><div /><div className="project-toolbar-actions">
-      <button className="button button-outline archived-toggle" type="button" onClick={() => setShowArchived((value) => !value)}>{showArchived ? 'Back to projects' : 'Archived'}</button>
-      <button className="button button-primary" type="button" onClick={() => { setEditingProject(null); setProjectDialog(true) }}>Create a project</button>
-    </div></div>
+    <div><span className="eyebrow projects-workspace-name">{workspaceName}</span></div>
+    <header className="projects-heading">
+      <h1>Projects</h1>
+      <div className="project-toolbar-actions">
+        <button className="button button-outline archived-toggle" type="button" onClick={() => setShowArchived((value) => !value)}>{showArchived ? 'Back to projects' : 'Archived'}</button>
+        <button className="button button-primary" type="button" onClick={() => setProjectDialog(true)}>Create a project</button>
+      </div>
+    </header>
     {error && <p role="alert" className="project-error">{error}</p>}
+    {notice && <p role="status" className="project-notice">{notice}</p>}
     {visibleProjects.length ? <div className="project-card-grid">{visibleProjects.map((item) => <article className="panel project-card" key={item.id}>
       <button className="project-card-overlay" type="button" aria-label={`Open project ${item.name}`} onClick={() => navigate(`/projects/${item.id}`)} />
       <div className="project-card-heading"><div className="project-open-link"><h2>{item.name}</h2><span>Open project</span></div>
-        <span className={`project-detail-status status-${item.status.toLowerCase().replace(' ', '-')}`}>{item.status}</span></div>
+        <span className="project-detail-status status-control" data-status={displayProjectStatus(item, today)}>{displayProjectStatus(item, today)}</span></div>
       <ProjectProgressIndicator {...item} />
       <div className="project-card-footer"><div><span>Deadline</span><strong>{item.deadline || 'Not set'}</strong></div>
       </div></article>)}</div> : <section className="panel project-empty-state"><h2>{showArchived ? 'No archived projects' : 'No projects yet'}</h2><p>Create a project to start tracking its work.</p></section>}
-    {projectDialog && <div className="dialog-backdrop"><section className="project-dialog" role="dialog" aria-modal="true"><h2>{editingProject ? 'Edit project' : 'Create a project'}</h2>
-      <form onSubmit={(event) => void saveProject(event)}><label>Project name</label><input name="name" required maxLength={100} defaultValue={editingProject?.name ?? ''} />
+    {projectDialog && <div className="dialog-backdrop"><section className="project-dialog" role="dialog" aria-modal="true"><h2>Create a project</h2>
+      <form onSubmit={(event) => void createProject(event)}><label>Project name</label><input name="name" required maxLength={100} />
         <label htmlFor="new-project-owner">Head of project</label>
         <select className="project-select" id="new-project-owner" name="owner_user_id" required={!isWorkspaceAdmin} defaultValue="">
           {isWorkspaceAdmin ? <option value="">Assign to me by default</option> : <option value="" disabled>Select head of project</option>}
-          {workspaceUsers.map((user) => <option key={user.user_id} value={user.user_id}>{getMemberDisplayName(user)}{user.user_id === currentUserId ? ' (you)' : ''}</option>)}
+          {workspaceUsers.map((user) => <option key={user.user_id} value={user.user_id}>{getMemberDisplayName(user)} · {workspacePositionLabel(user)}{user.user_id === currentUserId ? ' (you)' : ''}</option>)}
         </select>
-        <label>Status</label><select className="project-select" name="status" defaultValue={editingProject?.status ?? 'In progress'}><option>In progress</option><option>On hold</option><option>Completed</option></select>
-        <label>Deadline</label><input name="deadline" type="date" defaultValue={editingProject?.deadline ?? ''} />
-        <label htmlFor="new-project-description">Description</label><textarea id="new-project-description" name="description" defaultValue={editingProject?.description ?? ''} />
+        <label>Status</label><select className="project-select status-control" name="status" defaultValue={projectStatuses[0]}>{projectStatuses.map((status) => <option key={status} value={status}>{status}</option>)}</select>
+        <DatePicker name="deadline" disabled={saving} />
+        <label htmlFor="new-project-description">Description</label><textarea id="new-project-description" name="description" />
         <div className="dialog-actions"><button type="button" className="button button-outline" onClick={() => setProjectDialog(false)}>Cancel</button><button className="button button-primary" disabled={saving}>{saving ? 'Saving…' : 'Save'}</button></div></form></section></div>}
   </div>
 
@@ -232,8 +304,11 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
   const currentRole = members.find((member) => member.user_id === currentUserId)?.role.toLowerCase()
   const canManageProject = currentRole === 'owner' || currentRole === 'pm'
   const canManageMembers = canManageProject
+  const canAddMembers = canManageMembers || Boolean(currentRole && isWorkspaceAdmin)
   const canManageRoles = currentRole === 'owner'
   const canDeleteProject = currentRole === 'owner'
+  const canCreateTask = currentRole === 'owner' || Boolean(currentRole && isWorkspaceAdmin)
+  const availableTaskStatuses = editingTask ? taskStatusOptions(editingTask.status) : taskStatuses
   const owner = members.find((member) => member.role.toLowerCase() === 'owner')
   const orderedMembers = owner ? [owner, ...members.filter((member) => member.id !== owner.id)] : members
   const projectMemberIds = new Set(members.map((member) => member.user_id))
@@ -242,6 +317,7 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
     const profile = workspaceProfiles.get(member.user_id)
     return [member.user_id, {
       name: getMemberDisplayName(profile ?? member),
+      position: profile ? workspacePositionLabel(profile) : undefined,
       avatarUrl: profile?.avatar_url,
       cacheKey: `${member.user_id}:${profile?.updated_at}`,
     }] as const
@@ -251,7 +327,7 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
 
   async function addMember(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!selectedMember || !canManageMembers || saving) return
+    if (!selectedMember || !canAddMembers || saving) return
     const role = new FormData(event.currentTarget).get('role')
     await mutate(async () => {
       await api(`/projects/${projectId}/members`, {
@@ -272,30 +348,160 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
       await refresh()
     }, setMemberError)
   }
+  const currentProject = project
+  const archiveAction = project.archived ? 'restore' : 'archive'
+  const archiveLabel = project.archived ? 'Restore project' : 'Archive project'
+  const displayedStatus = displayProjectStatus(project, today)
+
+  async function patchProject(changes: ProjectChanges) {
+    const updated = await api<Project>(`/projects/${currentProject.id}`, { method: 'PATCH', body: JSON.stringify(changes) })
+    setProjects((rows) => rows.map((row) => row.id === updated.id ? updated : row))
+  }
+
+  function changeProject(changes: ProjectChanges) {
+    if (!canManageProject || saving) return
+    setNotice('')
+    void mutate(() => patchProject(changes), setProjectError)
+  }
+
+  function closeProjectEdit(field: 'name' | 'description') {
+    setProjectEdit(null)
+    setProjectError('')
+    requestAnimationFrame(() => (field === 'name' ? nameEditButton : descriptionEditButton).current?.focus())
+  }
+
+  function saveProjectEdit(event: FormEvent<HTMLFormElement>, field: 'name' | 'description') {
+    event.preventDefault()
+    if (!canManageProject || saving) return
+    const value = String(new FormData(event.currentTarget).get(field) ?? '')
+    if (field === 'name' && !value.trim()) {
+      setProjectError('Enter a project name.')
+      return
+    }
+    const changes = field === 'name' ? { name: value.trim() } : { description: value.trim() ? value : null }
+    setNotice('')
+    void mutate(async () => {
+      await patchProject(changes)
+      projectEditRef.current?.close()
+    }, setProjectError)
+  }
+
+  function confirmProjectAction() {
+    if (saving || !projectAction || (projectAction === 'delete' ? !canDeleteProject : !canManageProject)) return
+    const action = projectAction
+    void mutate(async () => {
+      if (action === 'delete') {
+        await api(`/projects/${currentProject.id}`, { method: 'DELETE' })
+        confirmationRef.current?.close()
+        navigate('/projects', { replace: true, state: { projectNotice: `Project "${currentProject.name}" deleted.` } })
+      } else {
+        await patchProject({ archived: action === 'archive' })
+        setNotice(action === 'archive' ? 'Project archived.' : 'Project restored.')
+        confirmationRef.current?.close()
+      }
+    }, setProjectError)
+  }
+
+  function editProjectField(field: 'name' | 'description') {
+    setProjectError('')
+    setProjectEdit(field)
+  }
+
+  function requestProjectAction(action: ProjectAction) {
+    setProjectError('')
+    setProjectAction(action)
+  }
+
   return <div className="project-detail-page"><button className="project-back-button" onClick={() => navigate('/projects')}>← All projects</button>
     {error && <p role="alert" className="project-error">{error}</p>}
+    {projectError && !projectAction && !projectEdit && <p role="alert" className="project-error">{projectError}</p>}
+    {notice && <p role="status" className="project-notice">{notice}</p>}
     <header className="project-detail-heading">
-      <h1>{project.name}</h1>
-      <div className="project-detail-actions">{canManageProject && <><button className="button button-outline" onClick={() => { setEditingProject(project); setProjectDialog(true) }}>Edit project</button>
-        <button className="button button-outline" onClick={() => void mutate(async () => { await api(`/projects/${project.id}`, { method: 'PATCH', body: JSON.stringify({ archived: !project.archived }) }); await refresh() })}>{project.archived ? 'Restore' : 'Archive'}</button></>}
-        {canDeleteProject && <button className="button button-danger" onClick={() => void mutate(async () => { await api(`/projects/${project.id}`, { method: 'DELETE' }); navigate('/projects') })}>Delete</button>}</div>
+      <div className="project-title">
+        <h1>{project.name}</h1>
+        {canManageProject && <button ref={nameEditButton} type="button" className="icon-button" aria-label="Edit project name" title="Edit project name" aria-haspopup="dialog" disabled={saving} onClick={() => editProjectField('name')}><ProjectIcon name="edit" /></button>}
+      </div>
+      {(canManageProject || canDeleteProject) && <div className="project-detail-actions">
+        {canManageProject && <button type="button" className="icon-button" aria-label={archiveLabel} title={archiveLabel} disabled={saving} onClick={() => requestProjectAction(archiveAction)}><ProjectIcon name={archiveAction} /></button>}
+        {canDeleteProject && <button type="button" className="icon-button project-delete-icon" aria-label="Delete project" title="Delete project" disabled={saving} onClick={() => requestProjectAction('delete')}><ProjectIcon name="delete" /></button>}
+      </div>}
     </header>
-    <div className="panel project-detail-card">
-      {project.description && <p className="project-detail-description">{project.description}</p>}
-      <div className="project-detail-meta"><span className="project-detail-status">{project.status}</span><span>Deadline: {project.deadline ?? 'Not set'}</span>{project.archived && <span>Archived</span>}</div>
+    <div className="panel project-detail-card" aria-busy={saving}>
+      <div className="project-detail-fields">
+        <div className="project-detail-field">
+          {canManageProject ? <>
+            <label htmlFor="detail-project-status">Status</label>
+            <select id="detail-project-status" className="project-select status-control" data-status={displayedStatus} value={displayedStatus} disabled={saving} onChange={(event) => {
+              const status = projectStatuses.find((option) => option === event.currentTarget.value)
+              if (status && status !== project.status) changeProject({ status })
+            }}>
+              {displayedStatus === 'Overdue' && <option value="Overdue" disabled hidden>Overdue</option>}
+              {projectStatuses.map((status) => <option key={status} value={status}>{status}</option>)}
+            </select>
+          </> : <><span>Status</span><span className="project-detail-status status-control" data-status={displayedStatus}>{displayedStatus}</span></>}
+        </div>
+        <div className="project-detail-field">
+          {canManageProject ? <>
+            <DatePicker value={project.deadline} disabled={saving} onChange={(deadline) => changeProject({ deadline })} />
+          </> : <><span>Deadline</span>{project.deadline ? <time dateTime={project.deadline}>{formatTaskDate(project.deadline)}</time> : <span>No deadline set</span>}</>}
+        </div>
+        {project.archived && <span className="project-archived-label">Archived</span>}
+      </div>
+      <div className="project-description-heading">
+        <h2>Description</h2>
+        {canManageProject && <button ref={descriptionEditButton} type="button" className="icon-button" aria-label="Edit project description" title="Edit project description" aria-haspopup="dialog" disabled={saving} onClick={() => editProjectField('description')}><ProjectIcon name="edit" /></button>}
+      </div>
+      <p className="project-detail-description">{project.description || 'No description provided.'}</p>
       <ProjectProgressIndicator {...projectProgress} />
     </div>
+    {canManageProject && projectEdit && <dialog ref={projectEditRef} className="project-dialog project-member-dialog project-edit-dialog"
+      aria-labelledby="project-edit-title"
+      onCancel={(event) => { if (saving) event.preventDefault() }}
+      onClose={() => closeProjectEdit(projectEdit)}>
+      <h2 id="project-edit-title">{projectEdit === 'name' ? 'Edit project name' : 'Edit project description'}</h2>
+      <form onSubmit={(event) => saveProjectEdit(event, projectEdit)}>
+        {projectEdit === 'name'
+          ? <input name="name" aria-label="Project name" required maxLength={100} defaultValue={project.name} autoFocus readOnly={saving} />
+          : <textarea name="description" aria-label="Project description" maxLength={2000} rows={4} defaultValue={project.description ?? ''} autoFocus readOnly={saving} />}
+        {projectError && <p role="alert" className="project-error">{projectError}</p>}
+        <div className="dialog-actions">
+          <button type="button" className="button button-outline button-small" disabled={saving} onClick={() => projectEditRef.current?.close()}>Cancel</button>
+          <button type="submit" className="button button-primary button-small" disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
+        </div>
+      </form>
+    </dialog>}
+    {projectAction && <dialog ref={confirmationRef} className="project-dialog project-member-dialog project-confirmation"
+      aria-labelledby="project-confirmation-title" aria-describedby="project-confirmation-copy"
+      onCancel={(event) => { if (saving) event.preventDefault() }}
+      onClose={() => { setProjectAction(null); setProjectError('') }}>
+      <h2 id="project-confirmation-title">{projectAction === 'delete' ? 'Delete Project?' : projectAction === 'archive' ? 'Archive Project?' : 'Restore Project?'}</h2>
+      <p id="project-confirmation-copy">{projectAction === 'delete'
+        ? `Delete "${project.name}"? This may remove associated data and cannot be undone.`
+        : projectAction === 'archive'
+          ? `Archive "${project.name}"? It will move to Archived and no longer appear in the active project list.`
+          : `Restore "${project.name}" to the active project list?`}</p>
+      {projectError && <p role="alert" className="project-error">{projectError}</p>}
+      <div className="dialog-actions">
+        <button type="button" className="button button-outline button-small" autoFocus disabled={saving} onClick={() => confirmationRef.current?.close()}>Cancel</button>
+        <button type="button" className={`button button-small ${projectAction === 'delete' ? 'button-danger' : 'button-primary'}`}
+          disabled={saving} onClick={confirmProjectAction}>
+          {saving ? 'Submitting…' : projectAction === 'delete' ? 'Delete Project' : projectAction === 'archive' ? 'Archive Project' : 'Restore Project'}
+        </button>
+      </div>
+    </dialog>}
     <section className="project-detail-section" aria-labelledby="project-tasks-title">
       <header className="project-tasks-heading">
         <h2 id="project-tasks-title">Tasks</h2>
-        <button className="button button-primary" type="button" aria-haspopup="dialog" disabled={tasks === null} onClick={() => openTask(null)}>Add task</button>
       </header>
-      {tasks !== null && <ProjectTaskBoard tasks={tasks} assignees={assignees} onOpenTask={openTask} onAddTask={() => openTask(null)} />}
+      {taskMoveError && <p className="project-error" role="alert">{taskMoveError}</p>}
+      {tasks !== null && <ProjectTaskBoard tasks={tasks} assignees={assignees} onOpenTask={openTask}
+        onAddTask={canCreateTask ? (status) => openTask(null, status) : undefined}
+        onMoveTask={saving ? undefined : moveTask} />}
     </section>
      <section className="project-detail-section" aria-labelledby="project-members-title">
        <header className="project-tasks-heading">
          <h2 id="project-members-title">Project members</h2>
-         {canManageMembers && availableMembers.length > 0 && (
+         {canAddMembers && availableMembers.length > 0 && (
            <button
              className="button button-primary"
              type="button"
@@ -310,7 +516,7 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
          )}
        </header>
        <div className="panel project-tasks-card">
-       {canManageMembers && !error && availableMembers.length === 0 && (
+       {canAddMembers && !error && availableMembers.length === 0 && (
          <p className="project-no-tasks">All workspace members are already in this project.</p>
        )}
        <ul className="project-member-list">
@@ -330,7 +536,7 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
                  />
                  <span>{displayName}</span>
                </span>
-               <span className="project-member-role">{isOwner ? 'Head of project' : member.role}</span>
+               <span className="project-member-role">{isOwner ? 'Head of project' : profile ? workspacePositionLabel(profile) : member.role}</span>
                {canManageMembers && !isOwner && (
                  <button
                    className="project-member-remove"
@@ -349,7 +555,7 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
        </ul>
        </div>
      </section>
-    {canManageMembers && availableMembers.length > 0 && (
+    {canAddMembers && availableMembers.length > 0 && (
       <dialog
         className="project-dialog project-member-dialog"
         ref={addMemberDialog}
@@ -373,7 +579,7 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
             required
           >
             <option value="" disabled>Select workspace member</option>
-            {availableMembers.map((user) => <option key={user.user_id} value={user.user_id}>{getMemberDisplayName(user)}</option>)}
+            {availableMembers.map((user) => <option key={user.user_id} value={user.user_id}>{getMemberDisplayName(user)} · {workspacePositionLabel(user)}</option>)}
           </select>
           <label htmlFor="add-project-member-role">Project role</label>
           <select className="project-select" id="add-project-member-role" name="role" defaultValue="Employee" disabled={saving}>
@@ -416,18 +622,6 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
         </div>
       </dialog>
     )}
-    {projectDialog && <div className="dialog-backdrop">
-      <section className="project-dialog" role="dialog" aria-modal="true">
-        <h2>Edit project</h2>
-        <form onSubmit={(event) => void saveProject(event)}>
-          <label>Project name</label><input name="name" required defaultValue={editingProject?.name ?? ''} />
-          <label>Status</label><select className="project-select" name="status" defaultValue={editingProject?.status}><option>In progress</option><option>On hold</option><option>Completed</option></select>
-          <label>Deadline</label><input name="deadline" type="date" defaultValue={editingProject?.deadline ?? ''} />
-          <label htmlFor="edit-project-description">Description</label><textarea id="edit-project-description" name="description" defaultValue={editingProject?.description ?? ''} />
-          <div className="dialog-actions"><button type="button" className="button button-outline" onClick={() => setProjectDialog(false)}>Cancel</button><button className="button button-primary" disabled={saving}>Save</button></div>
-        </form>
-      </section>
-    </div>}
     {taskDialog && (
       <dialog
         className="project-dialog project-member-dialog project-task-dialog"
@@ -477,7 +671,7 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
                       return (
                         <li key={id}>
                           <UserAvatar className="users-avatar" avatarUrl={member?.avatarUrl} cacheKey={member?.cacheKey ?? String(id)} initials={getMemberInitials(name)} alt={name} />
-                          <span>{name}</span>
+                          <span>{name}{member?.position && ` · ${member.position}`}</span>
                         </li>
                       )
                     })}
@@ -485,6 +679,13 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
                 ) : 'Unassigned'}</dd>
               </div>
             </dl>
+            <TaskAttachments
+              key={editingTask.id}
+              projectId={project.id}
+              taskId={editingTask.id}
+              currentUserId={currentUserId}
+              canManageProject={canManageProject}
+            />
             <p className="task-preview-meta">
               Created by {assignees.get(editingTask.created_by)?.name ?? 'Former project member'}
               {' · '}<time dateTime={editingTask.created_at}>{formatTaskDate(editingTask.created_at)}</time>
@@ -500,16 +701,15 @@ export default function ProjectsBackendView({ workspaceId }: { workspaceId: numb
           <label htmlFor="task-title">Task name</label>
           <input id="task-title" name="title" required maxLength={120} defaultValue={editingTask?.title ?? ''} disabled={saving} />
           <label htmlFor="task-status">Status</label>
-          <select id="task-status" className="project-select" name="status" defaultValue={editingTask?.status ?? 'New'} disabled={saving} aria-describedby={editingTask?.status === 'In Testing' ? 'task-review-note' : undefined}>
-            {taskStatusOptions(editingTask?.status).map((status) => <option key={status}>{status}</option>)}
+          <select id="task-status" className="project-select status-control" name="status" defaultValue={editingTask?.status ?? initialTaskStatus} disabled={saving} aria-describedby={editingTask?.status === 'In Testing' ? 'task-review-note' : undefined}>
+            {availableTaskStatuses.map((status) => <option key={status} value={status}>{status}</option>)}
           </select>
           {editingTask?.status === 'In Testing' && <p id="task-review-note" className="task-review-note">Returning a task for fixes requires a saved comment. Task comments are currently unavailable.</p>}
           <label htmlFor="task-priority">Priority</label>
           <select id="task-priority" className="project-select" name="priority" defaultValue={editingTask?.priority ?? 'Medium'} disabled={saving}>
             {taskPriorities.map((priority) => <option key={priority}>{priority}</option>)}
           </select>
-          <label htmlFor="task-deadline">Deadline</label>
-          <input id="task-deadline" name="due_date" type="date" defaultValue={editingTask?.due_date ?? ''} disabled={saving} />
+          <DatePicker name="due_date" defaultValue={editingTask?.due_date} disabled={saving} />
           <TaskAssigneePicker members={assignees} initialIds={editingTask?.assignee_ids} disabled={saving} />
           <label htmlFor="task-description">Description</label>
           <textarea id="task-description" name="description" maxLength={2000} defaultValue={editingTask?.description ?? ''} disabled={saving} />

@@ -3,7 +3,7 @@ import UserAvatar from './UserAvatar'
 import { getMemberInitials } from './memberProfile'
 
 type Props = {
-  members: ReadonlyMap<number, { name: string; avatarUrl?: string | null; cacheKey: string }>
+  members: ReadonlyMap<number, { name: string; position?: string; avatarUrl?: string | null; cacheKey: string }>
   initialIds?: number[]
   disabled: boolean
 }
@@ -30,7 +30,7 @@ export default function TaskAssigneePicker({ members, initialIds, disabled }: Pr
           <option value="" disabled>
             {available.length ? 'Add assignee' : members.size ? 'All project members assigned' : 'No project members available'}
           </option>
-          {available.map(([id, { name }]) => <option key={id} value={id}>{name}</option>)}
+          {available.map(([id, { name, position }]) => <option key={id} value={id}>{name}{position && ` · ${position}`}</option>)}
         </select>
       </div>
       {selectedIds.length > 0 && (
@@ -42,7 +42,7 @@ export default function TaskAssigneePicker({ members, initialIds, disabled }: Pr
               <li key={id}>
                 <input type="hidden" name="assignee_ids" value={id} />
                 <UserAvatar className="users-avatar" avatarUrl={member?.avatarUrl} cacheKey={member?.cacheKey ?? String(id)} initials={getMemberInitials(name)} alt={name} />
-                <span>{name}</span>
+                <span>{name}{member?.position && ` · ${member.position}`}</span>
                 <button
                   type="button"
                   className="task-assignee-remove"

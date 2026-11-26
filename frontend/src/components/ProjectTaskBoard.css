@@ -21,6 +21,11 @@
   background: #262732;
 }
 
+.task-board-column[data-drop-target="true"] {
+  border-color: var(--accent);
+  background: rgba(255, 215, 166, .07);
+}
+
 .task-board-column h3 {
   display: flex;
   align-items: center;
@@ -73,6 +78,9 @@
 .task-board-card:hover {
   border-color: rgba(255, 215, 166, .5);
 }
+
+.task-board-card[draggable="true"] { cursor: grab; }
+.task-board-card[draggable="true"]:active { cursor: grabbing; }
 
 .task-board-card:focus-visible,
 .task-board-scroll:focus-visible {
