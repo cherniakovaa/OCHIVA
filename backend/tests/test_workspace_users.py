@@ -22,6 +22,7 @@ from app.api.workspace_users import (
     accept_invitation,
     create_invitation,
     create_qualification,
+    delete_qualification,
     list_qualifications,
     remove_workspace_member,
     revoke_invitation,
@@ -169,6 +170,50 @@ class WorkspaceUsersTest(unittest.TestCase):
             WorkspaceMember.user_id == existing_user.id,
         ))
         self.assertEqual((membership.role, membership.qualification), ("Tester", "Manual QA Tester"))
+
+    def test_delete_custom_qualification_preserves_defaults_and_other_roles(self):
+        workspace_id = self.workspace.id
+        custom = QualificationCreate(role="Employee", name="Platform Specialist")
+        create_qualification(workspace_id, custom, self.admin, self.db)
+        create_qualification(workspace_id, QualificationCreate(role="Tester", name=custom.name), self.admin, self.db)
+
+        standard = QualificationCreate(role="Employee", name="frontend developer")
+        with self.assertRaises(HTTPException) as protected:
+            delete_qualification(workspace_id, standard, self.admin, self.db)
+        self.assertEqual(protected.exception.status_code, 403)
+        with self.assertRaises(HTTPException) as forbidden:
+            delete_qualification(workspace_id, custom, self.member, self.db)
+        self.assertEqual(forbidden.exception.status_code, 403)
+
+        delete_qualification(workspace_id, custom, self.admin, self.db)
+        self.assertEqual(list_qualifications(workspace_id, self.admin, self.db, custom_only=True),
+                         {"Employee": [], "Tester": [custom.name]})
+        self.assertIn("Frontend Developer", list_qualifications(workspace_id, self.admin, self.db)["Employee"])
+
+    def test_delete_qualification_requires_reassigning_members_and_revoking_pending_invitations(self):
+        workspace_id = self.workspace.id
+        custom = QualificationCreate(role="Employee", name="Platform Specialist")
+        create_qualification(workspace_id, custom, self.admin, self.db)
+        self.member_membership.qualification = custom.name
+        self.db.commit()
+        with self.assertRaises(HTTPException) as assigned:
+            delete_qualification(workspace_id, custom, self.admin, self.db)
+        self.assertEqual(assigned.exception.status_code, 409)
+
+        self.member_membership.qualification = "Frontend Developer"
+        self.db.commit()
+        with patch("app.api.workspace_users.send_workspace_invitation"):
+            invitation = create_invitation(
+                workspace_id, InvitationCreate(email="custom@example.com", role="Employee", qualification=custom.name),
+                self.admin, self.db,
+            )
+        with self.assertRaises(HTTPException) as pending:
+            delete_qualification(workspace_id, custom, self.admin, self.db)
+        self.assertEqual(pending.exception.status_code, 409)
+
+        revoke_invitation(workspace_id, invitation["id"], self.admin, self.db)
+        delete_qualification(workspace_id, custom, self.admin, self.db)
+        self.assertNotIn(custom.name, list_qualifications(workspace_id, self.admin, self.db)["Employee"])
 
     def test_custom_qualifications_are_scoped_to_workspace_and_role(self):
         other = Workspace(name="Other", created_by=self.admin.id)
