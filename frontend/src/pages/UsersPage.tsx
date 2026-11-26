@@ -84,7 +84,6 @@ export default function UsersPage({ workspaceName, workspaceId, currentUserId, o
     setRoleFilter('')
     setSelectedMember(null)
     setActiveTab(new URLSearchParams(location.search).get('tab') === 'invitations' ? 'invitations' : 'members')
-    setWorkspaceRole('')
   }, [workspaceName, workspaceId, location.search])
 
   useEffect(() => {
@@ -232,6 +231,7 @@ export default function UsersPage({ workspaceName, workspaceId, currentUserId, o
   }
 
   const activityPercent = stats?.member_count ? Math.round(stats.recently_active_count / stats.member_count * 100) : 0
+  const showInvitations = activeTab === 'invitations' && workspaceRole === 'Admin'
 
   return (
     <div className="users-page">
@@ -254,9 +254,9 @@ export default function UsersPage({ workspaceName, workspaceId, currentUserId, o
 
       <section className="panel users-table-panel" aria-label={`Members of ${workspaceName}`}>
         <div className="users-management-heading"><h2>Manage Users</h2></div>
-        <div className="users-tabs" role="group" aria-label="Workspace users and invitations"><button type="button" aria-pressed={activeTab === 'members'} className={activeTab === 'members' ? 'is-active' : ''} onClick={() => setActiveTab('members')}>Members</button>{workspaceRole === 'Admin' && <button type="button" aria-pressed={activeTab === 'invitations'} className={activeTab === 'invitations' ? 'is-active' : ''} onClick={() => setActiveTab('invitations')}>Pending Invitations</button>}</div>
+        <div className="users-tabs" role="group" aria-label="Workspace users and invitations"><button type="button" aria-pressed={!showInvitations} className={!showInvitations ? 'is-active' : ''} onClick={() => setActiveTab('members')}>Members</button>{workspaceRole === 'Admin' && <button type="button" aria-pressed={showInvitations} className={showInvitations ? 'is-active' : ''} onClick={() => setActiveTab('invitations')}>Pending Invitations</button>}</div>
         {actionError && !selectedMember && <p className="users-invite-error" role="alert">{actionError}</p>}
-        {activeTab === 'members' ? <>
+        {!showInvitations ? <>
           <div className="users-toolbar">
             <label className="project-search users-search"><span className="visually-hidden">Search workspace members</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.7" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3" /><path d="m15.5 15.5 4.2 4.2" /></svg><input aria-label="Search members by name or email" placeholder="Search name or email..." value={query} onChange={(event) => setQuery(event.currentTarget.value)} /></label>
             <div className="users-filters"><label><span className="visually-hidden">Filter by position</span><select value={activePosition} onChange={(event) => setRoleFilter(event.currentTarget.value)}><option value="">All Members</option>{positions.map((position) => <option key={position} value={position}>{position}</option>)}</select></label><label><span className="visually-hidden">Sort members by name</span><select value={sortOrder} onChange={(event) => setSortOrder(event.currentTarget.value as SortOrder)}><option value="asc">Name A–Z</option><option value="desc">Name Z–A</option></select></label></div>

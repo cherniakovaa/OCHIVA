@@ -1,10 +1,15 @@
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import ochivaLogo from '../assets/ochiva-logo.png'
-import { ApiError, createWorkspace, getCurrentUser, getMyWorkspaces, workspacePositionLabel, type WorkspacePosition, type ApiUser, type ApiWorkspaceSettings } from '../api/users'
+import {
+  ApiError, createWorkspace, getCurrentUser, getMyWorkspaces, getWorkspaceMembers,
+  getWorkspaceSettings, getWorkspaceStats, workspacePositionLabel,
+  type ApiUser, type ApiWorkspaceMember, type ApiWorkspaceSettings, type ApiWorkspaceStats, type WorkspacePosition,
+} from '../api/users'
 import UsersPage from './UsersPage'
 import SettingsPage from './SettingsPage'
 import UserAvatar from '../components/UserAvatar'
+import { getMemberDisplayName, getMemberInitials } from '../components/memberProfile'
 import StatisticsPage from '../features/statistics/StatisticsPage'
 import CalendarPage from '../features/calendar/CalendarPage'
 import type { CalendarEvent } from '../features/calendar/calendarTypes'
@@ -404,12 +409,9 @@ export default function DashboardPage() {
             <DashboardOverview
               workspaceName={workspaceName}
               workspaceId={projectWorkspaceId}
+              adminWorkspaceId={position?.role === 'Admin' ? projectWorkspaceId : null}
               onOpenCalendar={(event) => {
-                if (event) {
-                  navigate('/calendar', { state: { calendarEvent: { id: event.id, date: event.date, workspaceId: projectWorkspaceId } } })
-                } else {
-                  navigateToView('calendar')
-                }
+                navigate('/calendar', { state: { calendarEvent: { id: event.id, date: event.date, workspaceId: projectWorkspaceId } } })
               }}
             />
           ) : activeView === 'projects' ? (
@@ -450,14 +452,14 @@ export default function DashboardPage() {
   )
 }
 
-type DashboardCalendarProps = { workspaceId: number | null; onOpenCalendar: (event?: CalendarEvent) => void }
+type DashboardCalendarProps = { workspaceId: number | null; onOpenCalendar: (event: CalendarEvent) => void }
 
-function DashboardOverview({ workspaceName, workspaceId, onOpenCalendar }: DashboardCalendarProps & { workspaceName: string }) {
+function DashboardOverview({ workspaceName, workspaceId, adminWorkspaceId, onOpenCalendar }: DashboardCalendarProps & { workspaceName: string; adminWorkspaceId: number | null }) {
   return (
     <div className="dashboard-overview">
       <div className="content-heading">
         <div>
-          <span className="eyebrow">ADMIN OVERVIEW</span>
+          <span className="eyebrow">{adminWorkspaceId !== null ? 'ADMIN OVERVIEW' : 'WORKSPACE OVERVIEW'}</span>
           <h1>{workspaceName}</h1>
           <p>Here’s what’s happening across your workspace.</p>
         </div>
@@ -466,7 +468,7 @@ function DashboardOverview({ workspaceName, workspaceId, onOpenCalendar }: Dashb
       <div className="overview-grid">
         <FutureDashboardCard title="Activity" label="TEAM PULSE" description="Team activity and active member insights will appear here." icon="dashboard" />
         <FutureDashboardCard title="Work time" label="TEAM EFFORT" description="Tracked hours and workload reports will appear here." icon="clock" />
-        <FutureDashboardCard title="Manage members" label="PEOPLE & ACCESS" description="Workspace members, roles, and access controls will appear here." icon="users" />
+        {adminWorkspaceId !== null && <ManageMembersCard key={adminWorkspaceId} workspaceId={adminWorkspaceId} />}
         <CalendarPreview key={workspaceId} workspaceId={workspaceId} onOpenCalendar={onOpenCalendar} />
       </div>
     </div>
@@ -480,17 +482,17 @@ function CalendarPreview({ workspaceId, onOpenCalendar }: DashboardCalendarProps
   const upcoming = events.filter((event) => !event.completed && !event.archived).slice(0, 3)
 
   return (
-    <section className="panel dashboard-calendar-preview" aria-labelledby="dashboard-calendar-title">
-      <div className="dashboard-calendar-heading">
-        <div><span className="panel-kicker">UPCOMING</span><h2 id="dashboard-calendar-title">Calendar</h2></div>
-        <button className="statistics-link-button" type="button" onClick={() => onOpenCalendar()}>View all</button>
-      </div>
-      {loading && <p role="status">Loading deadlines…</p>}
-      {error && <div className="calendar-detail-actions"><p role="alert">{error}</p><button className="button button-outline button-small" type="button" onClick={retry}>Try again</button></div>}
+    <section className="panel dashboard-summary-card dashboard-calendar-preview" aria-labelledby="dashboard-calendar-title">
+      <header className="dashboard-summary-heading">
+        <span className="panel-kicker">UPCOMING</span>
+        <h2 id="dashboard-calendar-title">Calendar</h2>
+      </header>
+      {loading && <p className="dashboard-summary-status" role="status">Loading deadlines…</p>}
+      {error && <div className="calendar-detail-actions"><p className="dashboard-summary-status" role="alert">{error}</p><button className="button button-outline button-small" type="button" onClick={retry}>Try again</button></div>}
       {!loading && !error && !upcoming.length && (
-        <p>{workspaceId === null ? 'Select a workspace to see deadlines.' : 'No upcoming deadlines in the next 30 days.'}</p>
+        <p className="dashboard-summary-status">{workspaceId === null ? 'Select a workspace to see deadlines.' : 'No upcoming deadlines in the next 30 days.'}</p>
       )}
-      <div className="dashboard-calendar-events">
+      {upcoming.length > 0 && <div className="dashboard-calendar-events">
         {upcoming.map((event) => {
           const eventClass = getCalendarEventClass(event)
           return (
@@ -506,6 +508,91 @@ function CalendarPreview({ workspaceId, onOpenCalendar }: DashboardCalendarProps
             </button>
           )
         })}
+      </div>}
+      <div className="dashboard-summary-actions">
+        <Link to="/calendar">View Calendar <Icon name="arrow" /></Link>
+      </div>
+    </section>
+  )
+}
+
+type MemberSummary = {
+  workspace?: ApiWorkspaceSettings
+  activity?: ApiWorkspaceStats
+  members?: ApiWorkspaceMember[]
+}
+
+const teamAvatarLimit = 5
+
+function ManageMembersCard({ workspaceId }: { workspaceId: number }) {
+  const [summary, setSummary] = useState<MemberSummary | null>(null)
+
+  useEffect(() => {
+    const token = localStorage.getItem('access_token')
+    if (!token) return
+
+    const controller = new AbortController()
+    const { signal } = controller
+    void Promise.allSettled([
+      getWorkspaceSettings(workspaceId, token, signal),
+      getWorkspaceStats(workspaceId, token, signal),
+      getWorkspaceMembers(workspaceId, token, signal),
+    ]).then(([workspace, activity, members]) => {
+      if (signal.aborted) return
+      setSummary({
+        workspace: workspace.status === 'fulfilled' ? workspace.value : undefined,
+        activity: activity.status === 'fulfilled' ? activity.value : undefined,
+        members: members.status === 'fulfilled' ? members.value : undefined,
+      })
+    })
+    return () => controller.abort()
+  }, [workspaceId])
+
+  const { workspace, activity, members } = summary ?? {}
+  if (workspace && workspace.current_user_role !== 'Admin') return null
+  const memberCount = activity?.member_count ?? workspace?.member_count ?? members?.length
+  const extraMembers = Math.max(0, (members?.length ?? 0) - teamAvatarLimit)
+
+  return (
+    <section className="panel dashboard-summary-card dashboard-members-card" aria-labelledby="dashboard-members-title" aria-busy={!summary}>
+      <header className="dashboard-summary-heading">
+        <span className="panel-kicker">PEOPLE &amp; ACCESS</span>
+        <h2 id="dashboard-members-title">Manage members</h2>
+      </header>
+
+      <dl className="dashboard-members-stats">
+        <div><dt>Total members</dt><dd>{memberCount ?? '—'}</dd></div>
+        <div>
+          <dt>{activity ? `Signed in · ${activity.recently_active_days} days` : 'Recently active'}</dt>
+          <dd>{activity?.recently_active_count ?? '—'}</dd>
+        </div>
+        <div><dt>Pending invitations</dt><dd>{workspace?.pending_invitation_count ?? '—'}</dd></div>
+      </dl>
+
+      {members && members.length > 0 && (
+        <ul className="dashboard-member-avatars" aria-label="Workspace member preview">
+          {members.slice(0, teamAvatarLimit).map((member) => {
+            const name = getMemberDisplayName(member)
+            return (
+              <li key={member.id} title={name}>
+                <UserAvatar
+                  className="dashboard-member-avatar"
+                  avatarUrl={member.avatar_url}
+                  cacheKey={`${member.user_id}:${member.updated_at}`}
+                  initials={getMemberInitials(name)}
+                  alt={name}
+                />
+              </li>
+            )
+          })}
+          {extraMembers > 0 && <li className="dashboard-member-avatar dashboard-member-overflow" aria-label={`${extraMembers} more members`}>+{extraMembers}</li>}
+        </ul>
+      )}
+      {summary && (!workspace || !activity || !members) && <p className="dashboard-summary-status" role="status">Some team details are unavailable.</p>}
+
+      <div className="dashboard-summary-actions">
+        <Link to="/users">Manage Users <Icon name="arrow" /></Link>
+        <Link to="/users?tab=invitations">View Invitations <Icon name="arrow" /></Link>
       </div>
     </section>
   )
