@@ -203,7 +203,7 @@ def register_with_invitation(
     payload: UserCreateWithInvitation,
     db: Session = Depends(get_db),
 ):
-    invitation = _get_invitation(db, payload.token)
+    invitation = _get_invitation(db, payload.token, lock_workspace=True)
     email = str(payload.email).strip().lower()
     clear_inactive_pending_email(db, email)
     if email != invitation.email.lower():

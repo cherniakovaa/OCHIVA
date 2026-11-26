@@ -2,10 +2,11 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from fastapi import HTTPException
+from pydantic import ValidationError
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from app.api import projects, tasks
+from app.api import projects, tasks, workspace_users
 from app.db.base import Base
 from app.models.project import Project
 from app.models.project_member import ProjectMember
@@ -13,8 +14,9 @@ from app.models.task import Task
 from app.models.user import User
 from app.models.workspace import Workspace
 from app.models.workspace_member import WorkspaceMember
-from app.schemas.project import ProjectCreate, ProjectMemberAdd, ProjectUpdate
+from app.schemas.project import ProjectCreate, ProjectHeadsUpdate, ProjectMemberAdd, ProjectMemberRoleUpdate, ProjectUpdate
 from app.schemas.task import TaskCreate, TaskUpdate
+from app.schemas.workspace_users import RoleUpdate
 
 
 class ProjectPermissionTests(unittest.TestCase):
@@ -24,14 +26,16 @@ class ProjectPermissionTests(unittest.TestCase):
         self.db = MagicMock()
 
     def test_pm_can_manage_but_not_delete_project(self):
-        self.db.scalar.return_value = ProjectMember(role="PM")
+        self.db.scalar.side_effect = [ProjectMember(role="PM"), ProjectMember(role="PM"), None]
         self.assertTrue(projects.can_manage_project(self.project, self.pm, self.db))
         self.assertFalse(projects.can_delete_project(self.project, self.pm, self.db))
 
     def test_member_cannot_manage_project_or_members(self):
         self.db.scalar.side_effect = [
             ProjectMember(role="Member"),
+            None,
             ProjectMember(role="Member"),
+            None,
         ]
         self.assertFalse(projects.can_manage_project(self.project, self.pm, self.db))
         self.assertFalse(projects.can_manage_members(self.project, self.pm, self.db))
@@ -41,8 +45,8 @@ class ProjectPermissionTests(unittest.TestCase):
         self.db.scalar.return_value = ProjectMember(role="Owner")
         self.assertTrue(projects.can_delete_project(self.project, owner, self.db))
 
-    def test_creator_does_not_keep_owner_permissions_after_assigning_owner(self):
-        self.db.scalar.return_value = ProjectMember(role="Employee")
+    def test_non_admin_creator_does_not_keep_head_permissions_after_assigning_owner(self):
+        self.db.scalar.side_effect = [ProjectMember(role="Employee"), None, ProjectMember(role="Employee"), None]
         creator = User(id=self.project.created_by)
         self.assertFalse(projects.can_delete_project(self.project, creator, self.db))
         self.assertFalse(projects.can_manage_members(self.project, creator, self.db))
@@ -79,7 +83,7 @@ class ProjectPermissionTests(unittest.TestCase):
         self.db.commit.assert_called_once()
 
     def test_project_creation_requires_workspace_membership_and_adds_owner(self):
-        self.db.scalar.side_effect = [MagicMock(role="Admin"), 7]
+        self.db.scalar.side_effect = [MagicMock(role="Admin"), "Admin"]
 
         def assign_project_id():
             self.db.add.call_args_list[0].args[0].id = 25
@@ -96,7 +100,7 @@ class ProjectPermissionTests(unittest.TestCase):
         self.assertEqual(membership.role, "Owner")
 
     def test_project_creation_can_assign_another_workspace_member_as_owner(self):
-        self.db.scalar.side_effect = [MagicMock(role="Admin"), 7]
+        self.db.scalar.side_effect = [MagicMock(role="Admin"), "PM"]
         creator = User(id=1)
         created = projects.create_project(
             ProjectCreate(workspace_id=3, name="Delegated", owner_user_id=8), creator, self.db,
@@ -107,6 +111,13 @@ class ProjectPermissionTests(unittest.TestCase):
 
     def test_project_rejects_owner_outside_workspace(self):
         self.db.scalar.side_effect = [MagicMock(role="Admin"), None]
+        with self.assertRaises(HTTPException) as raised:
+            projects.create_project(ProjectCreate(workspace_id=3, name="Invalid", owner_user_id=8), User(id=1), self.db)
+        self.assertEqual(raised.exception.status_code, 400)
+        self.db.add.assert_not_called()
+
+    def test_project_rejects_ineligible_workspace_role_as_head(self):
+        self.db.scalar.side_effect = [MagicMock(role="Admin"), "Employee"]
         with self.assertRaises(HTTPException) as raised:
             projects.create_project(ProjectCreate(workspace_id=3, name="Invalid", owner_user_id=8), User(id=1), self.db)
         self.assertEqual(raised.exception.status_code, 400)
@@ -130,7 +141,7 @@ class ProjectPermissionTests(unittest.TestCase):
     def test_project_manager_cannot_assign_pm_role(self):
         target = User(id=8, username="newpm", email="newpm@example.test")
         self.db.get.return_value = target
-        self.db.scalar.return_value = ProjectMember(role="PM")
+        self.db.scalar.side_effect = [ProjectMember(role="PM"), None]
         with patch.object(projects, "get_project_or_404", return_value=self.project), patch.object(
             projects, "can_manage_members", return_value=True
         ):
@@ -157,6 +168,75 @@ class ProjectPermissionTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as raised:
             projects.require_project_member(self.project, self.pm, self.db)
         self.assertEqual(raised.exception.status_code, 404)
+
+
+class ProjectHeadsTests(unittest.TestCase):
+    def test_project_requires_at_least_one_head(self):
+        with self.assertRaises(ValidationError):
+            ProjectHeadsUpdate(user_ids=[])
+
+    def test_heads_can_be_reassigned_without_changing_creator_membership(self):
+        engine = create_engine("sqlite+pysqlite://")
+        self.addCleanup(engine.dispose)
+        Base.metadata.create_all(engine)
+        with Session(engine) as db:
+            creator, head, candidate, other_admin, outsider, employee = [
+                User(id=user_id, username=name, email=f"{name}@example.test", password_hash="fixture")
+                for user_id, name in enumerate(("creator", "head", "candidate", "other_admin", "outsider", "employee"), start=1)
+            ]
+            head_workspace_membership = WorkspaceMember(workspace_id=1, user_id=head.id, role="PM")
+            db.add_all([
+                creator, head, candidate, other_admin, outsider, employee,
+                Workspace(id=1, name="Workspace", created_by=creator.id),
+                WorkspaceMember(workspace_id=1, user_id=creator.id, role="Admin"),
+                head_workspace_membership,
+                WorkspaceMember(workspace_id=1, user_id=candidate.id, role="PM"),
+                WorkspaceMember(workspace_id=1, user_id=other_admin.id, role="Admin"),
+                WorkspaceMember(workspace_id=1, user_id=employee.id, role="Employee"),
+            ])
+            db.commit()
+            project = projects.create_project(ProjectCreate(workspace_id=1, name="Project", owner_user_id=head.id), creator, db)
+            with self.assertRaises(HTTPException) as no_access:
+                projects.update_project_heads(project.id, ProjectHeadsUpdate(user_ids=[other_admin.id]), other_admin, db)
+            self.assertEqual(no_access.exception.status_code, 404)
+            self.assertFalse(projects.can_manage_project(project, other_admin, db))
+            self.assertFalse(projects.can_delete_project(project, other_admin, db))
+            with self.assertRaises(HTTPException) as wrong_workspace:
+                projects.update_project_heads(project.id, ProjectHeadsUpdate(user_ids=[outsider.id]), head, db)
+            self.assertEqual(wrong_workspace.exception.status_code, 400)
+            with self.assertRaises(HTTPException) as ineligible:
+                projects.update_project_heads(project.id, ProjectHeadsUpdate(user_ids=[employee.id]), head, db)
+            self.assertEqual(ineligible.exception.status_code, 400)
+            with self.assertRaises(HTTPException) as demotion:
+                workspace_users.update_workspace_member_role(
+                    1, head_workspace_membership.id,
+                    RoleUpdate(role="Employee", qualification="Frontend Developer"), creator, db,
+                )
+            self.assertEqual(demotion.exception.status_code, 409)
+
+            added = projects.update_project_heads(project.id, ProjectHeadsUpdate(user_ids=[head.id, candidate.id]), creator, db)
+            self.assertEqual({member["user_id"]: member["role"] for member in added},
+                             {creator.id: "Employee", head.id: "Owner", candidate.id: "Owner"})
+            changed = projects.update_project_heads(project.id, ProjectHeadsUpdate(user_ids=[candidate.id]), candidate, db)
+            self.assertEqual({member["user_id"]: member["role"] for member in changed},
+                             {creator.id: "Employee", head.id: "Employee", candidate.id: "Owner"})
+            self.assertFalse(projects.can_delete_project(project, head, db))
+            self.assertTrue(projects.can_delete_project(project, candidate, db))
+            self.assertTrue(projects.can_add_project_members(project, creator, db))
+            self.assertEqual([item.id for item in projects.list_projects(1, creator, db)], [project.id])
+            self.assertTrue(projects.can_delete_project(project, creator, db))
+            self.assertTrue(projects.can_manage_members(project, creator, db))
+
+            projects.add_project_member(project.id, ProjectMemberAdd(user_id=other_admin.id, role="PM"), creator, db)
+            self.assertTrue(projects.can_delete_project(project, other_admin, db))
+            projects.add_project_member(project.id, ProjectMemberAdd(user_id=employee.id), other_admin, db)
+            updated = projects.update_project_member_role(
+                project.id, employee.id, ProjectMemberRoleUpdate(role="Tester"), other_admin, db,
+            )
+            self.assertEqual(updated.role, "Tester")
+            projects.remove_project_member(project.id, employee.id, other_admin, db)
+            heads = projects.update_project_heads(project.id, ProjectHeadsUpdate(user_ids=[head.id]), other_admin, db)
+            self.assertEqual([row["user_id"] for row in heads if row["role"] == "Owner"], [head.id])
 
 
 class ProjectProgressTests(unittest.TestCase):

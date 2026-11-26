@@ -97,6 +97,9 @@ export default function ProjectsBackendView({ workspaceId, workspaceName }: { wo
   const [memberError, setMemberError] = useState('')
   const removeMemberDialog = useRef<HTMLDialogElement>(null)
   const addMemberDialog = useRef<HTMLDialogElement>(null)
+  const headsDialog = useRef<HTMLDialogElement>(null)
+  const [selectedHeadIds, setSelectedHeadIds] = useState<number[]>([])
+  const [headsError, setHeadsError] = useState('')
 
   async function refresh() {
     setLoading(true)
@@ -272,6 +275,7 @@ export default function ProjectsBackendView({ workspaceId, workspaceName }: { wo
 
   const project = projects.find((item) => String(item.id) === projectId)
   const isWorkspaceAdmin = workspaceUsers.some((user) => user.user_id === currentUserId && user.role === 'Admin')
+  const eligibleHeads = workspaceUsers.filter((user) => user.role === 'Admin' || user.role === 'PM')
   const visibleProjects = projects.filter((item) => item.archived === showArchived)
   if (loading) return <section className="panel project-empty-state" aria-live="polite"><p>Loading projects…</p></section>
 
@@ -298,7 +302,7 @@ export default function ProjectsBackendView({ workspaceId, workspaceName }: { wo
         <label htmlFor="new-project-owner">Head of project</label>
         <select className="project-select" id="new-project-owner" name="owner_user_id" required={!isWorkspaceAdmin} defaultValue="">
           {isWorkspaceAdmin ? <option value="">Assign to me by default</option> : <option value="" disabled>Select head of project</option>}
-          {workspaceUsers.map((user) => <option key={user.user_id} value={user.user_id}>{getMemberDisplayName(user)} · {workspacePositionLabel(user)}{user.user_id === currentUserId ? ' (you)' : ''}</option>)}
+          {eligibleHeads.map((user) => <option key={user.user_id} value={user.user_id}>{getMemberDisplayName(user)} · {workspacePositionLabel(user)}{user.user_id === currentUserId ? ' (you)' : ''}</option>)}
         </select>
         <label>Status</label><select className="project-select status-control" name="status" defaultValue={projectStatuses[0]}>{projectStatuses.map((status) => <option key={status} value={status}>{status}</option>)}</select>
         <DatePicker name="deadline" disabled={saving} />
@@ -314,17 +318,21 @@ export default function ProjectsBackendView({ workspaceId, workspaceName }: { wo
     progress: tasks.length ? Math.round(100 * completedTasks / tasks.length) : 0,
   }
   const currentRole = members.find((member) => member.user_id === currentUserId)?.role.toLowerCase()
-  const canManageProject = currentRole === 'owner' || currentRole === 'pm'
+  const hasHeadPermissions = currentRole === 'owner' || Boolean(currentRole && isWorkspaceAdmin)
+  const canManageProject = hasHeadPermissions || currentRole === 'pm'
   const canManageMembers = canManageProject
-  const canAddMembers = canManageMembers || Boolean(currentRole && isWorkspaceAdmin)
-  const canManageRoles = currentRole === 'owner'
-  const canDeleteProject = currentRole === 'owner'
-  const canCreateTask = currentRole === 'owner' || Boolean(currentRole && isWorkspaceAdmin)
+  const canAddMembers = canManageMembers
+  const canDeleteProject = hasHeadPermissions
+  const canCreateTask = hasHeadPermissions
   const availableTaskStatuses = editingTask ? taskStatusOptions(editingTask.status) : taskStatuses
-  const owner = members.find((member) => member.role.toLowerCase() === 'owner')
-  const orderedMembers = owner ? [owner, ...members.filter((member) => member.id !== owner.id)] : members
   const projectMemberIds = new Set(members.map((member) => member.user_id))
   const workspaceProfiles = new Map(workspaceUsers.map((user) => [user.user_id, user]))
+  const heads = members.filter((member) => member.role.toLowerCase() === 'owner')
+  const orderedMembers = [
+    ...heads,
+    ...members.filter((member) => member.role.toLowerCase() !== 'owner' && workspaceProfiles.get(member.user_id)?.role !== 'Admin'),
+  ]
+  const canEditHeads = hasHeadPermissions
   const assignees = new Map(members.map((member) => {
     const profile = workspaceProfiles.get(member.user_id)
     return [member.user_id, {
@@ -336,6 +344,25 @@ export default function ProjectsBackendView({ workspaceId, workspaceName }: { wo
   }))
   const availableMembers = workspaceUsers.filter((user) => !projectMemberIds.has(user.user_id))
   const selectedMember = availableMembers.find((user) => String(user.user_id) === selectedMemberId)
+
+  function openHeadsEditor() {
+    setSelectedHeadIds(eligibleHeads.filter((user) => heads.some((head) => head.user_id === user.user_id)).map((user) => user.user_id))
+    setHeadsError('')
+    headsDialog.current?.showModal()
+  }
+
+  async function saveHeads(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!canEditHeads || saving || selectedHeadIds.length === 0) return
+    await mutate(async () => {
+      const updated = await api<Member[]>(`/projects/${projectId}/heads`, {
+        method: 'PUT',
+        body: JSON.stringify({ user_ids: selectedHeadIds }),
+      })
+      headsDialog.current?.close()
+      setMembers(updated)
+    }, setHeadsError)
+  }
 
   async function addMember(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -360,6 +387,7 @@ export default function ProjectsBackendView({ workspaceId, workspaceName }: { wo
       await refresh()
     }, setMemberError)
   }
+
   const currentProject = project
   const archiveAction = project.archived ? 'restore' : 'archive'
   const archiveLabel = project.archived ? 'Restore project' : 'Archive project'
@@ -549,6 +577,12 @@ export default function ProjectsBackendView({ workspaceId, workspaceName }: { wo
                  <span>{displayName}</span>
                </span>
                <span className="project-member-role">{isOwner ? 'Head of project' : profile ? workspacePositionLabel(profile) : member.role}</span>
+               {isOwner && canEditHeads && (
+                 <button className="icon-button project-head-edit" type="button" aria-label="Edit project heads"
+                   title="Edit project heads" aria-haspopup="dialog" disabled={saving} onClick={openHeadsEditor}>
+                   <ProjectIcon name="edit" />
+                 </button>
+               )}
                {canManageMembers && !isOwner && (
                  <button
                    className="project-member-remove"
@@ -567,6 +601,33 @@ export default function ProjectsBackendView({ workspaceId, workspaceName }: { wo
        </ul>
        </div>
      </section>
+    {canEditHeads && (
+      <dialog ref={headsDialog} className="project-dialog project-member-dialog project-confirmation"
+        aria-labelledby="project-heads-title" aria-describedby="project-heads-copy"
+        onCancel={(event) => { if (saving) event.preventDefault() }}>
+        <h2 id="project-heads-title">Edit project heads</h2>
+        <p id="project-heads-copy">Select at least one Workspace Admin or Project Manager. Former heads stay in the project as Employees.</p>
+        <form onSubmit={(event) => void saveHeads(event)}>
+          <div className="project-head-options" role="group" aria-label="Workspace members">
+            {eligibleHeads.map((member) => (
+              <label key={member.user_id} className="project-head-option">
+                <input type="checkbox" checked={selectedHeadIds.includes(member.user_id)} disabled={saving}
+                  onChange={(event) => {
+                    const checked = event.currentTarget.checked
+                    setSelectedHeadIds((ids) => checked ? [...ids, member.user_id] : ids.filter((id) => id !== member.user_id))
+                  }} />
+                <span><strong>{getMemberDisplayName(member)}</strong><small>{member.email}</small></span>
+              </label>
+            ))}
+          </div>
+          {headsError && <p className="project-error" role="alert">{headsError}</p>}
+          <div className="dialog-actions">
+            <button className="button button-outline" type="button" disabled={saving} onClick={() => headsDialog.current?.close()}>Cancel</button>
+            <button className="button button-primary" type="submit" disabled={saving || selectedHeadIds.length === 0}>{saving ? 'Saving…' : 'Save project heads'}</button>
+          </div>
+        </form>
+      </dialog>
+    )}
     {canAddMembers && availableMembers.length > 0 && (
       <dialog
         className="project-dialog project-member-dialog"
@@ -595,7 +656,7 @@ export default function ProjectsBackendView({ workspaceId, workspaceName }: { wo
           </select>
           <label htmlFor="add-project-member-role">Project role</label>
           <select className="project-select" id="add-project-member-role" name="role" defaultValue="Employee" disabled={saving}>
-            {canManageRoles && <option>PM</option>}
+            {hasHeadPermissions && <option>PM</option>}
             <option>Employee</option>
             <option>Tester</option>
           </select>

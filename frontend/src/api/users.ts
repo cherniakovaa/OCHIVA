@@ -274,13 +274,20 @@ export function getWorkspaceInvitations(workspaceId: number, token: string, sign
   return request<ApiInvitation[]>(`/api/workspaces/${workspaceId}/invitations`, token, { signal })
 }
 
-export function getWorkspaceQualifications(workspaceId: number, token: string, signal?: AbortSignal) {
-  return request<QualificationCatalog>(`/api/workspaces/${workspaceId}/qualifications`, token, { signal })
+export function getWorkspaceQualifications(workspaceId: number, token: string, signal?: AbortSignal, customOnly = false) {
+  const query = customOnly ? '?custom_only=true' : ''
+  return request<QualificationCatalog>(`/api/workspaces/${workspaceId}/qualifications${query}`, token, { signal })
 }
 
 export function createWorkspaceQualification(workspaceId: number, role: QualifiedRole, name: string, token: string) {
   return request<string>(`/api/workspaces/${workspaceId}/qualifications`, token, {
     method: 'POST', body: JSON.stringify({ role, name }),
+  })
+}
+
+export function deleteWorkspaceQualification(workspaceId: number, role: QualifiedRole, name: string, token: string) {
+  return request<void>(`/api/workspaces/${workspaceId}/qualifications`, token, {
+    method: 'DELETE', body: JSON.stringify({ role, name }),
   })
 }
 

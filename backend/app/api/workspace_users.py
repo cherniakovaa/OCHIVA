@@ -18,6 +18,7 @@ from app.models.project_member import ProjectMember
 from app.models.user import User
 from app.models.workspace import Workspace
 from app.models.workspace_member import WorkspaceMember, WorkspaceQualification
+from app.schemas.project import PROJECT_HEAD_WORKSPACE_ROLES
 from app.schemas.workspace_users import (
     InvitationCreate,
     InvitationCreated,
@@ -73,8 +74,8 @@ def _lock_admin_change(db: Session, workspace_id: int, user_id: int) -> None:
     _require_admin(db, workspace_id, user_id)
 
 
-def _qualification_catalog(db: Session, workspace_id: int) -> dict[str, list[str]]:
-    catalog = {role: list(names) for role, names in DEFAULT_QUALIFICATIONS.items()}
+def _qualification_catalog(db: Session, workspace_id: int, *, custom_only: bool = False) -> dict[str, list[str]]:
+    catalog = {role: [] if custom_only else list(names) for role, names in DEFAULT_QUALIFICATIONS.items()}
     items = db.scalars(select(WorkspaceQualification).where(
         WorkspaceQualification.workspace_id == workspace_id
     ).order_by(WorkspaceQualification.name_key))
@@ -98,9 +99,10 @@ def _validate_qualification(db: Session, workspace_id: int, role: str, name: str
 
 
 @router.get("/api/workspaces/{workspace_id}/qualifications", response_model=dict[str, list[str]])
-def list_qualifications(workspace_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_qualifications(workspace_id: int, current_user: User = Depends(get_current_user),
+                        db: Session = Depends(get_db), custom_only: bool = False):
     _require_admin(db, workspace_id, current_user.id)
-    return _qualification_catalog(db, workspace_id)
+    return _qualification_catalog(db, workspace_id, custom_only=custom_only)
 
 
 @router.post("/api/workspaces/{workspace_id}/qualifications", response_model=str, status_code=201)
@@ -118,13 +120,51 @@ def create_qualification(workspace_id: int, payload: QualificationCreate,
     return name
 
 
+@router.delete("/api/workspaces/{workspace_id}/qualifications", status_code=status.HTTP_204_NO_CONTENT)
+def delete_qualification(workspace_id: int, payload: QualificationCreate,
+                         current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    _lock_admin_change(db, workspace_id, current_user.id)
+    key = " ".join(payload.name.split()).casefold()
+    if any(name.casefold() == key for name in DEFAULT_QUALIFICATIONS[payload.role]):
+        raise HTTPException(status_code=403, detail="Standard qualifications cannot be deleted")
+    qualification = db.scalar(select(WorkspaceQualification).where(
+        WorkspaceQualification.workspace_id == workspace_id,
+        WorkspaceQualification.role == payload.role,
+        WorkspaceQualification.name_key == key,
+    ))
+    if qualification is None:
+        raise HTTPException(status_code=404, detail="Custom qualification not found")
+    if db.scalar(select(WorkspaceInvitation.id).where(
+        WorkspaceInvitation.workspace_id == workspace_id,
+        WorkspaceInvitation.role == qualification.role,
+        WorkspaceInvitation.qualification == qualification.name,
+        WorkspaceInvitation.status == "Pending",
+        WorkspaceInvitation.expires_at > datetime.utcnow(),
+    ).limit(1)) is not None:
+        raise HTTPException(status_code=409, detail="Revoke pending invitations using this qualification before deleting it")
+    if db.scalar(select(WorkspaceMember.id).where(
+        WorkspaceMember.workspace_id == workspace_id,
+        WorkspaceMember.role == qualification.role,
+        WorkspaceMember.qualification == qualification.name,
+    ).limit(1)) is not None:
+        raise HTTPException(status_code=409, detail="Reassign members using this qualification before deleting it")
+    db.delete(qualification)
+    db.commit()
+
+
 def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def _get_invitation(db: Session, token: str, *, require_pending: bool = True) -> WorkspaceInvitation:
+def _get_invitation(db: Session, token: str, *, require_pending: bool = True,
+                    lock_workspace: bool = False) -> WorkspaceInvitation:
+    token_hash = _token_hash(token)
+    if lock_workspace:
+        db.scalar(select(Workspace.id).join(
+            WorkspaceInvitation, WorkspaceInvitation.workspace_id == Workspace.id
+        ).where(WorkspaceInvitation.token_hash == token_hash).with_for_update(of=Workspace))
     invitation = db.scalar(select(WorkspaceInvitation).where(
-        WorkspaceInvitation.token_hash == _token_hash(token)
+        WorkspaceInvitation.token_hash == token_hash
     ))
     if invitation is None:
         raise HTTPException(status_code=404, detail="Invitation is invalid")
@@ -199,6 +239,14 @@ def update_workspace_member_role(
     ))
     if membership is None:
         raise HTTPException(status_code=404, detail="Workspace member not found")
+    if membership.role in PROJECT_HEAD_WORKSPACE_ROLES and payload.role not in PROJECT_HEAD_WORKSPACE_ROLES:
+        head_membership = db.scalar(select(ProjectMember.id).join(Project, Project.id == ProjectMember.project_id).where(
+            Project.workspace_id == workspace_id,
+            ProjectMember.user_id == membership.user_id,
+            func.lower(ProjectMember.role) == "owner",
+        ).limit(1))
+        if head_membership is not None:
+            raise HTTPException(status_code=409, detail="Change the project's heads before assigning this Workspace role")
     if membership.role == "Admin" and payload.role != "Admin":
         admins = db.scalar(select(func.count()).select_from(WorkspaceMember).where(
             WorkspaceMember.workspace_id == workspace_id,
@@ -256,7 +304,7 @@ def create_invitation(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    _require_admin(db, workspace_id, current_user.id)
+    _lock_admin_change(db, workspace_id, current_user.id)
     qualification = _validate_qualification(db, workspace_id, payload.role, payload.qualification)
     email = str(payload.email).strip().lower()
     if db.scalar(select(WorkspaceMember.id).join(User).where(
@@ -378,7 +426,7 @@ def accept_invitation(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    invitation = _get_invitation(db, token, require_pending=False)
+    invitation = _get_invitation(db, token, require_pending=False, lock_workspace=True)
     if current_user.email.lower() != invitation.email.lower():
         raise HTTPException(status_code=403, detail="Sign in with the email address invited to this Workspace")
     membership = db.scalar(select(WorkspaceMember).where(

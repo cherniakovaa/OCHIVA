@@ -1,6 +1,10 @@
 from datetime import date, datetime
+from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field
+
+
+PROJECT_HEAD_WORKSPACE_ROLES = frozenset({"Admin", "PM"})
 
 
 class ProjectMemberAdd(BaseModel):
@@ -10,6 +14,10 @@ class ProjectMemberAdd(BaseModel):
 
 class ProjectMemberRoleUpdate(BaseModel):
     role: str = Field(pattern="^(PM|Employee|Tester)$")
+
+
+class ProjectHeadsUpdate(BaseModel):
+    user_ids: list[Annotated[int, Field(gt=0)]] = Field(min_length=1)
 
 
 class ProjectMemberResponse(BaseModel):
