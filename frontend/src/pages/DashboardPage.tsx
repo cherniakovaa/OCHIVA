@@ -16,8 +16,9 @@ import type { CalendarEvent } from '../features/calendar/calendarTypes'
 import { formatCalendarDate, getCalendarEventClass, getDateKey } from '../features/calendar/calendarUtils'
 import { useCalendarEvents } from '../features/calendar/useCalendarEvents'
 import ProjectsBackendView from './ProjectsBackendView'
+import WorkPage from '../features/work/WorkPage'
 
-type View = 'dashboard' | 'projects' | 'users' | 'reports' | 'settings' | 'notifications' | 'chat' | 'calendar'
+type View = 'dashboard' | 'projects' | 'my-work' | 'users' | 'reports' | 'settings' | 'notifications' | 'chat' | 'calendar'
 type Workspace = { id: number; name: string }
 type WorkspaceState = {
   workspaceName?: string
@@ -26,7 +27,7 @@ type WorkspaceState = {
 }
 type CurrentUser = ApiUser
 
-const sidebarItems: { id: View; label: string; icon: IconName }[] = [
+const baseSidebarItems: { id: View; label: string; icon: IconName }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
   { id: 'projects', label: 'Projects', icon: 'projects' },
   { id: 'users', label: 'Users', icon: 'users' },
@@ -34,9 +35,15 @@ const sidebarItems: { id: View; label: string; icon: IconName }[] = [
   { id: 'settings', label: 'Settings', icon: 'settings' },
 ]
 
+function getSidebarItems(role?: WorkspacePosition['role']) {
+  if (role !== 'Admin' && role !== 'PM') return baseSidebarItems
+  return [baseSidebarItems[0], baseSidebarItems[1], { id: 'my-work' as const, label: 'My Work', icon: 'reports' as const }, ...baseSidebarItems.slice(2)]
+}
+
 const routeViews: Record<string, View> = {
   '/dashboard': 'dashboard',
   '/projects': 'projects',
+  '/my-work': 'my-work',
   '/users': 'users',
   '/reports': 'reports',
   '/settings': 'settings',
@@ -97,6 +104,7 @@ export default function DashboardPage() {
   const [authError, setAuthError] = useState('')
   const [projectWorkspaceId, setProjectWorkspaceId] = useState<number | null>(null)
   const position = workspacePositions[projectWorkspaceId ?? 0]
+  const sidebarItems = getSidebarItems(position?.role)
   const [statisticsProjects, setStatisticsProjects] = useState<{ id: string; name: string }[]>([])
 
   useEffect(() => {
@@ -418,6 +426,8 @@ export default function DashboardPage() {
             projectWorkspaceId ? <ProjectsBackendView key={`${projectWorkspaceId}:${location.pathname}`} workspaceId={projectWorkspaceId} workspaceName={workspaceName} /> : (
               <section className="panel project-empty-state"><h1>Workspace unavailable</h1><p>Sign in and select a workspace to load its projects.</p></section>
             )
+          ) : activeView === 'my-work' && (position?.role === 'PM' || position?.role === 'Admin') ? (
+            <WorkPage workspaceName={workspaceName} role={position.role} ownerId={currentUser?.id} ownerName={currentUser ? getUserDisplayName(currentUser) : undefined} ownerAvatarUrl={currentUser?.avatar_url} />
           ) : activeView === 'users' ? (
             <UsersPage
               key={projectWorkspaceId}
@@ -613,6 +623,7 @@ function WorkspaceSection({ view, workspaceName }: { view: View; workspaceName: 
   if (view === 'dashboard' || view === 'users') return null
   const content: Record<Exclude<View, 'dashboard' | 'users'>, { title: string; description: string; icon: IconName }> = {
     projects: { title: 'Projects', description: 'Projects in your workspace will show up here.', icon: 'projects' },
+    'my-work': { title: 'My Work', description: 'Your project and personal work will show up here.', icon: 'reports' },
     reports: { title: 'Reports', description: 'Workspace activity and time reports will show up here.', icon: 'reports' },
     settings: { title: 'Workspace settings', description: 'Manage workspace preferences and member access.', icon: 'settings' },
     notifications: { title: 'Notifications', description: 'You’re all caught up. New workspace updates will appear here.', icon: 'bell' },

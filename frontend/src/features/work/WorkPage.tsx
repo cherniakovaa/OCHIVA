@@ -1,0 +1,141 @@
+import { type FormEvent, useMemo, useState } from 'react'
+import { pmPersonalTasks, pmProjectTasks } from './mockData'
+import { workTaskStatuses, type WorkPersonalTask, type WorkProject, type WorkTask, type WorkTaskPriority, type WorkTaskStatus } from './types'
+import ProjectTaskBoard, { type ProjectTask } from '../../components/ProjectTaskBoard'
+import DatePicker from '../../components/DatePicker'
+
+type WorkPageProps = { workspaceName: string; role: 'Admin' | 'PM'; ownerId?: number; ownerName?: string; ownerAvatarUrl?: string | null }
+type TaskFilter = 'all' | 'project' | 'personal' | 'overdue'
+
+type PersonalTaskForm = {
+  title: string
+  description: string
+  projectId: string
+  status: WorkTaskStatus
+  priority: WorkTaskPriority
+  dueDate: string
+}
+
+function isOverdue(task: WorkTask) {
+  return Boolean(task.dueDate && task.status !== 'Done' && task.dueDate < '2026-11-26')
+}
+
+function SummaryCard({ label, value, tone }: { label: string; value: number; tone?: 'accent' | 'danger' }) {
+  return <div className={`work-summary-card${tone ? ` is-${tone}` : ''}`}><span>{label}</span><strong>{value}</strong></div>
+}
+
+export default function WorkPage({ workspaceName, role, ownerId = 10, ownerName = 'Karina', ownerAvatarUrl }: WorkPageProps) {
+  const [filter, setFilter] = useState<TaskFilter>('personal')
+  const [projectId, setProjectId] = useState('all')
+  const [allTasks, setAllTasks] = useState<WorkTask[]>(() => [...pmProjectTasks, ...pmPersonalTasks])
+  const [personalTaskFormOpen, setPersonalTaskFormOpen] = useState(false)
+  const [personalTaskForm, setPersonalTaskForm] = useState<PersonalTaskForm>({ title: '', description: '', projectId: '', status: 'New', priority: 'Medium', dueDate: '' })
+  const projects = useMemo<WorkProject[]>(
+    () => [...new Map(allTasks.flatMap((task) => task.project ? [[task.project.id, task.project] as const] : [])).values()],
+    [allTasks],
+  )
+  const filteredTasks = allTasks.filter((task) => {
+    const matchesType = filter === 'all' || (filter === 'project' && task.kind === 'project') || (filter === 'personal' && task.kind === 'personal') || (filter === 'overdue' && isOverdue(task))
+    const matchesProject = projectId === 'all' || task.project?.id === Number(projectId)
+    return matchesType && matchesProject
+  })
+  const activeTasks = allTasks.filter((task) => task.status !== 'Done').length
+  const overdueTasks = allTasks.filter(isOverdue).length
+  const personalTasks = allTasks.filter((task) => task.kind === 'personal').length
+  const boardTasks = filteredTasks.map<ProjectTask>((task) => ({
+    id: task.id,
+    project_id: task.project?.id ?? 0,
+    title: task.title,
+    description: task.kind === 'personal' ? task.description : null,
+    status: task.status,
+    priority: task.priority,
+    due_date: task.dueDate,
+    assignee_ids: task.kind === 'personal' ? [task.ownerId] : task.assignees.map((_, index) => index + 1),
+    created_by: task.kind === 'personal' ? task.ownerId : 0,
+    created_at: task.updatedAt,
+    updated_at: task.updatedAt,
+    source_label: task.kind === 'personal' ? 'Personal task' : `Project task · ${task.project.name}`,
+    source_kind: task.kind,
+  }))
+  const assignees = useMemo(() => new Map<number, { name: string; position?: string; avatarUrl?: string | null; cacheKey: string }>([
+    [10, { name: 'Karina', position: 'Project Manager', cacheKey: 'work-karina' }],
+    [11, { name: 'Alina', position: 'Project Manager', cacheKey: 'work-alina' }],
+    [1, { name: 'Nastya', position: 'Employee', cacheKey: 'work-nastya' }],
+    [2, { name: 'Tester', position: 'Tester', cacheKey: 'work-tester' }],
+    [ownerId, { name: ownerName, position: role === 'Admin' ? 'Admin' : 'Project Manager', avatarUrl: ownerAvatarUrl, cacheKey: `work-owner-${ownerId}` }],
+  ]), [ownerAvatarUrl, ownerId, ownerName, role])
+
+  function moveTask(taskId: number, status: WorkTaskStatus) {
+    setAllTasks((tasks) => tasks.map((task) => task.id === taskId ? { ...task, status } : task))
+  }
+
+  function createPersonalTask(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const title = personalTaskForm.title.trim()
+    if (!title) return
+    const project = projects.find((item) => String(item.id) === personalTaskForm.projectId) ?? null
+    const task: WorkPersonalTask = {
+      kind: 'personal',
+      id: Date.now(),
+      project,
+      title,
+      description: personalTaskForm.description.trim() || null,
+      status: personalTaskForm.status,
+      priority: personalTaskForm.priority,
+      dueDate: personalTaskForm.dueDate || null,
+      ownerId,
+      ownerName,
+      updatedAt: new Date().toISOString(),
+    }
+    setAllTasks((tasks) => [task, ...tasks])
+    setFilter('personal')
+    setProjectId('all')
+    setPersonalTaskForm({ title: '', description: '', projectId: '', status: 'New', priority: 'Medium', dueDate: '' })
+    setPersonalTaskFormOpen(false)
+  }
+
+  return (
+    <div className="work-page">
+      <div className="content-heading work-page-heading">
+        <div><span className="eyebrow">{workspaceName} · {role === 'PM' ? 'PROJECT MANAGER' : 'ADMIN'}</span><h1>My Work</h1><p>Keep project responsibilities and personal work in one place.</p></div>
+        <button className="button button-primary" type="button" onClick={() => setPersonalTaskFormOpen(true)}>+ Add personal task</button>
+      </div>
+
+      <section className="work-summary-grid" aria-label="Work summary">
+        <SummaryCard label="Active tasks" value={activeTasks} tone="accent" />
+        <SummaryCard label="Personal tasks" value={personalTasks} />
+        <SummaryCard label="Overdue" value={overdueTasks} tone={overdueTasks ? 'danger' : undefined} />
+      </section>
+
+      <section className="panel work-tasks-panel" aria-labelledby="work-tasks-title">
+        <div className="work-panel-heading"><div><span className="panel-kicker">WORK OVERVIEW</span><h2 id="work-tasks-title">My tasks</h2></div><div className="work-filters">
+          <select aria-label="Filter tasks by project" value={projectId} onChange={(event) => setProjectId(event.target.value)}><option value="all">All projects</option>{projects.map((project) => <option value={project.id} key={project.id}>{project.name}</option>)}</select>
+          <select aria-label="Filter tasks by type" value={filter} onChange={(event) => setFilter(event.target.value as TaskFilter)}><option value="all">All tasks</option><option value="project">Project tasks</option><option value="personal">Personal tasks</option><option value="overdue">Overdue</option></select>
+        </div></div>
+        {filteredTasks.length ? <ProjectTaskBoard tasks={boardTasks} assignees={assignees} onOpenTask={() => undefined} onMoveTask={moveTask} /> : <p className="work-empty-state">No tasks match the selected filters.</p>}
+      </section>
+
+      {personalTaskFormOpen && (
+        <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPersonalTaskFormOpen(false) }}>
+          <div className="project-dialog work-dialog">
+            <div className="work-dialog-heading"><div><span className="panel-kicker">MY WORK</span><h2>Add task</h2></div><button className="icon-button dialog-close" type="button" aria-label="Close dialog" onClick={() => setPersonalTaskFormOpen(false)}>×</button></div>
+            <form onSubmit={createPersonalTask}>
+              <label htmlFor="personal-task-title">Task name</label>
+              <input id="personal-task-title" autoFocus required maxLength={120} value={personalTaskForm.title} onChange={(event) => setPersonalTaskForm((form) => ({ ...form, title: event.target.value }))} />
+              <label htmlFor="personal-task-project">Project <span>(optional)</span></label>
+              <select id="personal-task-project" value={personalTaskForm.projectId} onChange={(event) => setPersonalTaskForm((form) => ({ ...form, projectId: event.target.value }))}><option value="">No project</option>{projects.map((project) => <option value={project.id} key={project.id}>{project.name}</option>)}</select>
+              <label htmlFor="personal-task-status">Status</label>
+              <select id="personal-task-status" className="project-select status-control" value={personalTaskForm.status} onChange={(event) => setPersonalTaskForm((form) => ({ ...form, status: event.target.value as WorkTaskStatus }))}>{workTaskStatuses.map((status) => <option key={status}>{status}</option>)}</select>
+              <label htmlFor="personal-task-priority">Priority</label>
+              <select id="personal-task-priority" value={personalTaskForm.priority} onChange={(event) => setPersonalTaskForm((form) => ({ ...form, priority: event.target.value as WorkTaskPriority }))}><option>Low</option><option>Medium</option><option>High</option></select>
+              <div className="work-deadline-field"><DatePicker name="due_date" value={personalTaskForm.dueDate || null} onChange={(value) => setPersonalTaskForm((form) => ({ ...form, dueDate: value ?? '' }))} /></div>
+              <label htmlFor="personal-task-description">Description</label>
+              <textarea id="personal-task-description" maxLength={2000} value={personalTaskForm.description} onChange={(event) => setPersonalTaskForm((form) => ({ ...form, description: event.target.value }))} />
+              <div className="dialog-actions"><button className="button button-outline" type="button" onClick={() => setPersonalTaskFormOpen(false)}>Cancel</button><button className="button button-primary" type="submit">Save task</button></div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

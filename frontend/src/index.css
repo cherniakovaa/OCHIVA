@@ -515,6 +515,43 @@ textarea { border-radius: var(--control-radius-multiline); }
 .placeholder-icon svg { width: 24px; height: 24px; }
 .workspace-placeholder h1 { margin: 16px 0 7px; color: #f1eff0; font-size: 24px; }
 .workspace-placeholder p { max-width: 350px; margin: 0; color: #9e9ba7; font-size: 12px; line-height: 1.65; }
+.work-page { width: min(100%, 1500px); margin: 0 auto; }
+.work-page-heading { align-items: center; }
+.work-page-heading .button { flex: 0 0 auto; }
+.work-summary-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
+.work-summary-card { display: grid; gap: 8px; padding: 16px 18px; border: 1px solid rgba(255,255,255,.1); border-radius: 11px; background: linear-gradient(145deg,rgba(49,50,62,.97),rgba(41,42,53,.98)); }
+.work-summary-card span { color: #a6a4af; font-size: 11px; }
+.work-summary-card strong { color: #f4f1ee; font-size: 26px; font-weight: 650; }
+.work-summary-card.is-accent strong { color: var(--accent); }
+.work-summary-card.is-danger strong { color: #ff9299; }
+.work-tasks-panel { overflow: hidden; }
+.work-panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 18px 19px 14px; border-bottom: 1px solid rgba(255,255,255,.1); }
+.work-panel-heading h2 { margin: 5px 0 0; color: #f0eef0; font-size: 19px; font-weight: 600; }
+.work-filters { display: flex; gap: 8px; }
+.work-filters select { min-width: 145px; padding: 0 11px; border: 1px solid rgba(255,255,255,.17); color: #d5d2db; background: #30303d; font: inherit; font-size: 11px; }
+.work-task-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.work-task-row { display: grid; grid-template-columns: minmax(0, 1fr) 120px 110px; align-items: center; gap: 16px; padding: 14px 19px; border-bottom: 1px solid rgba(255,255,255,.08); }
+.work-task-row:last-child { border-bottom: 0; }
+.work-task-main { min-width: 0; display: grid; gap: 5px; }
+.work-task-title-line { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.work-task-title-line strong { overflow: hidden; color: #f4f1ee; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.work-task-source { overflow: hidden; color: #9997a5; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.work-task-priority, .work-task-status { width: fit-content; padding: 4px 8px; border-radius: var(--control-radius); font-size: 10px; white-space: nowrap; }
+.work-task-priority-low { color: #a9d7bd; background: rgba(117,200,155,.12); }
+.work-task-priority-medium { color: #e2d18a; background: rgba(215,195,122,.12); }
+.work-task-priority-high { color: #ffaaa8; background: rgba(250,119,125,.12); }
+.work-task-status { color: #d4d1da; background: rgba(255,255,255,.08); }
+.work-task-status-done { color: #a9d7bd; background: rgba(117,200,155,.12); }
+.work-task-status-in-testing { color: #d2b8eb; background: rgba(180,145,216,.13); }
+.work-task-status-needs-fixes { color: #ffaaa8; background: rgba(250,119,125,.12); }
+.work-task-date { color: #c6c3cd; font-size: 11px; }
+.work-task-date.is-overdue { color: #ff9299; }
+.work-empty-state { margin: 0; padding: 32px 19px; color: #a6a4af; font-size: 12px; text-align: center; }
+.work-dialog { width: min(100%, 470px); }
+.work-dialog-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+.work-dialog-heading h2 { margin: 5px 0 0; color: #f0eef0; font-size: 19px; }
+.work-deadline-field { display: grid; gap: 8px; }
+.work-deadline-field > label { margin-top: 4px; color: #d5d2da; font-size: 10px; font-weight: 600; }
 .projects-page, .users-page, .settings-page { width: min(100%,1500px); margin: 0 auto; }
 .users-heading { margin: 0 0 18px; }
 .users-heading .eyebrow, .projects-workspace-name { color: #d0aa83; font-size: 10px; letter-spacing: .7px; overflow-wrap: anywhere; }
