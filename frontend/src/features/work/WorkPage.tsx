@@ -1,8 +1,10 @@
 import { type FormEvent, useMemo, useState } from 'react'
 import { pmPersonalTasks, pmProjectTasks } from './mockData'
 import { workTaskStatuses, type WorkPersonalTask, type WorkProject, type WorkTask, type WorkTaskPriority, type WorkTaskStatus } from './types'
-import ProjectTaskBoard, { type ProjectTask } from '../../components/ProjectTaskBoard'
+import ProjectTaskBoard, { formatTaskDate, TaskPriorityBadge, type ProjectTask } from '../../components/ProjectTaskBoard'
 import DatePicker from '../../components/DatePicker'
+import UserAvatar from '../../components/UserAvatar'
+import { getMemberInitials } from '../../components/memberProfile'
 
 type WorkPageProps = { workspaceName: string; role: 'Admin' | 'PM'; ownerId?: number; ownerName?: string; ownerAvatarUrl?: string | null }
 type TaskFilter = 'all' | 'project' | 'personal' | 'overdue'
@@ -29,6 +31,7 @@ export default function WorkPage({ workspaceName, role, ownerId = 10, ownerName 
   const [projectId, setProjectId] = useState('all')
   const [allTasks, setAllTasks] = useState<WorkTask[]>(() => [...pmProjectTasks, ...pmPersonalTasks])
   const [personalTaskFormOpen, setPersonalTaskFormOpen] = useState(false)
+  const [previewTask, setPreviewTask] = useState<WorkTask | null>(null)
   const [personalTaskForm, setPersonalTaskForm] = useState<PersonalTaskForm>({ title: '', description: '', projectId: '', status: 'New', priority: 'Medium', dueDate: '' })
   const projects = useMemo<WorkProject[]>(
     () => [...new Map(allTasks.flatMap((task) => task.project ? [[task.project.id, task.project] as const] : [])).values()],
@@ -112,8 +115,57 @@ export default function WorkPage({ workspaceName, role, ownerId = 10, ownerName 
           <select aria-label="Filter tasks by project" value={projectId} onChange={(event) => setProjectId(event.target.value)}><option value="all">All projects</option>{projects.map((project) => <option value={project.id} key={project.id}>{project.name}</option>)}</select>
           <select aria-label="Filter tasks by type" value={filter} onChange={(event) => setFilter(event.target.value as TaskFilter)}><option value="all">All tasks</option><option value="project">Project tasks</option><option value="personal">Personal tasks</option><option value="overdue">Overdue</option></select>
         </div></div>
-        {filteredTasks.length ? <ProjectTaskBoard tasks={boardTasks} assignees={assignees} onOpenTask={() => undefined} onMoveTask={moveTask} /> : <p className="work-empty-state">No tasks match the selected filters.</p>}
+        {filteredTasks.length ? <ProjectTaskBoard tasks={boardTasks} assignees={assignees} onOpenTask={(task) => setPreviewTask(allTasks.find((item) => item.id === task.id) ?? null)} onMoveTask={moveTask} /> : <p className="work-empty-state">No tasks match the selected filters.</p>}
       </section>
+
+      {previewTask && (
+        <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPreviewTask(null) }}>
+          <div className="project-dialog project-task-dialog work-preview-dialog" role="dialog" aria-modal="true" aria-labelledby="work-task-preview-title">
+            <header className="task-preview-heading">
+              <h2 id="work-task-preview-title">{previewTask.title}</h2>
+              <button className="icon-button dialog-close" type="button" aria-label="Close task preview" onClick={() => setPreviewTask(null)}>×</button>
+            </header>
+
+            <dl className="task-preview-details">
+              <div><dt>Status</dt><dd>{previewTask.status}</dd></div>
+              <div><dt>Priority</dt><dd><TaskPriorityBadge priority={previewTask.priority} /></dd></div>
+              <div><dt>Deadline</dt><dd>{previewTask.dueDate ? formatTaskDate(previewTask.dueDate) : 'No deadline'}</dd></div>
+              <div><dt>Type</dt><dd>{previewTask.kind === 'personal' ? 'Personal task' : 'Project task'}</dd></div>
+            </dl>
+
+            {previewTask.project && <p className="task-preview-meta work-preview-project">Project: {previewTask.project.name}</p>}
+            {previewTask.kind === 'personal' && previewTask.description && <p className="task-preview-description">{previewTask.description}</p>}
+
+            {previewTask.kind === 'personal' ? (
+              <dl className="task-preview-assignees">
+                <dt>Responsible</dt>
+                <dd>
+                  <ul>
+                    <li>
+                      <UserAvatar
+                        className="users-avatar"
+                        avatarUrl={assignees.get(previewTask.ownerId)?.avatarUrl}
+                        cacheKey={assignees.get(previewTask.ownerId)?.cacheKey ?? `work-owner-${previewTask.ownerId}`}
+                        alt={previewTask.ownerName}
+                        initials={getMemberInitials(previewTask.ownerName)}
+                      />
+                      <span>{previewTask.ownerName}{assignees.get(previewTask.ownerId)?.position ? ` · ${assignees.get(previewTask.ownerId)?.position}` : ''}</span>
+                    </li>
+                  </ul>
+                </dd>
+              </dl>
+            ) : (
+              <dl className="task-preview-assignees">
+                <dt>Assignees</dt>
+                <dd>{previewTask.assignees.length ? previewTask.assignees.join(', ') : 'No assignees'}</dd>
+              </dl>
+            )}
+
+            <p className="task-preview-meta">Updated {formatTaskDate(previewTask.updatedAt)}</p>
+            <div className="dialog-actions"><button className="button button-outline" type="button" onClick={() => setPreviewTask(null)}>Close</button></div>
+          </div>
+        </div>
+      )}
 
       {personalTaskFormOpen && (
         <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPersonalTaskFormOpen(false) }}>
