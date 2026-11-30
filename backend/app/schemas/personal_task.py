@@ -49,3 +49,31 @@ class PersonalTaskResponse(BaseModel):
     due_date: date | None
     created_at: datetime
     updated_at: datetime
+
+
+class MyWorkProjectOption(BaseModel):
+    id: int
+    name: str
+
+
+class MyWorkProjectTaskResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    project_id: int
+    project_name: str
+    title: str
+    description: str | None
+    status: str
+    priority: str
+    due_date: date | None
+    assignee_ids: list[int]
+    created_by: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class MyWorkResponse(BaseModel):
+    personal_tasks: list[PersonalTaskResponse]
+    project_tasks: list[MyWorkProjectTaskResponse]
+    projects: list[MyWorkProjectOption]
