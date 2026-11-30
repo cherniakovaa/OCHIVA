@@ -11,7 +11,8 @@ import ProjectTaskBoard, {
 } from '../../components/ProjectTaskBoard'
 import DatePicker from '../../components/DatePicker'
 import WorkspacePageHeading from '../../components/WorkspacePageHeading'
-import { getMemberDisplayName } from '../../components/memberProfile'
+import UserAvatar from '../../components/UserAvatar'
+import { getMemberDisplayName, getMemberInitials } from '../../components/memberProfile'
 import { assignedTaskTransition } from '../../components/taskWorkflow'
 import { getDateKey } from '../calendar/calendarUtils'
 import { workTaskPriorities, workTaskStatuses, type WorkPersonalTask, type WorkProject, type WorkTask, type WorkTaskStatus } from './types'
@@ -55,6 +56,7 @@ function mapPersonalTask(task: PersonalTask, projects: Map<number, WorkProject>,
     dueDate: task.due_date,
     ownerId: task.owner_id,
     ownerName,
+    createdAt: task.created_at,
     updatedAt: task.updated_at,
   }
 }
@@ -112,6 +114,8 @@ export default function WorkPage({
           dueDate: task.due_date,
           assignees: [],
           assigneeIds: task.assignee_ids,
+          createdById: task.created_by,
+          createdAt: task.created_at,
           updatedAt: task.updated_at,
         })),
         ...data.personal_tasks.map((task) => mapPersonalTask(task, projectById, ownerName)),
@@ -328,11 +332,54 @@ export default function WorkPage({
               <div><dt>Deadline</dt><dd>{dialog.task.dueDate ? formatTaskDate(dialog.task.dueDate) : 'Not set'}</dd></div>
               <div><dt>Type</dt><dd>{dialog.task.kind === 'personal' ? 'Personal task' : 'Project task'}</dd></div>
               {dialog.task.project && <div><dt>Project</dt><dd>{dialog.task.project.name}</dd></div>}
-              {dialog.task.kind === 'personal'
-                ? <><div><dt>Owner</dt><dd>{dialog.task.ownerName}</dd></div><div><dt>Access</dt><dd>{role === 'PM' || monitoring ? 'Owner and workspace admins in PM Work' : 'Owner only'}</dd></div></>
-                : <div><dt>Assignees</dt><dd>{dialog.task.assigneeIds?.map((id) => assignees.get(id)?.name).filter(Boolean).join(', ') || dialog.task.assignees.join(', ') || 'Unassigned'}</dd></div>}
             </dl>
             {dialog.task.description && <p className="task-preview-description">{dialog.task.description}</p>}
+            <dl className="task-preview-assignees">
+              <div>
+                <dt>{dialog.task.kind === 'personal' ? 'Owner' : 'Assignees'}</dt>
+                <dd>
+                  {dialog.task.kind === 'personal' ? (
+                    <ul>
+                      <li>
+                        <UserAvatar
+                          className="users-avatar"
+                          avatarUrl={assignees.get(dialog.task.ownerId)?.avatarUrl}
+                          cacheKey={assignees.get(dialog.task.ownerId)?.cacheKey ?? String(dialog.task.ownerId)}
+                          initials={getMemberInitials(dialog.task.ownerName)}
+                          alt={dialog.task.ownerName}
+                        />
+                        <span>{dialog.task.ownerName}{assignees.get(dialog.task.ownerId)?.position && ` · ${assignees.get(dialog.task.ownerId)?.position}`}</span>
+                      </li>
+                    </ul>
+                  ) : dialog.task.assigneeIds?.length ? (
+                    <ul>
+                      {dialog.task.assigneeIds.map((id) => {
+                        const member = assignees.get(id)
+                        const name = member?.name ?? 'Project member'
+                        return <li key={id}>
+                          <UserAvatar
+                            className="users-avatar"
+                            avatarUrl={member?.avatarUrl}
+                            cacheKey={member?.cacheKey ?? String(id)}
+                            initials={getMemberInitials(name)}
+                            alt={name}
+                          />
+                          <span>{name}{member?.position && ` · ${member.position}`}</span>
+                        </li>
+                      })}
+                    </ul>
+                  ) : 'Unassigned'}
+                </dd>
+              </div>
+            </dl>
+            {dialog.task.kind === 'personal' && <dl className="task-preview-details">
+              <div><dt>Access</dt><dd>{role === 'PM' || monitoring ? 'Owner and workspace admins in PM Work' : 'Owner only'}</dd></div>
+            </dl>}
+            <p className="task-preview-meta">
+              Created by {dialog.task.kind === 'personal' ? dialog.task.ownerName : (dialog.task.createdById ? assignees.get(dialog.task.createdById)?.name ?? 'Project member' : 'Project member')}
+              {dialog.task.createdAt && ` · ${formatTaskDate(dialog.task.createdAt)}`}
+              {dialog.task.createdAt && dialog.task.updatedAt !== dialog.task.createdAt && ` · Updated ${formatTaskDate(dialog.task.updatedAt)}`}
+            </p>
             {confirmDelete && <p role="status">Delete this personal task?</p>}
             <div className="dialog-actions">
               {canEdit && <button className="button button-danger" type="button" disabled={saving}
