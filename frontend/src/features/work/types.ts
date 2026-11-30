@@ -21,6 +21,8 @@ export type WorkProjectTask = {
   dueDate: string | null
   assignees: string[]
   assigneeIds?: number[]
+  createdById?: number | null
+  createdAt?: string
   updatedAt: string
 }
 
@@ -36,6 +38,7 @@ export type WorkPersonalTask = {
   dueDate: string | null
   ownerId: number
   ownerName: string
+  createdAt?: string
   updatedAt: string
 }
 
