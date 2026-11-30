@@ -10,6 +10,7 @@ from app.api.workspace_users import router as workspace_users_router
 from app.api.projects import router as projects_router
 from app.api.tasks import router as tasks_router
 from app.api.task_attachments import router as task_attachments_router
+from app.api.personal_tasks import router as personal_tasks_router
 from app.api.workspaces import router as workspaces_router
 
 
@@ -44,6 +45,7 @@ app.include_router(workspace_users_router)
 app.include_router(projects_router)
 app.include_router(tasks_router)
 app.include_router(task_attachments_router)
+app.include_router(personal_tasks_router)
 app.include_router(workspaces_router)
 
 
