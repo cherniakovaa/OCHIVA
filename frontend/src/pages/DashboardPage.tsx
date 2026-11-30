@@ -433,7 +433,7 @@ export default function DashboardPage() {
           ) : activeView === 'my-work' && (position?.role === 'PM' || position?.role === 'Admin') ? (
             <WorkPage workspaceId={projectWorkspaceId} workspaceName={workspaceName} role={position.role} ownerId={currentUser?.id} ownerName={currentUser ? getUserDisplayName(currentUser) : undefined} ownerAvatarUrl={currentUser?.avatar_url} />
           ) : activeView === 'pm-work' && position?.role === 'Admin' ? (
-            <PMWorkPage workspaceName={workspaceName} />
+            <PMWorkPage workspaceId={projectWorkspaceId} workspaceName={workspaceName} />
           ) : activeView === 'users' ? (
             <UsersPage
               key={projectWorkspaceId}

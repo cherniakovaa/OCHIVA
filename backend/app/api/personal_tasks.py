@@ -117,7 +117,7 @@ def get_my_work(
     ).all()
 
     project_rows = db.execute(
-        select(Project, Project.name)
+        select(Task, Project.name)
         .join(ProjectMember, ProjectMember.project_id == Project.id)
         .join(TaskAssignment, TaskAssignment.project_id == Project.id)
         .join(Task, Task.id == TaskAssignment.task_id)

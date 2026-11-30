@@ -1,6 +1,6 @@
 import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from 'react'
 import { workTaskStatuses, type WorkPersonalTask, type WorkProject, type WorkTask, type WorkTaskPriority, type WorkTaskStatus } from './types'
-import { getMyWork, type MyWorkResponse } from '../../api/work'
+import { createPersonalTask as createPersonalTaskApi, getMyWork, type MyWorkResponse } from '../../api/work'
 import ProjectTaskBoard, { formatTaskDate, TaskPriorityBadge, type ProjectTask } from '../../components/ProjectTaskBoard'
 import DatePicker from '../../components/DatePicker'
 import UserAvatar from '../../components/UserAvatar'
@@ -21,8 +21,11 @@ type WorkPageProps = {
   initialFilter?: TaskFilter
   allowMove?: boolean
   showHeader?: boolean
+  assigneeDirectory?: ReadonlyMap<number, WorkAssignee>
 }
 type TaskFilter = 'all' | 'project' | 'personal' | 'overdue'
+
+type WorkAssignee = { name: string; position?: string; avatarUrl?: string | null; cacheKey: string }
 
 type PersonalTaskForm = {
   title: string
@@ -71,12 +74,13 @@ function mapMyWorkResponse(data: MyWorkResponse, ownerName: string): { tasks: Wo
     priority: task.priority,
     dueDate: task.due_date,
     assignees: task.assignee_ids.map(String),
+    assigneeIds: task.assignee_ids,
     updatedAt: task.updated_at,
   }))
   return { tasks: [...projectTasks, ...personalTasks], projects }
 }
 
-export default function WorkPage({ workspaceId, workspaceName, role, ownerId = 10, ownerName = 'Karina', ownerAvatarUrl, initialTasks, title = 'My Work', description = 'Keep project responsibilities and personal work in one place.', allowCreate = true, headerExtra, initialFilter = 'personal', allowMove = true, showHeader = true }: WorkPageProps) {
+export default function WorkPage({ workspaceId, workspaceName, role, ownerId = 10, ownerName = 'Karina', ownerAvatarUrl, initialTasks, title = 'My Work', description = 'Keep project responsibilities and personal work in one place.', allowCreate = true, headerExtra, initialFilter = 'personal', allowMove = true, showHeader = true, assigneeDirectory }: WorkPageProps) {
   const [filter, setFilter] = useState<TaskFilter>(initialFilter)
   const [projectId, setProjectId] = useState('all')
   const [allTasks, setAllTasks] = useState<WorkTask[]>(() => initialTasks ?? [])
@@ -84,6 +88,8 @@ export default function WorkPage({ workspaceId, workspaceName, role, ownerId = 1
   const [loading, setLoading] = useState(!initialTasks && workspaceId !== null && workspaceId !== undefined)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [personalTaskFormOpen, setPersonalTaskFormOpen] = useState(false)
+  const [personalTaskSubmitting, setPersonalTaskSubmitting] = useState(false)
+  const [personalTaskError, setPersonalTaskError] = useState<string | null>(null)
   const [previewTask, setPreviewTask] = useState<WorkTask | null>(null)
   const [personalTaskForm, setPersonalTaskForm] = useState<PersonalTaskForm>({ title: '', description: '', projectId: '', status: 'New', priority: 'Medium', dueDate: '' })
   useEffect(() => {
@@ -131,48 +137,74 @@ export default function WorkPage({ workspaceId, workspaceName, role, ownerId = 1
     status: task.status,
     priority: task.priority,
     due_date: task.dueDate,
-    assignee_ids: task.kind === 'personal' ? [task.ownerId] : task.assignees.map((_, index) => index + 1),
+    assignee_ids: task.kind === 'personal' ? [task.ownerId] : task.assigneeIds ?? task.assignees.map((_, index) => index + 1),
     created_by: task.kind === 'personal' ? task.ownerId : 0,
     created_at: task.updatedAt,
     updated_at: task.updatedAt,
     source_label: task.kind === 'personal' ? 'Personal task' : `Project task · ${task.project.name}`,
     source_kind: task.kind,
   }))
-  const assignees = useMemo(() => new Map<number, { name: string; position?: string; avatarUrl?: string | null; cacheKey: string }>([
+  const assignees = useMemo(() => {
+    const result = new Map<number, WorkAssignee>([
     [10, { name: 'Karina', position: 'Project Manager', cacheKey: 'work-karina' }],
     [11, { name: 'Alina', position: 'Project Manager', cacheKey: 'work-alina' }],
     [1, { name: 'Nastya', position: 'Employee', cacheKey: 'work-nastya' }],
     [2, { name: 'Tester', position: 'Tester', cacheKey: 'work-tester' }],
     [ownerId, { name: ownerName, position: role === 'Admin' ? 'Admin' : 'Project Manager', avatarUrl: ownerAvatarUrl, cacheKey: `work-owner-${ownerId}` }],
-  ]), [ownerAvatarUrl, ownerId, ownerName, role])
+    ])
+    assigneeDirectory?.forEach((member, id) => result.set(id, member))
+    return result
+  }, [assigneeDirectory, ownerAvatarUrl, ownerId, ownerName, role])
 
   function moveTask(taskId: number, status: WorkTaskStatus) {
     setAllTasks((tasks) => tasks.map((task) => task.id === taskId ? { ...task, status } : task))
   }
 
-  function createPersonalTask(event: FormEvent<HTMLFormElement>) {
+  async function createPersonalTask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const title = personalTaskForm.title.trim()
     if (!title) return
-    const project = projects.find((item) => String(item.id) === personalTaskForm.projectId) ?? null
-    const task: WorkPersonalTask = {
-      kind: 'personal',
-      id: Date.now(),
-      project,
-      title,
-      description: personalTaskForm.description.trim() || null,
-      status: personalTaskForm.status,
-      priority: personalTaskForm.priority,
-      dueDate: personalTaskForm.dueDate || null,
-      ownerId,
-      ownerName,
-      updatedAt: new Date().toISOString(),
+    const token = localStorage.getItem('access_token')
+    if (!workspaceId || !token) {
+      setPersonalTaskError('Your session has expired. Please sign in again.')
+      return
     }
-    setAllTasks((tasks) => [task, ...tasks])
-    setFilter('personal')
-    setProjectId('all')
-    setPersonalTaskForm({ title: '', description: '', projectId: '', status: 'New', priority: 'Medium', dueDate: '' })
-    setPersonalTaskFormOpen(false)
+
+    setPersonalTaskSubmitting(true)
+    setPersonalTaskError(null)
+    try {
+      const created = await createPersonalTaskApi(workspaceId, {
+        title,
+        description: personalTaskForm.description.trim() || null,
+        project_id: personalTaskForm.projectId ? Number(personalTaskForm.projectId) : null,
+        status: personalTaskForm.status,
+        priority: personalTaskForm.priority,
+        due_date: personalTaskForm.dueDate || null,
+      }, token)
+      const task: WorkPersonalTask = {
+        kind: 'personal',
+        id: created.id + PERSONAL_TASK_ID_OFFSET,
+        apiId: created.id,
+        project: created.project_id === null ? null : projects.find((item) => item.id === created.project_id) ?? null,
+        title: created.title,
+        description: created.description,
+        status: created.status,
+        priority: created.priority,
+        dueDate: created.due_date,
+        ownerId: created.owner_id,
+        ownerName,
+        updatedAt: created.updated_at,
+      }
+      setAllTasks((tasks) => [task, ...tasks])
+      setFilter('personal')
+      setProjectId('all')
+      setPersonalTaskForm({ title: '', description: '', projectId: '', status: 'New', priority: 'Medium', dueDate: '' })
+      setPersonalTaskFormOpen(false)
+    } catch (error) {
+      setPersonalTaskError(error instanceof Error ? error.message : 'Could not create the task.')
+    } finally {
+      setPersonalTaskSubmitting(false)
+    }
   }
 
   return (
@@ -263,7 +295,8 @@ export default function WorkPage({ workspaceId, workspaceName, role, ownerId = 1
               <div className="work-deadline-field"><DatePicker name="due_date" value={personalTaskForm.dueDate || null} onChange={(value) => setPersonalTaskForm((form) => ({ ...form, dueDate: value ?? '' }))} /></div>
               <label htmlFor="personal-task-description">Description</label>
               <textarea id="personal-task-description" maxLength={2000} value={personalTaskForm.description} onChange={(event) => setPersonalTaskForm((form) => ({ ...form, description: event.target.value }))} />
-              <div className="dialog-actions"><button className="button button-outline" type="button" onClick={() => setPersonalTaskFormOpen(false)}>Cancel</button><button className="button button-primary" type="submit">Save task</button></div>
+              {personalTaskError && <p className="work-form-error" role="alert">{personalTaskError}</p>}
+              <div className="dialog-actions"><button className="button button-outline" type="button" onClick={() => setPersonalTaskFormOpen(false)} disabled={personalTaskSubmitting}>Cancel</button><button className="button button-primary" type="submit" disabled={personalTaskSubmitting}>{personalTaskSubmitting ? 'Saving...' : 'Save task'}</button></div>
             </form>
           </div>
         </div>

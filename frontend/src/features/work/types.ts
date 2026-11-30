@@ -20,6 +20,7 @@ export type WorkProjectTask = {
   priority: WorkTaskPriority
   dueDate: string | null
   assignees: string[]
+  assigneeIds?: number[]
   updatedAt: string
 }
 
