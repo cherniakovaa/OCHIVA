@@ -431,7 +431,7 @@ export default function DashboardPage() {
               <section className="panel project-empty-state"><h1>Workspace unavailable</h1><p>Sign in and select a workspace to load its projects.</p></section>
             )
           ) : activeView === 'my-work' && (position?.role === 'PM' || position?.role === 'Admin') ? (
-            <WorkPage workspaceName={workspaceName} role={position.role} ownerId={currentUser?.id} ownerName={currentUser ? getUserDisplayName(currentUser) : undefined} ownerAvatarUrl={currentUser?.avatar_url} />
+            <WorkPage workspaceId={projectWorkspaceId} workspaceName={workspaceName} role={position.role} ownerId={currentUser?.id} ownerName={currentUser ? getUserDisplayName(currentUser) : undefined} ownerAvatarUrl={currentUser?.avatar_url} />
           ) : activeView === 'pm-work' && position?.role === 'Admin' ? (
             <PMWorkPage workspaceName={workspaceName} />
           ) : activeView === 'users' ? (

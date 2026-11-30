@@ -1,12 +1,13 @@
-import { type FormEvent, type ReactNode, useMemo, useState } from 'react'
-import { pmPersonalTasks, pmProjectTasks } from './mockData'
+import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from 'react'
 import { workTaskStatuses, type WorkPersonalTask, type WorkProject, type WorkTask, type WorkTaskPriority, type WorkTaskStatus } from './types'
+import { getMyWork, type MyWorkResponse } from '../../api/work'
 import ProjectTaskBoard, { formatTaskDate, TaskPriorityBadge, type ProjectTask } from '../../components/ProjectTaskBoard'
 import DatePicker from '../../components/DatePicker'
 import UserAvatar from '../../components/UserAvatar'
 import { getMemberInitials } from '../../components/memberProfile'
 
 type WorkPageProps = {
+  workspaceId?: number | null
   workspaceName: string
   role: 'Admin' | 'PM'
   ownerId?: number
@@ -40,16 +41,79 @@ function SummaryCard({ label, value, tone }: { label: string; value: number; ton
   return <div className={`work-summary-card${tone ? ` is-${tone}` : ''}`}><span>{label}</span><strong>{value}</strong></div>
 }
 
-export default function WorkPage({ workspaceName, role, ownerId = 10, ownerName = 'Karina', ownerAvatarUrl, initialTasks, title = 'My Work', description = 'Keep project responsibilities and personal work in one place.', allowCreate = true, headerExtra, initialFilter = 'personal', allowMove = true, showHeader = true }: WorkPageProps) {
+const PERSONAL_TASK_ID_OFFSET = 1_000_000_000
+
+function mapMyWorkResponse(data: MyWorkResponse, ownerName: string): { tasks: WorkTask[]; projects: WorkProject[] } {
+  const projects = data.projects.map((project) => ({ id: project.id, name: project.name }))
+  const projectById = new Map(projects.map((project) => [project.id, project]))
+  const personalTasks: WorkPersonalTask[] = data.personal_tasks.map((task) => ({
+    kind: 'personal',
+    id: task.id + PERSONAL_TASK_ID_OFFSET,
+    apiId: task.id,
+    project: task.project_id === null ? null : projectById.get(task.project_id) ?? null,
+    title: task.title,
+    description: task.description,
+    status: task.status,
+    priority: task.priority,
+    dueDate: task.due_date,
+    ownerId: task.owner_id,
+    ownerName,
+    updatedAt: task.updated_at,
+  }))
+  const projectTasks = data.project_tasks.map((task) => ({
+    kind: 'project' as const,
+    id: task.id,
+    apiId: task.id,
+    project: projectById.get(task.project_id) ?? { id: task.project_id, name: task.project_name },
+    title: task.title,
+    description: task.description,
+    status: task.status,
+    priority: task.priority,
+    dueDate: task.due_date,
+    assignees: task.assignee_ids.map(String),
+    updatedAt: task.updated_at,
+  }))
+  return { tasks: [...projectTasks, ...personalTasks], projects }
+}
+
+export default function WorkPage({ workspaceId, workspaceName, role, ownerId = 10, ownerName = 'Karina', ownerAvatarUrl, initialTasks, title = 'My Work', description = 'Keep project responsibilities and personal work in one place.', allowCreate = true, headerExtra, initialFilter = 'personal', allowMove = true, showHeader = true }: WorkPageProps) {
   const [filter, setFilter] = useState<TaskFilter>(initialFilter)
   const [projectId, setProjectId] = useState('all')
-  const [allTasks, setAllTasks] = useState<WorkTask[]>(() => initialTasks ?? [...pmProjectTasks, ...pmPersonalTasks])
+  const [allTasks, setAllTasks] = useState<WorkTask[]>(() => initialTasks ?? [])
+  const [availableProjects, setAvailableProjects] = useState<WorkProject[]>([])
+  const [loading, setLoading] = useState(!initialTasks && workspaceId !== null && workspaceId !== undefined)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [personalTaskFormOpen, setPersonalTaskFormOpen] = useState(false)
   const [previewTask, setPreviewTask] = useState<WorkTask | null>(null)
   const [personalTaskForm, setPersonalTaskForm] = useState<PersonalTaskForm>({ title: '', description: '', projectId: '', status: 'New', priority: 'Medium', dueDate: '' })
+  useEffect(() => {
+    if (initialTasks || workspaceId === null || workspaceId === undefined) return
+    const token = localStorage.getItem('access_token')
+    if (!token) {
+      setLoadError('Your session has expired. Please sign in again.')
+      setLoading(false)
+      return
+    }
+    const controller = new AbortController()
+    setLoading(true)
+    setLoadError(null)
+    getMyWork(workspaceId, token, controller.signal)
+      .then((data) => {
+        const mapped = mapMyWorkResponse(data, ownerName)
+        setAllTasks(mapped.tasks)
+        setAvailableProjects(mapped.projects)
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === 'AbortError') return
+        setLoadError(error instanceof Error ? error.message : 'Could not load your work.')
+      })
+      .finally(() => setLoading(false))
+    return () => controller.abort()
+  }, [initialTasks, ownerName, workspaceId])
+
   const projects = useMemo<WorkProject[]>(
-    () => [...new Map(allTasks.flatMap((task) => task.project ? [[task.project.id, task.project] as const] : [])).values()],
-    [allTasks],
+    () => availableProjects.length ? availableProjects : [...new Map(allTasks.flatMap((task) => task.project ? [[task.project.id, task.project] as const] : [])).values()],
+    [allTasks, availableProjects],
   )
   const filteredTasks = allTasks.filter((task) => {
     const matchesType = filter === 'all' || (filter === 'project' && task.kind === 'project') || (filter === 'personal' && task.kind === 'personal') || (filter === 'overdue' && isOverdue(task))
@@ -124,12 +188,14 @@ export default function WorkPage({ workspaceName, role, ownerId = 10, ownerName 
         <SummaryCard label="Overdue" value={overdueTasks} tone={overdueTasks ? 'danger' : undefined} />
       </section>
 
+      {loading && <p className="work-empty-state" role="status">Loading your work...</p>}
+      {loadError && <p className="work-empty-state" role="alert">{loadError}</p>}
       <section className="panel work-tasks-panel" aria-labelledby="work-tasks-title">
         <div className="work-panel-heading"><div><span className="panel-kicker">WORK OVERVIEW</span><h2 id="work-tasks-title">My tasks</h2></div><div className="work-filters">
           <select aria-label="Filter tasks by project" value={projectId} onChange={(event) => setProjectId(event.target.value)}><option value="all">All projects</option>{projects.map((project) => <option value={project.id} key={project.id}>{project.name}</option>)}</select>
           <select aria-label="Filter tasks by type" value={filter} onChange={(event) => setFilter(event.target.value as TaskFilter)}><option value="all">All tasks</option><option value="project">Project tasks</option><option value="personal">Personal tasks</option><option value="overdue">Overdue</option></select>
         </div></div>
-        {filteredTasks.length ? <ProjectTaskBoard tasks={boardTasks} assignees={assignees} onOpenTask={(task) => setPreviewTask(allTasks.find((item) => item.id === task.id) ?? null)} onMoveTask={allowMove ? moveTask : undefined} readOnly={!allowMove} /> : <p className="work-empty-state">No tasks match the selected filters.</p>}
+        {!loading && !loadError && (filteredTasks.length ? <ProjectTaskBoard tasks={boardTasks} assignees={assignees} onOpenTask={(task) => setPreviewTask(allTasks.find((item) => item.id === task.id) ?? null)} onMoveTask={allowMove ? moveTask : undefined} readOnly={!allowMove} /> : <p className="work-empty-state">No tasks match the selected filters.</p>)}
       </section>
 
       {previewTask && (

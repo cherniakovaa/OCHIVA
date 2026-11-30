@@ -12,8 +12,10 @@ export type WorkProject = {
 export type WorkProjectTask = {
   kind: 'project'
   id: number
+  apiId?: number
   project: WorkProject
   title: string
+  description?: string | null
   status: WorkTaskStatus
   priority: WorkTaskPriority
   dueDate: string | null
@@ -24,6 +26,7 @@ export type WorkProjectTask = {
 export type WorkPersonalTask = {
   kind: 'personal'
   id: number
+  apiId?: number
   project: WorkProject | null
   title: string
   description: string | null
