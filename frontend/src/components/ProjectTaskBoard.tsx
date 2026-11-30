@@ -18,6 +18,8 @@ export type ProjectTask = {
   created_by: number
   created_at: string
   updated_at: string
+  source_label?: string
+  source_kind?: 'project' | 'personal'
 }
 
 const nextTaskStatus: Partial<Record<ProjectTask['status'], ProjectTask['status']>> = {
@@ -68,9 +70,10 @@ type Props = {
   onOpenTask: (task: ProjectTask) => void
   onAddTask?: (status: ProjectTask['status']) => void
   onMoveTask?: (taskId: number, status: ProjectTask['status']) => void
+  readOnly?: boolean
 }
 
-export default function ProjectTaskBoard({ tasks, assignees, onOpenTask, onAddTask, onMoveTask }: Props) {
+export default function ProjectTaskBoard({ tasks, assignees, onOpenTask, onAddTask, onMoveTask, readOnly = false }: Props) {
   const [draggedTask, setDraggedTask] = useState<ProjectTask | null>(null)
   const now = new Date()
   const today = [
@@ -111,10 +114,10 @@ export default function ProjectTaskBoard({ tasks, assignees, onOpenTask, onAddTa
                     const overdue = task.due_date && task.status !== 'Done' && task.due_date < today
                     return (
                       <li key={task.id}>
-                        <button type="button" className="panel task-board-card" aria-haspopup="dialog" onClick={() => onOpenTask(task)}
-                          draggable={Boolean(onMoveTask && nextTaskStatus[task.status])}
+                        <button type="button" className={`panel task-board-card${task.source_kind ? ` task-board-card-${task.source_kind}` : ''}`} aria-haspopup="dialog" onClick={() => onOpenTask(task)}
+                          draggable={Boolean(!readOnly && onMoveTask && nextTaskStatus[task.status])}
                           onDragStart={(event) => {
-                            if (!onMoveTask || !nextTaskStatus[task.status]) {
+                            if (readOnly || !onMoveTask || !nextTaskStatus[task.status]) {
                               event.preventDefault()
                               return
                             }
@@ -127,6 +130,7 @@ export default function ProjectTaskBoard({ tasks, assignees, onOpenTask, onAddTa
                             <strong>{task.title}</strong>
                             <TaskPriorityBadge priority={task.priority} />
                           </span>
+                          {task.source_label && <span className={`task-board-source${task.source_kind ? ` task-board-source-${task.source_kind}` : ''}`}><span aria-hidden="true">{task.source_kind === 'personal' ? '✦' : '▦'}</span>{task.source_label}</span>}
                           {task.description && <span className="task-board-description">{task.description}</span>}
                           <span className="task-board-meta">
                             {assignedMembers.length > 0 ? (

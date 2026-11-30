@@ -99,7 +99,7 @@ export class ApiError extends Error {
 
 const API_BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
 
-async function request<T>(path: string, token?: string, init: RequestInit = {}): Promise<T> {
+export async function request<T>(path: string, token?: string, init: RequestInit = {}): Promise<T> {
   let response: Response
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {

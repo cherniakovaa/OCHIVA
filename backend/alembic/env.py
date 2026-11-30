@@ -40,6 +40,7 @@ from app.models.task import Task
 from app.models.attachment_cleanup_job import AttachmentCleanupJob
 from app.models.task_attachment import TaskAttachment
 from app.models.email_token import EmailToken
+from app.models.personal_task import PersonalTask
 
 
 target_metadata = Base.metadata
