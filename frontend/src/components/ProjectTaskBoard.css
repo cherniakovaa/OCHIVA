@@ -79,6 +79,15 @@
   border-color: rgba(255, 215, 166, .5);
 }
 
+.task-board-card-project {
+  border-left: 3px solid rgba(117, 200, 155, .72);
+}
+
+.task-board-card-personal {
+  border-left: 3px solid var(--accent);
+  background: linear-gradient(145deg, rgba(70, 57, 58, .98), rgba(48, 45, 56, .98));
+}
+
 .task-board-card[draggable="true"] { cursor: grab; }
 .task-board-card[draggable="true"]:active { cursor: grabbing; }
 
@@ -100,6 +109,33 @@
 .task-board-card-heading strong {
   flex: 1 1 72px;
   min-width: 0;
+}
+
+.task-board-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #a6a4af;
+  font-size: 10px;
+}
+
+.task-board-source > span {
+  display: inline-grid;
+  width: 17px;
+  height: 17px;
+  place-items: center;
+  border-radius: 50%;
+  font-size: 10px;
+}
+
+.task-board-source-project > span {
+  color: #9bd8b1;
+  background: rgba(117, 200, 155, .14);
+}
+
+.task-board-source-personal > span {
+  color: var(--accent);
+  background: rgba(255, 215, 166, .14);
 }
 
 .task-board-priority {
