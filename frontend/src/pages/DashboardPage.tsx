@@ -36,10 +36,10 @@ const baseSidebarItems: { id: View; label: string; icon: IconName }[] = [
   { id: 'settings', label: 'Settings', icon: 'settings' },
 ]
 
-function getSidebarItems(role?: WorkspacePosition['role']) {
+function getSidebarItems(role?: WorkspacePosition['role'], hasProjectManagers = false) {
   if (role !== 'Admin' && role !== 'PM') return baseSidebarItems
   const workItems: { id: 'my-work' | 'pm-work'; label: string; icon: 'reports' }[] = [{ id: 'my-work', label: 'My Work', icon: 'reports' }]
-  if (role === 'Admin') workItems.push({ id: 'pm-work' as const, label: 'PM Work', icon: 'reports' as const })
+  if (role === 'Admin' && hasProjectManagers) workItems.push({ id: 'pm-work' as const, label: 'PM Work', icon: 'reports' as const })
   return [baseSidebarItems[0], baseSidebarItems[1], ...workItems, ...baseSidebarItems.slice(2)]
 }
 
@@ -108,7 +108,8 @@ export default function DashboardPage() {
   const [authError, setAuthError] = useState('')
   const [projectWorkspaceId, setProjectWorkspaceId] = useState<number | null>(null)
   const position = workspacePositions[projectWorkspaceId ?? 0]
-  const sidebarItems = getSidebarItems(position?.role)
+  const [hasProjectManagers, setHasProjectManagers] = useState<boolean | null>(null)
+  const sidebarItems = getSidebarItems(position?.role, hasProjectManagers === true)
   const [statisticsProjects, setStatisticsProjects] = useState<{ id: string; name: string }[]>([])
 
   useEffect(() => {
@@ -177,6 +178,7 @@ export default function DashboardPage() {
     const workspaceId = projectWorkspaceId
     if (!token || !workspaceId) {
       setStatisticsProjects([])
+      setHasProjectManagers(null)
       return
     }
     const controller = new AbortController()
@@ -193,6 +195,29 @@ export default function DashboardPage() {
       })
     return () => controller.abort()
   }, [projectWorkspaceId])
+
+  useEffect(() => {
+    const token = localStorage.getItem('access_token')
+    const workspaceId = projectWorkspaceId
+    if (!token || !workspaceId || position?.role !== 'Admin') {
+      setHasProjectManagers(null)
+      return
+    }
+    const controller = new AbortController()
+    setHasProjectManagers(null)
+    getWorkspaceMembers(workspaceId, token, controller.signal)
+      .then((members) => setHasProjectManagers(members.some((member) => member.role === 'PM')))
+      .catch((error: unknown) => {
+        if (!(error instanceof DOMException && error.name === 'AbortError')) setHasProjectManagers(false)
+      })
+    return () => controller.abort()
+  }, [position?.role, projectWorkspaceId])
+
+  useEffect(() => {
+    if (activeView === 'pm-work' && position?.role === 'Admin' && hasProjectManagers === false) {
+      navigate('/my-work', { replace: true })
+    }
+  }, [activeView, hasProjectManagers, navigate, position?.role])
 
   useEffect(() => {
     if (currentUser) localStorage.setItem(`ochiva_work_timer_${currentUser.id}`, JSON.stringify({ seconds: timerSeconds, running: timerRunning }))
@@ -247,6 +272,7 @@ export default function DashboardPage() {
     setWorkspaces([])
     setWorkspaceName('')
     setProjectWorkspaceId(null)
+    setHasProjectManagers(null)
     setStatisticsProjects([])
     setTimerRunning(false)
     setTimerSeconds(0)
@@ -432,7 +458,7 @@ export default function DashboardPage() {
             )
           ) : activeView === 'my-work' && (position?.role === 'PM' || position?.role === 'Admin') ? (
             <WorkPage workspaceId={projectWorkspaceId} workspaceName={workspaceName} role={position.role} ownerId={currentUser?.id} ownerName={currentUser ? getUserDisplayName(currentUser) : undefined} ownerAvatarUrl={currentUser?.avatar_url} />
-          ) : activeView === 'pm-work' && position?.role === 'Admin' ? (
+          ) : activeView === 'pm-work' && position?.role === 'Admin' && hasProjectManagers === true ? (
             <PMWorkPage workspaceId={projectWorkspaceId} workspaceName={workspaceName} />
           ) : activeView === 'users' ? (
             <UsersPage

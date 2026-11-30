@@ -75,6 +75,8 @@ function mapMyWorkResponse(data: MyWorkResponse, ownerName: string): { tasks: Wo
     dueDate: task.due_date,
     assignees: task.assignee_ids.map(String),
     assigneeIds: task.assignee_ids,
+    createdById: task.created_by,
+    createdAt: task.created_at,
     updatedAt: task.updated_at,
   }))
   return { tasks: [...projectTasks, ...personalTasks], projects }
@@ -193,6 +195,7 @@ export default function WorkPage({ workspaceId, workspaceName, role, ownerId = 1
         dueDate: created.due_date,
         ownerId: created.owner_id,
         ownerName,
+        createdAt: created.created_at,
         updatedAt: created.updated_at,
       }
       setAllTasks((tasks) => [task, ...tasks])
@@ -241,12 +244,11 @@ export default function WorkPage({ workspaceId, workspaceName, role, ownerId = 1
             <dl className="task-preview-details">
               <div><dt>Status</dt><dd>{previewTask.status}</dd></div>
               <div><dt>Priority</dt><dd><TaskPriorityBadge priority={previewTask.priority} /></dd></div>
-              <div><dt>Deadline</dt><dd>{previewTask.dueDate ? formatTaskDate(previewTask.dueDate) : 'No deadline'}</dd></div>
-              <div><dt>Type</dt><dd>{previewTask.kind === 'personal' ? 'Personal task' : 'Project task'}</dd></div>
+              <div><dt>Deadline</dt><dd>{previewTask.dueDate ? formatTaskDate(previewTask.dueDate) : 'Not set'}</dd></div>
             </dl>
 
             {previewTask.project && <p className="task-preview-meta work-preview-project">Project: {previewTask.project.name}</p>}
-            {previewTask.kind === 'personal' && previewTask.description && <p className="task-preview-description">{previewTask.description}</p>}
+            {previewTask.description && <p className="task-preview-description">{previewTask.description}</p>}
 
             {previewTask.kind === 'personal' ? (
               <dl className="task-preview-assignees">
@@ -269,11 +271,20 @@ export default function WorkPage({ workspaceId, workspaceName, role, ownerId = 1
             ) : (
               <dl className="task-preview-assignees">
                 <dt>Assignees</dt>
-                <dd>{previewTask.assignees.length ? previewTask.assignees.join(', ') : 'No assignees'}</dd>
+                <dd>{previewTask.assigneeIds?.length ? (
+                  <ul>{previewTask.assigneeIds.map((id) => {
+                    const member = assignees.get(id)
+                    const name = member?.name ?? `User #${id}`
+                    return <li key={id}><UserAvatar className="users-avatar" avatarUrl={member?.avatarUrl} cacheKey={member?.cacheKey ?? String(id)} alt={name} initials={getMemberInitials(name)} /><span>{name}{member?.position ? ` · ${member.position}` : ''}</span></li>
+                  })}</ul>
+                ) : 'Unassigned'}</dd>
               </dl>
             )}
 
-            <p className="task-preview-meta">Updated {formatTaskDate(previewTask.updatedAt)}</p>
+            <p className="task-preview-meta">
+              {previewTask.createdAt ? <>Created {formatTaskDate(previewTask.createdAt)}</> : <>Updated {formatTaskDate(previewTask.updatedAt)}</>}
+              {previewTask.createdAt && previewTask.updatedAt.slice(0, 10) !== previewTask.createdAt.slice(0, 10) && <> · Updated {formatTaskDate(previewTask.updatedAt)}</>}
+            </p>
             <div className="dialog-actions"><button className="button button-outline" type="button" onClick={() => setPreviewTask(null)}>Close</button></div>
           </div>
         </div>
