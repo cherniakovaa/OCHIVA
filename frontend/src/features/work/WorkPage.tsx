@@ -1,4 +1,4 @@
-import { type FormEvent, useMemo, useState } from 'react'
+import { type FormEvent, type ReactNode, useMemo, useState } from 'react'
 import { pmPersonalTasks, pmProjectTasks } from './mockData'
 import { workTaskStatuses, type WorkPersonalTask, type WorkProject, type WorkTask, type WorkTaskPriority, type WorkTaskStatus } from './types'
 import ProjectTaskBoard, { formatTaskDate, TaskPriorityBadge, type ProjectTask } from '../../components/ProjectTaskBoard'
@@ -6,7 +6,21 @@ import DatePicker from '../../components/DatePicker'
 import UserAvatar from '../../components/UserAvatar'
 import { getMemberInitials } from '../../components/memberProfile'
 
-type WorkPageProps = { workspaceName: string; role: 'Admin' | 'PM'; ownerId?: number; ownerName?: string; ownerAvatarUrl?: string | null }
+type WorkPageProps = {
+  workspaceName: string
+  role: 'Admin' | 'PM'
+  ownerId?: number
+  ownerName?: string
+  ownerAvatarUrl?: string | null
+  initialTasks?: WorkTask[]
+  title?: string
+  description?: string
+  allowCreate?: boolean
+  headerExtra?: ReactNode
+  initialFilter?: TaskFilter
+  allowMove?: boolean
+  showHeader?: boolean
+}
 type TaskFilter = 'all' | 'project' | 'personal' | 'overdue'
 
 type PersonalTaskForm = {
@@ -26,10 +40,10 @@ function SummaryCard({ label, value, tone }: { label: string; value: number; ton
   return <div className={`work-summary-card${tone ? ` is-${tone}` : ''}`}><span>{label}</span><strong>{value}</strong></div>
 }
 
-export default function WorkPage({ workspaceName, role, ownerId = 10, ownerName = 'Karina', ownerAvatarUrl }: WorkPageProps) {
-  const [filter, setFilter] = useState<TaskFilter>('personal')
+export default function WorkPage({ workspaceName, role, ownerId = 10, ownerName = 'Karina', ownerAvatarUrl, initialTasks, title = 'My Work', description = 'Keep project responsibilities and personal work in one place.', allowCreate = true, headerExtra, initialFilter = 'personal', allowMove = true, showHeader = true }: WorkPageProps) {
+  const [filter, setFilter] = useState<TaskFilter>(initialFilter)
   const [projectId, setProjectId] = useState('all')
-  const [allTasks, setAllTasks] = useState<WorkTask[]>(() => [...pmProjectTasks, ...pmPersonalTasks])
+  const [allTasks, setAllTasks] = useState<WorkTask[]>(() => initialTasks ?? [...pmProjectTasks, ...pmPersonalTasks])
   const [personalTaskFormOpen, setPersonalTaskFormOpen] = useState(false)
   const [previewTask, setPreviewTask] = useState<WorkTask | null>(null)
   const [personalTaskForm, setPersonalTaskForm] = useState<PersonalTaskForm>({ title: '', description: '', projectId: '', status: 'New', priority: 'Medium', dueDate: '' })
@@ -99,10 +113,10 @@ export default function WorkPage({ workspaceName, role, ownerId = 10, ownerName 
 
   return (
     <div className="work-page">
-      <div className="content-heading work-page-heading">
-        <div><span className="eyebrow">{workspaceName} · {role === 'PM' ? 'PROJECT MANAGER' : 'ADMIN'}</span><h1>My Work</h1><p>Keep project responsibilities and personal work in one place.</p></div>
-        <button className="button button-primary" type="button" onClick={() => setPersonalTaskFormOpen(true)}>+ Add personal task</button>
-      </div>
+      {showHeader && <div className="content-heading work-page-heading">
+        <div><span className="eyebrow">{workspaceName} · {role === 'PM' ? 'PROJECT MANAGER' : 'ADMIN'}</span><h1>{title}</h1><p>{description}</p></div>
+        {headerExtra ?? (allowCreate && <button className="button button-primary" type="button" onClick={() => setPersonalTaskFormOpen(true)}>+ Add personal task</button>)}
+      </div>}
 
       <section className="work-summary-grid" aria-label="Work summary">
         <SummaryCard label="Active tasks" value={activeTasks} tone="accent" />
@@ -115,7 +129,7 @@ export default function WorkPage({ workspaceName, role, ownerId = 10, ownerName 
           <select aria-label="Filter tasks by project" value={projectId} onChange={(event) => setProjectId(event.target.value)}><option value="all">All projects</option>{projects.map((project) => <option value={project.id} key={project.id}>{project.name}</option>)}</select>
           <select aria-label="Filter tasks by type" value={filter} onChange={(event) => setFilter(event.target.value as TaskFilter)}><option value="all">All tasks</option><option value="project">Project tasks</option><option value="personal">Personal tasks</option><option value="overdue">Overdue</option></select>
         </div></div>
-        {filteredTasks.length ? <ProjectTaskBoard tasks={boardTasks} assignees={assignees} onOpenTask={(task) => setPreviewTask(allTasks.find((item) => item.id === task.id) ?? null)} onMoveTask={moveTask} /> : <p className="work-empty-state">No tasks match the selected filters.</p>}
+        {filteredTasks.length ? <ProjectTaskBoard tasks={boardTasks} assignees={assignees} onOpenTask={(task) => setPreviewTask(allTasks.find((item) => item.id === task.id) ?? null)} onMoveTask={allowMove ? moveTask : undefined} readOnly={!allowMove} /> : <p className="work-empty-state">No tasks match the selected filters.</p>}
       </section>
 
       {previewTask && (
@@ -167,7 +181,7 @@ export default function WorkPage({ workspaceName, role, ownerId = 10, ownerName 
         </div>
       )}
 
-      {personalTaskFormOpen && (
+      {allowCreate && personalTaskFormOpen && (
         <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPersonalTaskFormOpen(false) }}>
           <div className="project-dialog work-dialog">
             <div className="work-dialog-heading"><div><span className="panel-kicker">MY WORK</span><h2>Add task</h2></div><button className="icon-button dialog-close" type="button" aria-label="Close dialog" onClick={() => setPersonalTaskFormOpen(false)}>×</button></div>

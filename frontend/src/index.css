@@ -518,6 +518,20 @@ textarea { border-radius: var(--control-radius-multiline); }
 .work-page { width: min(100%, 1500px); margin: 0 auto; }
 .work-page-heading { align-items: center; }
 .work-page-heading .button { flex: 0 0 auto; }
+.pm-work-manager-picker { display: grid; gap: 5px; min-width: 190px; color: #aaa7b2; font-size: 10px; text-transform: uppercase; letter-spacing: .08em; }
+.pm-work-manager-picker select { min-width: 190px; padding: 0 12px; border: 1px solid rgba(255,255,255,.17); border-radius: 9999px; color: #f0eef0; background: #30303d; font: inherit; font-size: 12px; text-transform: none; letter-spacing: normal; }
+.pm-work-manager-list { display: grid; gap: 18px; }
+.pm-work-manager-section { overflow: hidden; border: 1px solid rgba(255,255,255,.1); border-radius: 14px; background: rgba(38,39,49,.72); }
+.pm-work-manager-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 19px; border-bottom: 1px solid rgba(255,255,255,.1); }
+.pm-work-manager-heading h2 { margin: 5px 0 0; color: #f0eef0; font-size: 19px; }
+.pm-work-manager-identity { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.pm-work-manager-avatar { width: 38px; height: 38px; flex: 0 0 38px; }
+.pm-work-manager-summary { display: grid; justify-items: end; gap: 7px; color: #aaa7b2; font-size: 12px; text-align: right; }
+.pm-work-manager-projects { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; }
+.pm-work-manager-projects span { padding: 4px 8px; border: 1px solid rgba(255,215,166,.22); border-radius: 9999px; color: #f4c991; background: rgba(255,215,166,.07); font-size: 10px; }
+.pm-work-manager-section > .work-page { width: 100%; }
+.pm-work-manager-section > .work-page > .work-summary-grid { margin: 14px 19px; }
+.pm-work-manager-section > .work-page > .work-tasks-panel { border-radius: 0; border-right: 0; border-bottom: 0; border-left: 0; }
 .work-summary-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
 .work-summary-card { display: grid; gap: 8px; padding: 16px 18px; border: 1px solid rgba(255,255,255,.1); border-radius: 11px; background: linear-gradient(145deg,rgba(49,50,62,.97),rgba(41,42,53,.98)); }
 .work-summary-card span { color: #a6a4af; font-size: 11px; }

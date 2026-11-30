@@ -40,6 +40,7 @@ export type WorkTask = WorkProjectTask | WorkPersonalTask
 export type ProjectManagerWork = {
   id: number
   name: string
+  avatarUrl?: string | null
   projects: WorkProject[]
   tasks: WorkTask[]
 }

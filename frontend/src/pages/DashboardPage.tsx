@@ -17,8 +17,9 @@ import { formatCalendarDate, getCalendarEventClass, getDateKey } from '../featur
 import { useCalendarEvents } from '../features/calendar/useCalendarEvents'
 import ProjectsBackendView from './ProjectsBackendView'
 import WorkPage from '../features/work/WorkPage'
+import PMWorkPage from '../features/work/PMWorkPage'
 
-type View = 'dashboard' | 'projects' | 'my-work' | 'users' | 'reports' | 'settings' | 'notifications' | 'chat' | 'calendar'
+type View = 'dashboard' | 'projects' | 'my-work' | 'pm-work' | 'users' | 'reports' | 'settings' | 'notifications' | 'chat' | 'calendar'
 type Workspace = { id: number; name: string }
 type WorkspaceState = {
   workspaceName?: string
@@ -37,13 +38,16 @@ const baseSidebarItems: { id: View; label: string; icon: IconName }[] = [
 
 function getSidebarItems(role?: WorkspacePosition['role']) {
   if (role !== 'Admin' && role !== 'PM') return baseSidebarItems
-  return [baseSidebarItems[0], baseSidebarItems[1], { id: 'my-work' as const, label: 'My Work', icon: 'reports' as const }, ...baseSidebarItems.slice(2)]
+  const workItems: { id: 'my-work' | 'pm-work'; label: string; icon: 'reports' }[] = [{ id: 'my-work', label: 'My Work', icon: 'reports' }]
+  if (role === 'Admin') workItems.push({ id: 'pm-work' as const, label: 'PM Work', icon: 'reports' as const })
+  return [baseSidebarItems[0], baseSidebarItems[1], ...workItems, ...baseSidebarItems.slice(2)]
 }
 
 const routeViews: Record<string, View> = {
   '/dashboard': 'dashboard',
   '/projects': 'projects',
   '/my-work': 'my-work',
+  '/pm-work': 'pm-work',
   '/users': 'users',
   '/reports': 'reports',
   '/settings': 'settings',
@@ -428,6 +432,8 @@ export default function DashboardPage() {
             )
           ) : activeView === 'my-work' && (position?.role === 'PM' || position?.role === 'Admin') ? (
             <WorkPage workspaceName={workspaceName} role={position.role} ownerId={currentUser?.id} ownerName={currentUser ? getUserDisplayName(currentUser) : undefined} ownerAvatarUrl={currentUser?.avatar_url} />
+          ) : activeView === 'pm-work' && position?.role === 'Admin' ? (
+            <PMWorkPage workspaceName={workspaceName} />
           ) : activeView === 'users' ? (
             <UsersPage
               key={projectWorkspaceId}
@@ -624,6 +630,7 @@ function WorkspaceSection({ view, workspaceName }: { view: View; workspaceName: 
   const content: Record<Exclude<View, 'dashboard' | 'users'>, { title: string; description: string; icon: IconName }> = {
     projects: { title: 'Projects', description: 'Projects in your workspace will show up here.', icon: 'projects' },
     'my-work': { title: 'My Work', description: 'Your project and personal work will show up here.', icon: 'reports' },
+    'pm-work': { title: 'PM Work', description: 'Workspace administration for Project Managers.', icon: 'reports' },
     reports: { title: 'Reports', description: 'Workspace activity and time reports will show up here.', icon: 'reports' },
     settings: { title: 'Workspace settings', description: 'Manage workspace preferences and member access.', icon: 'settings' },
     notifications: { title: 'Notifications', description: 'You’re all caught up. New workspace updates will appear here.', icon: 'bell' },

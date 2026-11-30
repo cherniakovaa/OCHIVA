@@ -70,9 +70,10 @@ type Props = {
   onOpenTask: (task: ProjectTask) => void
   onAddTask?: (status: ProjectTask['status']) => void
   onMoveTask?: (taskId: number, status: ProjectTask['status']) => void
+  readOnly?: boolean
 }
 
-export default function ProjectTaskBoard({ tasks, assignees, onOpenTask, onAddTask, onMoveTask }: Props) {
+export default function ProjectTaskBoard({ tasks, assignees, onOpenTask, onAddTask, onMoveTask, readOnly = false }: Props) {
   const [draggedTask, setDraggedTask] = useState<ProjectTask | null>(null)
   const now = new Date()
   const today = [
@@ -114,9 +115,9 @@ export default function ProjectTaskBoard({ tasks, assignees, onOpenTask, onAddTa
                     return (
                       <li key={task.id}>
                         <button type="button" className={`panel task-board-card${task.source_kind ? ` task-board-card-${task.source_kind}` : ''}`} aria-haspopup="dialog" onClick={() => onOpenTask(task)}
-                          draggable={Boolean(onMoveTask && nextTaskStatus[task.status])}
+                          draggable={Boolean(!readOnly && onMoveTask && nextTaskStatus[task.status])}
                           onDragStart={(event) => {
-                            if (!onMoveTask || !nextTaskStatus[task.status]) {
+                            if (readOnly || !onMoveTask || !nextTaskStatus[task.status]) {
                               event.preventDefault()
                               return
                             }

@@ -63,13 +63,15 @@ export const pmProjectTasks: WorkProjectTask[] = [
 export const pmWork: ProjectManagerWork[] = [
   {
     id: 10,
-    name: 'Karina',
+    name: 'Karina Okuneva',
+    avatarUrl: null,
     projects: workProjects.slice(0, 2),
     tasks: [...pmPersonalTasks, ...pmProjectTasks],
   },
   {
     id: 11,
-    name: 'Alina',
+    name: 'Alina Cherniakova',
+    avatarUrl: null,
     projects: [workProjects[2]],
     tasks: [
       {
