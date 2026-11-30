@@ -17,10 +17,6 @@ export const ALLOWED_ATTACHMENT_EXTENSIONS = [
 
 const API_BASE_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:8000').replace(/\/+$/, '').replace(/\/api$/, '')
 
-function attachmentPath(projectId: number, taskId: number): string {
-  return `/api/projects/${projectId}/tasks/${taskId}/attachments`
-}
-
 async function authorizedRequest(
   path: string,
   init: RequestInit = {},
@@ -73,12 +69,11 @@ async function authorizedRequest(
 }
 
 export async function listTaskAttachments(
-  projectId: number,
-  taskId: number,
+  taskPath: string,
   signal?: AbortSignal,
 ): Promise<TaskAttachment[]> {
   const response = await authorizedRequest(
-    attachmentPath(projectId, taskId),
+    `/api${taskPath}/attachments`,
     { signal },
   )
 
@@ -86,8 +81,7 @@ export async function listTaskAttachments(
 }
 
 export async function uploadTaskAttachment(
-  projectId: number,
-  taskId: number,
+  taskPath: string,
   file: File,
 ): Promise<TaskAttachment> {
   if (file.size > MAX_ATTACHMENT_SIZE) {
@@ -104,7 +98,7 @@ export async function uploadTaskAttachment(
   form.append('file', file)
 
   const response = await authorizedRequest(
-    attachmentPath(projectId, taskId),
+    `/api${taskPath}/attachments`,
     {
       method: 'POST',
       body: form,
@@ -115,24 +109,22 @@ export async function uploadTaskAttachment(
 }
 
 export async function downloadTaskAttachment(
-  projectId: number,
-  taskId: number,
+  taskPath: string,
   attachmentId: number,
 ): Promise<Blob> {
   const response = await authorizedRequest(
-    `${attachmentPath(projectId, taskId)}/${attachmentId}`,
+    `/api${taskPath}/attachments/${attachmentId}`,
   )
 
   return response.blob()
 }
 
 export async function deleteTaskAttachment(
-  projectId: number,
-  taskId: number,
+  taskPath: string,
   attachmentId: number,
 ): Promise<void> {
   await authorizedRequest(
-    `${attachmentPath(projectId, taskId)}/${attachmentId}`,
+    `/api${taskPath}/attachments/${attachmentId}`,
     { method: 'DELETE' },
   )
 }

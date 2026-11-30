@@ -10,7 +10,8 @@ import {
 import type { TaskAttachment } from '../api/taskAttachments'
 
 interface TaskAttachmentsProps {
-  projectId: number
+  taskPath: string
+  readOnly?: boolean
   taskId: number
   currentUserId?: number | null
   canManageProject?: boolean
@@ -45,8 +46,9 @@ function validateFile(file: File): string | null {
 const ATTACHMENTS_UPDATED_EVENT = 'ochiva:task-attachments-updated'
 
 export default function TaskAttachments({
-  projectId,
+  taskPath,
   taskId,
+  readOnly = false,
   currentUserId = null,
   canManageProject = false,
 }: TaskAttachmentsProps) {
@@ -66,10 +68,10 @@ export default function TaskAttachments({
   useEffect(() => {
     const onUpdated = (event: Event) => {
       const detail = (
-        event as CustomEvent<{ projectId: number; taskId: number }>
+        event as CustomEvent<{ taskPath: string }>
       ).detail
 
-      if (detail?.projectId === projectId && detail?.taskId === taskId) {
+      if (detail?.taskPath === taskPath) {
         setRefreshKey((value) => value + 1)
       }
     }
@@ -79,7 +81,7 @@ export default function TaskAttachments({
     return () => {
       window.removeEventListener(ATTACHMENTS_UPDATED_EVENT, onUpdated)
     }
-  }, [projectId, taskId])
+  }, [taskPath])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -87,7 +89,7 @@ export default function TaskAttachments({
     setAttachments(null)
     setLoadError(null)
 
-    listTaskAttachments(projectId, taskId, controller.signal)
+    listTaskAttachments(taskPath, controller.signal)
       .then((items) => {
         if (!controller.signal.aborted) {
           setAttachments(items)
@@ -98,14 +100,9 @@ export default function TaskAttachments({
           setLoadError(errorMessage(error))
         }
       })
-      .finally(() => {
-        if (!controller.signal.aborted) {
-          // A null attachment list indicates loading or failed loading.
-        }
-      })
 
     return () => controller.abort()
-  }, [projectId, taskId, refreshKey])
+  }, [taskPath, refreshKey])
 
   useEffect(() => {
     setSelectedFile(null)
@@ -115,7 +112,7 @@ export default function TaskAttachments({
     if (inputRef.current) {
       inputRef.current.value = ''
     }
-  }, [projectId, taskId])
+  }, [taskPath])
 
   function refresh(): void {
     setRefreshKey((value) => value + 1)
@@ -147,17 +144,17 @@ export default function TaskAttachments({
   }
 
   async function handleUpload(): Promise<void> {
-    if (!selectedFile || busy) return
+    if (!selectedFile || busy || readOnly) return
 
     setUploading(true)
     setActionError(null)
     setNotice(null)
 
     try {
-      await uploadTaskAttachment(projectId, taskId, selectedFile)
+      await uploadTaskAttachment(taskPath, selectedFile)
 
       window.dispatchEvent(new CustomEvent(ATTACHMENTS_UPDATED_EVENT, {
-        detail: { projectId, taskId },
+        detail: { taskPath },
       }))
 
       setSelectedFile(null)
@@ -183,8 +180,7 @@ export default function TaskAttachments({
 
     try {
       const blob = await downloadTaskAttachment(
-        projectId,
-        taskId,
+        taskPath,
         attachment.id,
       )
 
@@ -213,7 +209,7 @@ export default function TaskAttachments({
     const canDelete = canManageProject ||
       (currentUserId !== null && attachment.uploaded_by === currentUserId)
 
-    if (!canDelete) return
+    if (!canDelete || readOnly) return
 
     if (!window.confirm(`Delete "${attachment.original_filename}"?`)) {
       return
@@ -224,10 +220,10 @@ export default function TaskAttachments({
     setNotice(null)
 
     try {
-      await deleteTaskAttachment(projectId, taskId, attachment.id)
+      await deleteTaskAttachment(taskPath, attachment.id)
 
       window.dispatchEvent(new CustomEvent(ATTACHMENTS_UPDATED_EVENT, {
-        detail: { projectId, taskId },
+        detail: { taskPath },
       }))
 
       setNotice('Attachment deleted successfully.')
@@ -245,7 +241,7 @@ export default function TaskAttachments({
         <p id={`task-attachment-formats-${taskId}`}>PNG, JPG, WebP, PDF, DOCX or TXT · Up to 20 MiB</p>
       </div>
 
-      <div className="task-attachments__upload">
+      {!readOnly && <div className="task-attachments__upload">
         <input
           ref={inputRef}
           type="file"
@@ -282,7 +278,7 @@ export default function TaskAttachments({
             </button>
           </>
         )}
-      </div>
+      </div>}
 
       {actionError && (
         <p className="task-attachments__error" role="alert">
@@ -347,7 +343,7 @@ export default function TaskAttachments({
                         : 'Download'}
                     </button>
 
-                    {canDelete && (
+                    {!readOnly && canDelete && (
                       <button
                         className="button button-danger button-small"
                         type="button"

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import WorkspacePageHeading from '../../components/WorkspacePageHeading'
 import { getStatisticsAccess } from './access'
 import { fetchStatisticsPreview, type StatisticsPreviewData } from './statisticsApi'
 import { scenarioLabels } from './mockData'
@@ -51,15 +52,18 @@ export default function StatisticsPage({ workspaceName, projects }: { workspaceN
   const access = useMemo(() => getStatisticsAccess(scenario, projectId), [scenario, projectId])
 
   useEffect(() => { let active = true; setData(null); setLoadError(false); fetchStatisticsPreview().then((result) => { if (active) setData(result) }).catch(() => { if (active) setLoadError(true) }); return () => { active = false } }, [retryToken])
-  if (loadError) return <div className="statistics-page"><ErrorState onRetry={() => setRetryToken((value) => value + 1)} /></div>
-  if (!data) return <div className="statistics-page"><LoadingState /></div>
+  const heading = access.workspaceAdmin && !showProjectDetails ? 'Workspace Overview' : access.canViewProject || showProjectDetails ? 'Project Statistics' : 'My Statistics'
+  const header = <WorkspacePageHeading
+    label={`Analytics · ${workspaceName}`}
+    title={heading}
+    description={data ? `Demo metrics are shown for ${projects.length ? 'the current workspace context' : 'the preview workspace'} until statistics APIs are available.` : undefined}
+  />
+  if (loadError) return <>{header}<div className="statistics-page"><ErrorState onRetry={() => setRetryToken((value) => value + 1)} /></div></>
+  if (!data) return <>{header}<div className="statistics-page"><LoadingState /></div></>
 
   const selectedProject = data.projects.find((project) => project.id === projectId)
-  const currentProjectCount = projects.length
   const projectData = data.projectStatistics[projectId]
   const personalData = data.personalStatistics[projectId]
   const visibleProjectDetails = selectedProject && projectData
-  const heading = access.workspaceAdmin && !showProjectDetails ? 'Workspace Overview' : access.canViewProject || showProjectDetails ? 'Project Statistics' : 'My Statistics'
-
-  return <div className="statistics-page"><div className="content-heading"><div><span className="eyebrow">ANALYTICS · {workspaceName}</span><h1>{heading}</h1><p>Demo metrics are shown for {currentProjectCount ? 'the current workspace context' : 'the preview workspace'} until statistics APIs are available.</p></div></div><div className="statistics-toolbar"><label>Project<select value={projectId} onChange={(event) => { setProjectId(event.currentTarget.value); setShowProjectDetails(false) }}>{data.projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label><label>Period<select value={period} onChange={(event) => setPeriod(event.currentTarget.value as Period)}><option>This week</option><option>This month</option><option>Last 3 months</option></select></label>{import.meta.env.DEV && <label>Demo scenario<select value={scenario} onChange={(event) => { setScenario(event.currentTarget.value as StatisticsScenario); setShowProjectDetails(false) }}>{Object.entries(scenarioLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>}</div><div className="statistics-demo-note">Data source: Demo data · Period: {period}</div>{access.workspaceAdmin && !showProjectDetails ? <WorkspaceStatistics data={data.workspace} onSelectProject={(name) => { const project = data.projects.find((item) => item.name === name); if (project) { setProjectId(project.id); setShowProjectDetails(true) } }} /> : access.canViewProject || showProjectDetails ? visibleProjectDetails ? <ProjectStatistics data={projectData} onBack={access.workspaceAdmin ? () => setShowProjectDetails(false) : undefined} /> : <EmptyState text="Select a project with available statistics." /> : access.canViewPersonal && personalData ? <PersonalStatistics data={personalData} tester={access.projectRole === 'Tester'} /> : <EmptyState text="Your current role does not have access to statistics in this project." />}</div>
+  return <>{header}<div className="statistics-page"><div className="statistics-toolbar"><label>Project<select value={projectId} onChange={(event) => { setProjectId(event.currentTarget.value); setShowProjectDetails(false) }}>{data.projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label><label>Period<select value={period} onChange={(event) => setPeriod(event.currentTarget.value as Period)}><option>This week</option><option>This month</option><option>Last 3 months</option></select></label>{import.meta.env.DEV && <label>Demo scenario<select value={scenario} onChange={(event) => { setScenario(event.currentTarget.value as StatisticsScenario); setShowProjectDetails(false) }}>{Object.entries(scenarioLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>}</div><div className="statistics-demo-note">Data source: Demo data · Period: {period}</div>{access.workspaceAdmin && !showProjectDetails ? <WorkspaceStatistics data={data.workspace} onSelectProject={(name) => { const project = data.projects.find((item) => item.name === name); if (project) { setProjectId(project.id); setShowProjectDetails(true) } }} /> : access.canViewProject || showProjectDetails ? visibleProjectDetails ? <ProjectStatistics data={projectData} onBack={access.workspaceAdmin ? () => setShowProjectDetails(false) : undefined} /> : <EmptyState text="Select a project with available statistics." /> : access.canViewPersonal && personalData ? <PersonalStatistics data={personalData} tester={access.projectRole === 'Tester'} /> : <EmptyState text="Your current role does not have access to statistics in this project." />}</div></>
 }

@@ -21,10 +21,13 @@ import {
   type ApiWorkspaceSettings,
 } from '../api/users'
 import UserAvatar from '../components/UserAvatar'
+import WorkspacePageHeading from '../components/WorkspacePageHeading'
 import ResendCodeControl from '../components/ResendCodeControl'
 
 type Section = 'general' | 'members' | 'roles' | 'profile' | 'security' | 'notifications'
 type Props = {
+  canManageWorkspace: boolean
+  personalView: boolean
   workspaceId?: number
   workspaceName: string
   currentUser: ApiUser
@@ -69,28 +72,29 @@ function passwordError(value: string) {
   return ''
 }
 
-export default function SettingsPage({ workspaceId, workspaceName, currentUser, onUserUpdated, onWorkspaceUpdated }: Props) {
+export default function SettingsPage({ canManageWorkspace, personalView, workspaceId, workspaceName, currentUser, onUserUpdated, onWorkspaceUpdated }: Props) {
   const location = useLocation()
   const navigate = useNavigate()
   const section = useMemo<Section>(() => {
-    if (location.pathname.endsWith('/members')) return 'members'
-    if (location.pathname.endsWith('/roles')) return 'roles'
-    if (location.pathname.endsWith('/security')) return 'security'
-    if (location.pathname.endsWith('/notifications')) return 'notifications'
-    if (location.pathname.startsWith('/settings/account')) return 'profile'
-    return 'general'
-  }, [location.pathname])
+    const section = sections.find(({ path }) => path === location.pathname)
+    if (section && (canManageWorkspace || section.group === 'My Account')) return section.id
+    return canManageWorkspace ? 'general' : 'profile'
+  }, [location.pathname, canManageWorkspace])
 
   useEffect(() => {
-    if (location.pathname.endsWith('/appearance')) navigate('/settings/account', { replace: true })
-  }, [location.pathname, navigate])
+    if (location.pathname.endsWith('/appearance') || (!canManageWorkspace && location.pathname.startsWith('/settings/workspace'))) navigate('/settings/account', { replace: true })
+  }, [location.pathname, navigate, canManageWorkspace])
 
   return (
     <div className="settings-page">
-      <header className="settings-heading"><span className="eyebrow">PREFERENCES & ACCESS</span><h1>Settings</h1><p>Manage this Workspace and your OCHIVA account.</p></header>
+      <WorkspacePageHeading
+        label={personalView ? 'Account preferences' : 'Preferences & access'}
+        title="Settings"
+        description={canManageWorkspace ? 'Manage this Workspace and your OCHIVA account.' : 'Manage your OCHIVA account.'}
+      />
       <div className="settings-layout">
         <nav className="settings-nav" aria-label="Settings sections">
-          {['Workspace Settings', 'My Account'].map((group) => <div className="settings-nav-group" key={group}>
+          {(canManageWorkspace ? ['Workspace Settings', 'My Account'] : ['My Account']).map((group) => <div className="settings-nav-group" key={group}>
             <span className="panel-kicker">{group}</span>
             {sections.filter((item) => item.group === group).map((item) => <button key={item.id} type="button" className={`settings-nav-item${section === item.id ? ' is-active' : ''}`} aria-current={section === item.id ? 'page' : undefined} onClick={() => navigate(item.path)}>{item.label}</button>)}
           </div>)}
@@ -394,7 +398,7 @@ function PersonalInformation({ user, onUserUpdated }: { user: ApiUser; onUserUpd
   }
 
   return <>
-    <SettingsSectionHeading kicker="MY ACCOUNT" title="Personal Information" description="Update the details used across your OCHIVA account." />
+    <SettingsSectionHeading kicker="My account" title="Personal Information" description="Update the details used across your OCHIVA account." />
     <section className="settings-photo-block" aria-labelledby="profile-photo-title">
       {photoPreview && selectedPhoto
         ? <img className="settings-photo-avatar" src={photoPreview} alt="Selected profile photo preview" onError={() => { setPhotoPreviewError('Could not preview the selected image. Choose another file.'); setSelectedPhoto(null) }} />
@@ -422,7 +426,7 @@ function PersonalInformation({ user, onUserUpdated }: { user: ApiUser; onUserUpd
       </section>
       <div className="settings-actions"><button className="button button-primary" type="submit" disabled={busy || (firstName.trim() === (user.first_name ?? '') && lastName.trim() === (user.last_name ?? ''))}>{busy ? 'Saving…' : 'Save changes'}</button></div>
     </form>
-    {emailModalOpen && <div className="settings-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) void cancelEmailCode() }}><section className="settings-email-modal" role="dialog" aria-modal="true" aria-labelledby="email-change-title"><button className="settings-modal-close" type="button" aria-label="Close dialog" onClick={() => void cancelEmailCode()}>×</button><span className="eyebrow">ACCOUNT SECURITY</span>
+    {emailModalOpen && <div className="settings-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) void cancelEmailCode() }}><section className="settings-email-modal" role="dialog" aria-modal="true" aria-labelledby="email-change-title"><button className="settings-modal-close" type="button" aria-label="Close dialog" onClick={() => void cancelEmailCode()}>×</button><span className="eyebrow">Account security</span>
       {!emailCodeStep ? <>
         <h2 id="email-change-title">Change Email</h2><p>Your current email remains the login address until you confirm the new one.</p>
         {emailError && <p className="settings-feedback is-error" role="alert">{emailError}</p>}
@@ -467,7 +471,7 @@ function Security({ user }: { user: ApiUser }) {
     finally { setBusy(false) }
   }
   return <>
-    <SettingsSectionHeading kicker="MY ACCOUNT" title="Security" description="Change the password used to sign in to OCHIVA." />
+    <SettingsSectionHeading kicker="My account" title="Security" description="Change the password used to sign in to OCHIVA." />
     <section className="settings-metadata settings-security-summary">
       <h3>Account information</h3>
       <dl>
@@ -510,7 +514,7 @@ function Notifications() {
     finally { setBusy(false) }
   }
   return <>
-    <SettingsSectionHeading kicker="MY ACCOUNT" title="Notifications" description="Choose which optional in-app updates you want to receive." />
+    <SettingsSectionHeading kicker="My account" title="Notifications" description="Choose which optional in-app updates you want to receive." />
     {error && <p className="settings-feedback is-error" role="alert">{error}</p>}{success && <p className="settings-feedback is-success" role="status">{success}</p>}
     {!values ? <p role="status">Loading notification preferences…</p> : <div className="settings-preference-list">{notificationLabels.map(([key, label]) => <label className="settings-toggle-row" key={key}><span>{label}</span><input type="checkbox" checked={values[key]} onChange={(event) => setValues((current) => current ? { ...current, [key]: event.currentTarget.checked } : current)} /></label>)}</div>}
     <p className="settings-note">Preferences are stored per account. In-app notification delivery is not yet implemented; security-related messages are not controlled here.</p>

@@ -1,4 +1,5 @@
 import { request } from './users'
+import { getDateKey } from '../features/calendar/calendarUtils'
 
 export type WorkTaskStatus = 'New' | 'In Progress' | 'In Testing' | 'Needs Fixes' | 'Done'
 export type WorkTaskPriority = 'Low' | 'Medium' | 'High'
@@ -136,4 +137,42 @@ export function getProjectManagers(workspaceId: number, token: string, signal?: 
 export function getPMWork(workspaceId: number, token: string, projectManagerId?: number, signal?: AbortSignal) {
   const query = projectManagerId === undefined ? '' : `?project_manager_id=${projectManagerId}`
   return request<PMWorkResponse>(`/api/workspaces/${workspaceId}/pm-work${query}`, token, { signal })
+}
+
+
+export const taskLink = (taskId: number, projectId: number | null) =>
+  projectId === null ? `/my-work?task=${taskId}` : `/projects/${projectId}?task=${taskId}`
+
+export function reportPeriod() {
+  const now = new Date()
+  return { start: getDateKey(new Date(now.getFullYear(), now.getMonth(), 1)), end: getDateKey(now) }
+}
+
+export function formatWorkMinutes(minutes: number) {
+  const hours = Math.floor(minutes / 60)
+  return hours ? `${hours}h ${minutes % 60}m` : `${minutes}m`
+}
+
+export type WorkSearchResult = {
+  title: string
+  project_id: number | null
+  task_id: number | null
+  project_name: string | null
+}
+
+export async function searchMyWorkspace(workspaceId: number, query: string, token: string, signal?: AbortSignal) {
+  const work = await getMyWork(workspaceId, token, signal)
+  const term = query.toLocaleLowerCase()
+  const matches = (title: string) => title.toLocaleLowerCase().includes(term)
+  const projects: WorkSearchResult[] = work.projects.filter(({ name }) => matches(name)).slice(0, 8)
+    .map(({ id, name }) => ({ title: name, project_id: id, task_id: null, project_name: null }))
+  const tasks: WorkSearchResult[] = [
+    ...work.project_tasks.map((task) => ({
+      title: task.title, project_id: task.project_id, task_id: task.id, project_name: task.project_name,
+    })),
+    ...work.personal_tasks.map((task) => ({
+      title: task.title, project_id: null, task_id: task.id, project_name: null,
+    })),
+  ]
+  return [...projects, ...tasks.filter(({ title }) => matches(title)).slice(0, 12)]
 }
