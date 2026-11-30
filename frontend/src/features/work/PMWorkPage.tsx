@@ -35,6 +35,7 @@ function mapManagerTasks(manager: ProjectManager, assigneeDirectory: ReadonlyMap
     dueDate: task.due_date,
     ownerId: manager.user_id,
     ownerName: name,
+    createdAt: task.created_at,
     updatedAt: task.updated_at,
   }))
   const projectTasks = [...manager.managed_project_tasks, ...manager.assigned_to_pm]
@@ -51,6 +52,8 @@ function mapManagerTasks(manager: ProjectManager, assigneeDirectory: ReadonlyMap
       dueDate: task.due_date,
       assignees: task.assignee_ids.map((id) => assigneeDirectory.get(id)?.name ?? 'Project member'),
       assigneeIds: task.assignee_ids,
+      createdById: task.created_by,
+      createdAt: task.created_at,
       updatedAt: task.updated_at,
     }))
   return { projects, tasks: [...personalTasks, ...projectTasks] }
