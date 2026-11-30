@@ -18,10 +18,10 @@ export default function App() {
       <Route path="/email-confirmation" element={<EmailVerificationPage legacyChange />} />
       <Route path="/onboarding" element={<OnboardingPage />} />
       <Route path="/dashboard" element={<DashboardPage />} />
-      <Route path="/projects" element={<DashboardPage />} />
-      <Route path="/projects/:projectId" element={<DashboardPage />} />
       <Route path="/my-work" element={<DashboardPage />} />
       <Route path="/pm-work" element={<DashboardPage />} />
+      <Route path="/projects" element={<DashboardPage />} />
+      <Route path="/projects/:projectId" element={<DashboardPage />} />
       <Route path="/users" element={<DashboardPage />} />
       <Route path="/reports" element={<DashboardPage />} />
       <Route path="/settings" element={<DashboardPage />} />

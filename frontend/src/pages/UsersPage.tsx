@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import WorkspacePositionFields, { hasWorkspaceQualification } from '../components/WorkspacePositionFields'
 import UserAvatar from '../components/UserAvatar'
+import WorkspacePageHeading from '../components/WorkspacePageHeading'
 import { getMemberDisplayName as getDisplayName, getMemberInitials } from '../components/memberProfile'
 import {
   ApiError,
@@ -235,7 +236,7 @@ export default function UsersPage({ workspaceName, workspaceId, currentUserId, o
 
   return (
     <div className="users-page">
-      <header className="users-heading"><span className="eyebrow">{workspaceName}</span><h1>Users</h1><p>Manage and explore members of your workspace.</p></header>
+      <WorkspacePageHeading label={workspaceName} title="Users" description="Manage and explore members of your workspace." />
 
       <div className="users-insights">
         <section className="panel users-insight-card">

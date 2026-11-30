@@ -5,7 +5,7 @@ export type CalendarEvent = {
   title: string
   date: string
   type: CalendarEventType
-  project_id: number
+  project_id: number | null
   project_name: string
   can_open_project: boolean
   completed: boolean

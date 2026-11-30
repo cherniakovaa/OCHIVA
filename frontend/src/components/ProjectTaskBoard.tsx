@@ -6,9 +6,18 @@ import './ProjectTaskBoard.css'
 export const taskStatuses = ['New', 'In Progress', 'In Testing', 'Needs Fixes', 'Done'] as const
 export const taskPriorities = ['Low', 'Medium', 'High'] as const
 
+export type TaskVisibility = 'project' | 'restricted' | 'private' | 'shared' | 'workspace'
+
 export type ProjectTask = {
   id: number
-  project_id: number
+  project_id: number | null
+  project_name?: string | null
+  my_minutes?: number
+  tester_id?: number | null
+  visibility?: TaskVisibility
+  viewer_ids?: number[]
+  source_label?: string
+  source_kind?: 'project' | 'personal'
   title: string
   description: string | null
   status: typeof taskStatuses[number]
@@ -18,8 +27,6 @@ export type ProjectTask = {
   created_by: number
   created_at: string
   updated_at: string
-  source_label?: string
-  source_kind?: 'project' | 'personal'
 }
 
 const nextTaskStatus: Partial<Record<ProjectTask['status'], ProjectTask['status']>> = {
@@ -64,16 +71,20 @@ function compareTasks(a: ProjectTask, b: ProjectTask) {
     || a.id - b.id
 }
 
+export type TaskPeople = ReadonlyMap<number, { name: string; position?: string; avatarUrl?: string | null; cacheKey: string }>
+
 type Props = {
   tasks: ProjectTask[]
-  assignees: ReadonlyMap<number, { name: string; position?: string; avatarUrl?: string | null; cacheKey: string }>
+  assignees: TaskPeople
   onOpenTask: (task: ProjectTask) => void
-  onAddTask?: (status: ProjectTask['status']) => void
-  onMoveTask?: (taskId: number, status: ProjectTask['status']) => void
   readOnly?: boolean
+  onAddTask?: (status: ProjectTask['status']) => void
+  showTaskContext?: boolean
+  canMove?: (task: ProjectTask, status: ProjectTask['status']) => boolean
+  onMoveTask?: (taskId: number, status: ProjectTask['status']) => void
 }
 
-export default function ProjectTaskBoard({ tasks, assignees, onOpenTask, onAddTask, onMoveTask, readOnly = false }: Props) {
+export default function ProjectTaskBoard({ tasks, assignees, onOpenTask, onAddTask, onMoveTask, showTaskContext = false, readOnly = false, canMove = (task, status) => canMoveTaskTo(task.status, status) }: Props) {
   const [draggedTask, setDraggedTask] = useState<ProjectTask | null>(null)
   const now = new Date()
   const today = [
@@ -87,7 +98,7 @@ export default function ProjectTaskBoard({ tasks, assignees, onOpenTask, onAddTa
       <div className="task-board">
         {taskStatuses.map((status) => {
           const columnTasks = tasks.filter((task) => task.status === status).sort(compareTasks)
-          const dropTask = onMoveTask && draggedTask && canMoveTaskTo(draggedTask.status, status) ? draggedTask : null
+          const dropTask = !readOnly && onMoveTask && draggedTask && canMove(draggedTask, status) ? draggedTask : null
           return (
             <section className="task-board-column" key={status} aria-label={status}
               data-drop-target={dropTask ? 'true' : undefined}
@@ -111,13 +122,15 @@ export default function ProjectTaskBoard({ tasks, assignees, onOpenTask, onAddTa
                       return member ? [member] : []
                     })
                     const memberNames = assignedMembers.map(({ name, position }) => position ? `${name} (${position})` : name).join(', ')
+                    const draggable = Boolean(!readOnly && onMoveTask && taskStatuses.some((status) => canMove(task, status)))
                     const overdue = task.due_date && task.status !== 'Done' && task.due_date < today
                     return (
                       <li key={task.id}>
-                        <button type="button" className={`panel task-board-card${task.source_kind ? ` task-board-card-${task.source_kind}` : ''}`} aria-haspopup="dialog" onClick={() => onOpenTask(task)}
-                          draggable={Boolean(!readOnly && onMoveTask && nextTaskStatus[task.status])}
+                        <button type="button" className={`panel task-board-card${task.source_kind ? ` task-board-card-${task.source_kind}` : ''}`}
+                          aria-haspopup="dialog" onClick={() => onOpenTask(task)}
+                          draggable={draggable}
                           onDragStart={(event) => {
-                            if (readOnly || !onMoveTask || !nextTaskStatus[task.status]) {
+                            if (!draggable) {
                               event.preventDefault()
                               return
                             }
@@ -130,7 +143,10 @@ export default function ProjectTaskBoard({ tasks, assignees, onOpenTask, onAddTa
                             <strong>{task.title}</strong>
                             <TaskPriorityBadge priority={task.priority} />
                           </span>
-                          {task.source_label && <span className={`task-board-source${task.source_kind ? ` task-board-source-${task.source_kind}` : ''}`}><span aria-hidden="true">{task.source_kind === 'personal' ? '✦' : '▦'}</span>{task.source_label}</span>}
+                          {task.source_label && <span className={`task-board-source task-board-source-${task.source_kind}`}>
+                            <span aria-hidden="true">{task.source_kind === 'personal' ? '•' : '↗'}</span>{task.source_label}
+                          </span>}
+                          {showTaskContext && !task.source_label && <span className="task-board-description">{task.project_name ?? 'Personal task'}{task.my_minutes ? ` · ${task.my_minutes} min recorded` : ''}</span>}
                           {task.description && <span className="task-board-description">{task.description}</span>}
                           <span className="task-board-meta">
                             {assignedMembers.length > 0 ? (
@@ -162,7 +178,7 @@ export default function ProjectTaskBoard({ tasks, assignees, onOpenTask, onAddTa
                   })}
                 </ul>
               )}
-              {onAddTask && (
+              {onAddTask && !readOnly && (
                 <button type="button" className="button button-outline button-small task-board-add" aria-label={`Add task in ${status}`} aria-haspopup="dialog" onClick={() => onAddTask(status)}>
                   <span aria-hidden="true">+</span> Add task
                 </button>

@@ -3,12 +3,11 @@ import { getPMWork, type PMWorkResponse, type ProjectManager } from '../../api/w
 import { getWorkspaceMembers, type ApiWorkspaceMember } from '../../api/users'
 import WorkPage from './WorkPage'
 import UserAvatar from '../../components/UserAvatar'
+import WorkspacePageHeading from '../../components/WorkspacePageHeading'
 import { getMemberInitials } from '../../components/memberProfile'
 import type { WorkPersonalTask, WorkProject, WorkProjectTask } from './types'
 
 type Props = { workspaceId?: number | null; workspaceName: string }
-
-const PERSONAL_TASK_ID_OFFSET = 1_000_000_000
 
 function managerName(manager: ProjectManager) {
   return [manager.first_name, manager.last_name].filter(Boolean).join(' ') || manager.username
@@ -26,7 +25,7 @@ function mapManagerTasks(manager: ProjectManager, assigneeDirectory: ReadonlyMap
   const name = managerName(manager)
   const personalTasks: WorkPersonalTask[] = manager.personal_tasks.map((task) => ({
     kind: 'personal',
-    id: task.id + PERSONAL_TASK_ID_OFFSET,
+    id: -task.id,
     apiId: task.id,
     project: task.project_id === null ? null : projectById.get(task.project_id) ?? (task.project_name ? { id: task.project_id, name: task.project_name } : null),
     title: task.title,
@@ -51,7 +50,7 @@ function mapManagerTasks(manager: ProjectManager, assigneeDirectory: ReadonlyMap
       status: task.status,
       priority: task.priority,
       dueDate: task.due_date,
-      assignees: task.assignee_ids.map((id) => assigneeDirectory.get(id)?.name ?? `User #${id}`),
+      assignees: task.assignee_ids.map((id) => assigneeDirectory.get(id)?.name ?? 'Project member'),
       assigneeIds: task.assignee_ids,
       createdById: task.created_by,
       createdAt: task.created_at,
@@ -87,6 +86,7 @@ export default function PMWorkPage({ workspaceId, workspaceName }: Props) {
       getWorkspaceMembers(workspaceId, token, controller.signal),
     ])
       .then(([pmWorkResponse, members]) => {
+        if (controller.signal.aborted) return
         setData(pmWorkResponse)
         setAssigneeDirectory(new Map(members.map((member) => [member.user_id, {
           name: memberName(member),
@@ -96,10 +96,10 @@ export default function PMWorkPage({ workspaceId, workspaceName }: Props) {
         }])))
       })
       .catch((requestError: unknown) => {
-        if (requestError instanceof DOMException && requestError.name === 'AbortError') return
+        if (controller.signal.aborted) return
         setError(requestError instanceof Error ? requestError.message : 'Could not load PM Work.')
       })
-      .finally(() => setLoading(false))
+      .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
   }, [workspaceId])
 
@@ -112,12 +112,7 @@ export default function PMWorkPage({ workspaceId, workspaceName }: Props) {
 
   return (
     <div className="work-page pm-work-page">
-      <div className="content-heading work-page-heading">
-        <div>
-          <span className="eyebrow">{workspaceName} · ADMINISTRATION</span>
-          <h1>PM Work</h1>
-          <p>Monitor the work of Project Managers in this Workspace.</p>
-        </div>
+      <WorkspacePageHeading label={`${workspaceName} · Administration`} title="PM Work" description="Monitor the work of project managers in this workspace.">
         <label className="pm-work-manager-picker">
           <span>Project Manager</span>
           <select value={selectedManagerId} onChange={(event) => setSelectedManagerId(event.target.value)}>
@@ -125,7 +120,7 @@ export default function PMWorkPage({ workspaceId, workspaceName }: Props) {
             {(data?.project_managers ?? []).map((manager) => <option key={manager.user_id} value={manager.user_id}>{managerName(manager)}</option>)}
           </select>
         </label>
-      </div>
+      </WorkspacePageHeading>
 
       {loading && <p className="work-empty-state" role="status">Loading PM work...</p>}
       {error && <p className="work-empty-state" role="alert">{error}</p>}
@@ -146,7 +141,7 @@ export default function PMWorkPage({ workspaceId, workspaceName }: Props) {
                     initials={getMemberInitials(name)}
                   />
                   <div>
-                    <span className="panel-kicker">PROJECT MANAGER</span>
+                    <span className="panel-kicker">Project manager</span>
                     <h2 id={`pm-work-manager-${manager.user_id}`}>{name}</h2>
                   </div>
                 </div>
@@ -158,8 +153,7 @@ export default function PMWorkPage({ workspaceId, workspaceName }: Props) {
                 </div>
               </header>
               <WorkPage
-                workspaceName={workspaceName}
-                role="Admin"
+                role="PM"
                 ownerId={manager.user_id}
                 ownerName={name}
                 ownerAvatarUrl={manager.avatar_url}

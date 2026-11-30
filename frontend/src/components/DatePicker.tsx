@@ -8,6 +8,7 @@ const parseDate = (value: string) => new Date(value + 'T00:00:00')
 const dayOffsets: Partial<Record<string, number>> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }
 
 type Props = {
+  label?: string
   name?: string
   value?: string | null
   defaultValue?: string | null
@@ -15,14 +16,14 @@ type Props = {
   onChange?: (value: string | null) => void
 }
 
-export default function DatePicker({ name, value, defaultValue = null, disabled, onChange }: Props) {
+export default function DatePicker({ label = 'Deadline', name, value, defaultValue = null, disabled, onChange }: Props) {
   const id = useId()
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   const focusDay = useRef(false)
   const today = getDateKey(new Date())
   const [formValue, setFormValue] = useState(defaultValue)
-  const selectedDate = value === undefined ? formValue : value
+  const selectedDate = (value === undefined ? formValue : value) || null
   const [activeDay, setActiveDay] = useState(selectedDate ?? today)
   const [open, setOpen] = useState(false)
   const month = parseDate(activeDay)
@@ -78,7 +79,7 @@ export default function DatePicker({ name, value, defaultValue = null, disabled,
   }
 
   return <>
-    <label id={id + '-label'} htmlFor={id + '-trigger'}>Deadline</label>
+    <label id={id + '-label'} htmlFor={id + '-trigger'}>{label}</label>
     {name && <input type="hidden" name={name} value={selectedDate ?? ''} disabled={disabled} />}
     <button id={id + '-trigger'} ref={trigger} type="button" className="date-picker-trigger" disabled={disabled}
       popoverTarget={id} aria-haspopup="dialog" aria-labelledby={id + '-label ' + id + '-value'}
@@ -88,10 +89,10 @@ export default function DatePicker({ name, value, defaultValue = null, disabled,
           setActiveDay(selectedDate ?? today)
         }
       }}>
-      <span id={id + '-value'}>{selectedDate ? dateFormat.format(parseDate(selectedDate)) : 'Set deadline'}</span>
+      <span id={id + '-value'}>{selectedDate ? dateFormat.format(parseDate(selectedDate)) : `Set ${label.toLowerCase()}`}</span>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="6" width="16" height="14" rx="2" /><path d="M8 4v4m8-4v4M4 10h16" /></svg>
     </button>
-    <div ref={panel} id={id} popover="auto" role="dialog" aria-label="Choose deadline"
+    <div ref={panel} id={id} popover="auto" role="dialog" aria-label={`Choose ${label.toLowerCase()}`}
       className="date-picker-popover" onToggle={(event) => setOpen(event.newState === 'open')}>
       <header className="date-picker-month">
         <button type="button" className="icon-button" aria-label="Previous month" onClick={() => shiftMonth(-1)}>‹</button>
@@ -111,7 +112,7 @@ export default function DatePicker({ name, value, defaultValue = null, disabled,
       </div>
       <footer className="date-picker-footer">
         <button type="button" className="button button-outline button-small" onClick={() => select(today)}>Today</button>
-        {selectedDate && <button type="button" className="button button-outline button-small" onClick={() => select(null)}>Clear deadline</button>}
+        {selectedDate && <button type="button" className="button button-outline button-small" onClick={() => select(null)}>Clear {label.toLowerCase()}</button>}
       </footer>
     </div>
   </>

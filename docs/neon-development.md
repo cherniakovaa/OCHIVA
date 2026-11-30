@@ -38,9 +38,11 @@ Remove-Item Env:DATABASE_URL
 Remove-Item Env:ATTACHMENT_CLEANUP_ENABLED
 ~~~
 
-For direct Python use outside Docker, set POSTGRES_HOST to localhost. Inside
-Compose, DOCKER_POSTGRES_HOST defaults to db and can be explicitly set when
-using component settings for another database. URL.create safely handles raw special
+For direct Python use outside Docker, set POSTGRES_HOST to localhost and
+POSTGRES_PORT to the port published on the host. Inside Compose, the backend
+uses DOCKER_POSTGRES_HOST and DOCKER_POSTGRES_PORT, which default to db and
+5432. They can be explicitly set when using component settings for another
+database. URL.create safely handles raw special
 characters supplied through the separate POSTGRES_* settings. When using a
 single DATABASE_URL, reserved characters in its credentials must be
 percent-encoded.

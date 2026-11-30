@@ -12,14 +12,16 @@ import UserAvatar from '../components/UserAvatar'
 import { getMemberDisplayName, getMemberInitials } from '../components/memberProfile'
 import StatisticsPage from '../features/statistics/StatisticsPage'
 import CalendarPage from '../features/calendar/CalendarPage'
-import type { CalendarEvent } from '../features/calendar/calendarTypes'
-import { formatCalendarDate, getCalendarEventClass, getDateKey } from '../features/calendar/calendarUtils'
-import { useCalendarEvents } from '../features/calendar/useCalendarEvents'
+import DashboardCalendarPreview from '../features/calendar/DashboardCalendarPreview'
+import DashboardSummaryCard, { DashboardSummaryStats } from '../components/DashboardSummaryCard'
 import ProjectsBackendView from './ProjectsBackendView'
-import WorkPage from '../features/work/WorkPage'
+import MyWorkPage from './MyWorkPage'
 import PMWorkPage from '../features/work/PMWorkPage'
+import EmployeeOverview from './EmployeeOverview'
+import WorkspaceSearch from '../components/WorkspaceSearch'
+import WorkspacePageHeading from '../components/WorkspacePageHeading'
 
-type View = 'dashboard' | 'projects' | 'my-work' | 'pm-work' | 'users' | 'reports' | 'settings' | 'notifications' | 'chat' | 'calendar'
+type View = 'dashboard' | 'my-work' | 'pm-work' | 'projects' | 'users' | 'reports' | 'settings' | 'notifications' | 'chat' | 'calendar'
 type Workspace = { id: number; name: string }
 type WorkspaceState = {
   workspaceName?: string
@@ -28,26 +30,21 @@ type WorkspaceState = {
 }
 type CurrentUser = ApiUser
 
-const baseSidebarItems: { id: View; label: string; icon: IconName }[] = [
+const sidebarItems: { id: View; label: string; icon: IconName }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
+  { id: 'my-work', label: 'My Work', icon: 'work' },
+  { id: 'pm-work', label: 'PM Work', icon: 'work' },
   { id: 'projects', label: 'Projects', icon: 'projects' },
   { id: 'users', label: 'Users', icon: 'users' },
   { id: 'reports', label: 'Reports', icon: 'reports' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
 ]
 
-function getSidebarItems(role?: WorkspacePosition['role'], hasProjectManagers = false) {
-  if (role !== 'Admin' && role !== 'PM') return baseSidebarItems
-  const workItems: { id: 'my-work' | 'pm-work'; label: string; icon: 'reports' }[] = [{ id: 'my-work', label: 'My Work', icon: 'reports' }]
-  if (role === 'Admin' && hasProjectManagers) workItems.push({ id: 'pm-work' as const, label: 'PM Work', icon: 'reports' as const })
-  return [baseSidebarItems[0], baseSidebarItems[1], ...workItems, ...baseSidebarItems.slice(2)]
-}
-
 const routeViews: Record<string, View> = {
   '/dashboard': 'dashboard',
-  '/projects': 'projects',
   '/my-work': 'my-work',
   '/pm-work': 'pm-work',
+  '/projects': 'projects',
   '/users': 'users',
   '/reports': 'reports',
   '/settings': 'settings',
@@ -97,7 +94,6 @@ export default function DashboardPage() {
   const [newWorkspaceName, setNewWorkspaceName] = useState('')
   const [workspaceCreationError, setWorkspaceCreationError] = useState('')
   const activeView = projectId ? 'projects' : location.pathname.startsWith('/settings') ? 'settings' : routeViews[location.pathname] ?? 'dashboard'
-  const [workspaceSearch, setWorkspaceSearch] = useState('')
   const [timerRunning, setTimerRunning] = useState(false)
   const [timerSeconds, setTimerSeconds] = useState(0)
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null)
@@ -108,8 +104,9 @@ export default function DashboardPage() {
   const [authError, setAuthError] = useState('')
   const [projectWorkspaceId, setProjectWorkspaceId] = useState<number | null>(null)
   const position = workspacePositions[projectWorkspaceId ?? 0]
-  const [hasProjectManagers, setHasProjectManagers] = useState<boolean | null>(null)
-  const sidebarItems = getSidebarItems(position?.role, hasProjectManagers === true)
+  const canManageWorkspace = position?.role === 'Admin'
+  const usesPersonalOverview = position?.role === 'Employee' || position?.role === 'Tester'
+  const canSeeUsers = canManageWorkspace || position?.role === 'PM'
   const [statisticsProjects, setStatisticsProjects] = useState<{ id: string; name: string }[]>([])
 
   useEffect(() => {
@@ -143,6 +140,7 @@ export default function DashboardPage() {
         if (actualWorkspaces.length) {
           const selected = actualWorkspaces.find((workspace) => workspace.id === locationState?.workspaceId)
             ?? actualWorkspaces.find((workspace) => workspace.name === onboardingWorkspace)
+            ?? actualWorkspaces.find((workspace) => workspace.id === Number(localStorage.getItem(`ochiva_active_workspace_id_${user.id}`)))
             ?? actualWorkspaces.find((workspace) => workspace.name === workspaceName)
             ?? actualWorkspaces[0]
           setWorkspaceName(selected.name)
@@ -171,14 +169,14 @@ export default function DashboardPage() {
     if (!currentUser) return
     localStorage.setItem('ochiva_workspaces', JSON.stringify(workspaces))
     localStorage.setItem('ochiva_active_workspace', workspaceName)
-  }, [currentUser, workspaces, workspaceName])
+    if (projectWorkspaceId) localStorage.setItem(`ochiva_active_workspace_id_${currentUser.id}`, String(projectWorkspaceId))
+  }, [currentUser, workspaces, workspaceName, projectWorkspaceId])
 
   useEffect(() => {
     const token = localStorage.getItem('access_token')
     const workspaceId = projectWorkspaceId
     if (!token || !workspaceId) {
       setStatisticsProjects([])
-      setHasProjectManagers(null)
       return
     }
     const controller = new AbortController()
@@ -195,29 +193,6 @@ export default function DashboardPage() {
       })
     return () => controller.abort()
   }, [projectWorkspaceId])
-
-  useEffect(() => {
-    const token = localStorage.getItem('access_token')
-    const workspaceId = projectWorkspaceId
-    if (!token || !workspaceId || position?.role !== 'Admin') {
-      setHasProjectManagers(null)
-      return
-    }
-    const controller = new AbortController()
-    setHasProjectManagers(null)
-    getWorkspaceMembers(workspaceId, token, controller.signal)
-      .then((members) => setHasProjectManagers(members.some((member) => member.role === 'PM')))
-      .catch((error: unknown) => {
-        if (!(error instanceof DOMException && error.name === 'AbortError')) setHasProjectManagers(false)
-      })
-    return () => controller.abort()
-  }, [position?.role, projectWorkspaceId])
-
-  useEffect(() => {
-    if (activeView === 'pm-work' && position?.role === 'Admin' && hasProjectManagers === false) {
-      navigate('/my-work', { replace: true })
-    }
-  }, [activeView, hasProjectManagers, navigate, position?.role])
 
   useEffect(() => {
     if (currentUser) localStorage.setItem(`ochiva_work_timer_${currentUser.id}`, JSON.stringify({ seconds: timerSeconds, running: timerRunning }))
@@ -272,7 +247,6 @@ export default function DashboardPage() {
     setWorkspaces([])
     setWorkspaceName('')
     setProjectWorkspaceId(null)
-    setHasProjectManagers(null)
     setStatisticsProjects([])
     setTimerRunning(false)
     setTimerSeconds(0)
@@ -290,6 +264,10 @@ export default function DashboardPage() {
       setWorkspaceName(workspace.name)
     }
   }
+
+  useEffect(() => {
+    if (!authLoading && activeView === 'users' && !canSeeUsers) navigate('/dashboard', { replace: true })
+  }, [activeView, authLoading, canSeeUsers, navigate])
 
   function navigateToView(view: View) {
     const destination = view === 'dashboard' ? '/dashboard' : `/${view}`
@@ -334,7 +312,7 @@ export default function DashboardPage() {
             <div className="workspace-menu">
               {workspaces.map((workspace) => (
                 <button
-                  className={`workspace-menu-item${workspace.name === workspaceName ? ' is-current' : ''}`}
+                  className={`workspace-menu-item${workspace.id === projectWorkspaceId ? ' is-current' : ''}`}
                   key={workspace.id}
                   type="button"
                   onClick={() => {
@@ -345,7 +323,7 @@ export default function DashboardPage() {
                 >
                   <span className="workspace-menu-avatar">{workspace.name.charAt(0).toUpperCase()}</span>
                   {workspace.name}
-                  {workspace.name === workspaceName && <Icon name="check" />}
+                  {workspace.id === projectWorkspaceId && <Icon name="check" />}
                 </button>
               ))}
               {creatingWorkspace ? (
@@ -369,16 +347,7 @@ export default function DashboardPage() {
           )}
         </div>
 
-        <label className="workspace-search">
-          <Icon name="search" />
-          <input
-            aria-label="Search this workspace"
-            placeholder="Search this workspace..."
-            value={workspaceSearch}
-            onChange={(event) => setWorkspaceSearch(event.currentTarget.value)}
-          />
-          <kbd>⌘ K</kbd>
-        </label>
+        <WorkspaceSearch key={projectWorkspaceId} workspaceId={projectWorkspaceId} icon={<Icon name="search" />} />
 
         <div className="work-timer" aria-live="polite">
           <Icon name="clock" />
@@ -412,11 +381,13 @@ export default function DashboardPage() {
       <div className="admin-body">
         <aside className="admin-sidebar" aria-label="Workspace navigation">
           <nav className="sidebar-nav">
-            {sidebarItems.map((item) => (
+            {sidebarItems.filter(({ id }) => (id !== 'my-work' || position) && (id !== 'pm-work' || canManageWorkspace) && (id !== 'users' || canSeeUsers)).map((item) => (
               <button
                 className={`sidebar-link${activeView === item.id ? ' is-active' : ''}`}
                 key={item.id}
                 type="button"
+                aria-label={item.label}
+                title={item.label}
                 aria-current={activeView === item.id ? 'page' : undefined}
                 onClick={() => navigateToView(item.id)}
               >
@@ -444,23 +415,28 @@ export default function DashboardPage() {
 
         <section className="admin-content">
           {activeView === 'dashboard' ? (
-            <DashboardOverview
+            usesPersonalOverview && projectWorkspaceId && currentUser
+              ? <EmployeeOverview key={`dashboard:${projectWorkspaceId}`} workspaceId={projectWorkspaceId} mode="dashboard" />
+              : <DashboardOverview
               workspaceName={workspaceName}
               workspaceId={projectWorkspaceId}
               adminWorkspaceId={position?.role === 'Admin' ? projectWorkspaceId : null}
-              onOpenCalendar={(event) => {
-                navigate('/calendar', { state: { calendarEvent: { id: event.id, date: event.date, workspaceId: projectWorkspaceId } } })
-              }}
             />
+          ) : activeView === 'my-work' ? (
+            projectWorkspaceId && currentUser && position ? <MyWorkPage
+              key={projectWorkspaceId} workspaceId={projectWorkspaceId}
+              role={position.role} user={currentUser}
+            />
+              : <section className="panel project-empty-state"><h1>Workspace unavailable</h1></section>
+          ) : activeView === 'pm-work' ? (
+            canManageWorkspace && projectWorkspaceId
+              ? <PMWorkPage key={projectWorkspaceId} workspaceId={projectWorkspaceId} workspaceName={workspaceName} />
+              : <section className="panel project-empty-state"><h1>PM Work</h1><p>Workspace Admin access is required.</p></section>
           ) : activeView === 'projects' ? (
-            projectWorkspaceId ? <ProjectsBackendView key={`${projectWorkspaceId}:${location.pathname}`} workspaceId={projectWorkspaceId} workspaceName={workspaceName} /> : (
+            projectWorkspaceId ? <ProjectsBackendView key={`${projectWorkspaceId}:${location.pathname}`} workspaceId={projectWorkspaceId} workspaceName={workspaceName} workspaceRole={position?.role} /> : (
               <section className="panel project-empty-state"><h1>Workspace unavailable</h1><p>Sign in and select a workspace to load its projects.</p></section>
             )
-          ) : activeView === 'my-work' && (position?.role === 'PM' || position?.role === 'Admin') ? (
-            <WorkPage workspaceId={projectWorkspaceId} workspaceName={workspaceName} role={position.role} ownerId={currentUser?.id} ownerName={currentUser ? getUserDisplayName(currentUser) : undefined} ownerAvatarUrl={currentUser?.avatar_url} />
-          ) : activeView === 'pm-work' && position?.role === 'Admin' && hasProjectManagers === true ? (
-            <PMWorkPage workspaceId={projectWorkspaceId} workspaceName={workspaceName} />
-          ) : activeView === 'users' ? (
+          ) : activeView === 'users' && canSeeUsers ? (
             <UsersPage
               key={projectWorkspaceId}
               workspaceName={workspaceName}
@@ -470,6 +446,8 @@ export default function DashboardPage() {
             />
           ) : activeView === 'settings' && currentUser ? (
             <SettingsPage
+              canManageWorkspace={canManageWorkspace}
+              personalView={usesPersonalOverview}
               workspaceName={workspaceName}
               workspaceId={projectWorkspaceId ?? undefined}
               currentUser={currentUser}
@@ -477,16 +455,19 @@ export default function DashboardPage() {
               onWorkspaceUpdated={updateWorkspace}
             />
           ) : activeView === 'reports' ? (
-            <StatisticsPage workspaceName={workspaceName} projects={statisticsProjects} />
+            usesPersonalOverview && projectWorkspaceId && currentUser
+              ? <EmployeeOverview key={`reports:${projectWorkspaceId}`} workspaceId={projectWorkspaceId} mode="reports" />
+              : <StatisticsPage workspaceName={workspaceName} projects={statisticsProjects} />
           ) : activeView === 'calendar' ? (
             <CalendarPage
               key={projectWorkspaceId}
               workspaceId={projectWorkspaceId}
               workspaceName={workspaceName}
+              personalView={usesPersonalOverview}
               initialEvent={locationState?.calendarEvent?.workspaceId === projectWorkspaceId ? locationState?.calendarEvent : undefined}
             />
           ) : (
-            <WorkspaceSection view={activeView} workspaceName={workspaceName} />
+            <WorkspaceSection view={activeView} workspaceName={workspaceName} personalView={usesPersonalOverview} />
           )}
         </section>
       </div>
@@ -494,67 +475,26 @@ export default function DashboardPage() {
   )
 }
 
-type DashboardCalendarProps = { workspaceId: number | null; onOpenCalendar: (event: CalendarEvent) => void }
-
-function DashboardOverview({ workspaceName, workspaceId, adminWorkspaceId, onOpenCalendar }: DashboardCalendarProps & { workspaceName: string; adminWorkspaceId: number | null }) {
+function DashboardOverview({ workspaceName, workspaceId, adminWorkspaceId }: {
+  workspaceName: string
+  workspaceId: number | null
+  adminWorkspaceId: number | null
+}) {
   return (
     <div className="dashboard-overview">
-      <div className="content-heading">
-        <div>
-          <span className="eyebrow">{adminWorkspaceId !== null ? 'ADMIN OVERVIEW' : 'WORKSPACE OVERVIEW'}</span>
-          <h1>{workspaceName}</h1>
-          <p>Here’s what’s happening across your workspace.</p>
-        </div>
-      </div>
+      <WorkspacePageHeading
+        label={adminWorkspaceId !== null ? 'Admin overview' : 'Workspace overview'}
+        title={workspaceName}
+        description="Here’s what’s happening across your workspace."
+      />
 
       <div className="overview-grid">
-        <FutureDashboardCard title="Activity" label="TEAM PULSE" description="Team activity and active member insights will appear here." icon="dashboard" />
-        <FutureDashboardCard title="Work time" label="TEAM EFFORT" description="Tracked hours and workload reports will appear here." icon="clock" />
+        <FutureDashboardCard title="Activity" label="Team pulse" description="Team activity and active member insights will appear here." icon="dashboard" />
+        <FutureDashboardCard title="Work time" label="Team effort" description="Tracked hours and workload reports will appear here." icon="clock" />
         {adminWorkspaceId !== null && <ManageMembersCard key={adminWorkspaceId} workspaceId={adminWorkspaceId} />}
-        <CalendarPreview key={workspaceId} workspaceId={workspaceId} onOpenCalendar={onOpenCalendar} />
+        <DashboardCalendarPreview key={workspaceId} workspaceId={workspaceId} />
       </div>
     </div>
-  )
-}
-
-function CalendarPreview({ workspaceId, onOpenCalendar }: DashboardCalendarProps) {
-  const today = new Date()
-  const end = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 29)
-  const { events, loading, error, retry } = useCalendarEvents(workspaceId, getDateKey(today), getDateKey(end))
-  const upcoming = events.filter((event) => !event.completed && !event.archived).slice(0, 3)
-
-  return (
-    <section className="panel dashboard-summary-card dashboard-calendar-preview" aria-labelledby="dashboard-calendar-title">
-      <header className="dashboard-summary-heading">
-        <span className="panel-kicker">UPCOMING</span>
-        <h2 id="dashboard-calendar-title">Calendar</h2>
-      </header>
-      {loading && <p className="dashboard-summary-status" role="status">Loading deadlines…</p>}
-      {error && <div className="calendar-detail-actions"><p className="dashboard-summary-status" role="alert">{error}</p><button className="button button-outline button-small" type="button" onClick={retry}>Try again</button></div>}
-      {!loading && !error && !upcoming.length && (
-        <p className="dashboard-summary-status">{workspaceId === null ? 'Select a workspace to see deadlines.' : 'No upcoming deadlines in the next 30 days.'}</p>
-      )}
-      {upcoming.length > 0 && <div className="dashboard-calendar-events">
-        {upcoming.map((event) => {
-          const eventClass = getCalendarEventClass(event)
-          return (
-            <button className="dashboard-calendar-event" type="button" key={event.id} onClick={() => onOpenCalendar(event)}>
-              <time className={`dashboard-calendar-event-date ${eventClass}`} dateTime={event.date}>
-                {formatCalendarDate(event.date, { day: 'numeric', month: 'short' })}
-              </time>
-              <span className="dashboard-calendar-event-copy">
-                <strong>{event.title}</strong>
-                <small>{event.type === 'task' ? event.project_name : 'Project deadline'}</small>
-              </span>
-              <span className={`dashboard-calendar-event-dot ${eventClass}`} aria-hidden="true" />
-            </button>
-          )
-        })}
-      </div>}
-      <div className="dashboard-summary-actions">
-        <Link to="/calendar">View Calendar <Icon name="arrow" /></Link>
-      </div>
-    </section>
   )
 }
 
@@ -596,20 +536,21 @@ function ManageMembersCard({ workspaceId }: { workspaceId: number }) {
   const extraMembers = Math.max(0, (members?.length ?? 0) - teamAvatarLimit)
 
   return (
-    <section className="panel dashboard-summary-card dashboard-members-card" aria-labelledby="dashboard-members-title" aria-busy={!summary}>
-      <header className="dashboard-summary-heading">
-        <span className="panel-kicker">PEOPLE &amp; ACCESS</span>
-        <h2 id="dashboard-members-title">Manage members</h2>
-      </header>
-
-      <dl className="dashboard-members-stats">
-        <div><dt>Total members</dt><dd>{memberCount ?? '—'}</dd></div>
-        <div>
-          <dt>{activity ? `Signed in · ${activity.recently_active_days} days` : 'Recently active'}</dt>
-          <dd>{activity?.recently_active_count ?? '—'}</dd>
-        </div>
-        <div><dt>Pending invitations</dt><dd>{workspace?.pending_invitation_count ?? '—'}</dd></div>
-      </dl>
+    <DashboardSummaryCard
+      label="People & access"
+      title="Manage members"
+      className="dashboard-members-card"
+      actions={[
+        { to: '/users', label: 'Manage Users' },
+        { to: '/users?tab=invitations', label: 'View Invitations' },
+      ]}
+      busy={!summary}
+    >
+      <DashboardSummaryStats metrics={[
+        ['Total members', memberCount ?? '—'],
+        [activity ? `Signed in · ${activity.recently_active_days} days` : 'Recently active', activity?.recently_active_count ?? '—'],
+        ['Pending invitations', workspace?.pending_invitation_count ?? '—'],
+      ]} />
 
       {members && members.length > 0 && (
         <ul className="dashboard-member-avatars" aria-label="Workspace member preview">
@@ -631,12 +572,7 @@ function ManageMembersCard({ workspaceId }: { workspaceId: number }) {
         </ul>
       )}
       {summary && (!workspace || !activity || !members) && <p className="dashboard-summary-status" role="status">Some team details are unavailable.</p>}
-
-      <div className="dashboard-summary-actions">
-        <Link to="/users">Manage Users <Icon name="arrow" /></Link>
-        <Link to="/users?tab=invitations">View Invitations <Icon name="arrow" /></Link>
-      </div>
-    </section>
+    </DashboardSummaryCard>
   )
 }
 
@@ -651,30 +587,29 @@ function FutureDashboardCard({ title, label, description, icon }: { title: strin
   )
 }
 
-function WorkspaceSection({ view, workspaceName }: { view: View; workspaceName: string }) {
-  if (view === 'dashboard' || view === 'users') return null
-  const content: Record<Exclude<View, 'dashboard' | 'users'>, { title: string; description: string; icon: IconName }> = {
+function WorkspaceSection({ view, workspaceName, personalView }: { view: View; workspaceName: string; personalView: boolean }) {
+  if (view === 'dashboard' || view === 'users' || view === 'my-work' || view === 'pm-work') return null
+  const content: Record<Exclude<View, 'dashboard' | 'users' | 'my-work' | 'pm-work'>, { title: string; description: string; icon: IconName; label?: string }> = {
     projects: { title: 'Projects', description: 'Projects in your workspace will show up here.', icon: 'projects' },
-    'my-work': { title: 'My Work', description: 'Your project and personal work will show up here.', icon: 'reports' },
-    'pm-work': { title: 'PM Work', description: 'Workspace administration for Project Managers.', icon: 'reports' },
     reports: { title: 'Reports', description: 'Workspace activity and time reports will show up here.', icon: 'reports' },
     settings: { title: 'Workspace settings', description: 'Manage workspace preferences and member access.', icon: 'settings' },
-    notifications: { title: 'Notifications', description: 'You’re all caught up. New workspace updates will appear here.', icon: 'bell' },
-    chat: { title: 'Workspace chat', description: 'Your workspace conversations will show up here.', icon: 'chat' },
+    notifications: { title: 'Notifications', label: 'Workspace updates', description: 'You’re all caught up. New workspace updates will appear here.', icon: 'bell' },
+    chat: { title: 'Workspace chat', label: 'Team conversations', description: 'Your workspace conversations will show up here.', icon: 'chat' },
     calendar: { title: 'Workspace calendar', description: 'Upcoming workspace events will show up here.', icon: 'calendar' },
   }
-  const { title, description, icon } = content[view]
+  const { title, description, icon, label = workspaceName } = content[view]
   return (
-    <div className="workspace-placeholder">
-      <span className="eyebrow">{workspaceName}</span>
-      <div className="placeholder-icon"><Icon name={icon} /></div>
-      <h1>{title}</h1>
-      <p>{description}</p>
-    </div>
+    <>
+      <WorkspacePageHeading label={personalView ? label : workspaceName} title={title} />
+      <div className="workspace-placeholder">
+        <div className="placeholder-icon"><Icon name={icon} /></div>
+        <p>{description}</p>
+      </div>
+    </>
   )
 }
 
-type IconName = 'dashboard' | 'projects' | 'users' | 'reports' | 'settings' | 'notifications' | 'chat' | 'calendar' | 'search' | 'clock' | 'play' | 'pause' | 'chevrons' | 'chevron' | 'check' | 'plus' | 'bell' | 'arrow' | 'filter' | 'more' | 'close'
+type IconName = 'dashboard' | 'work' | 'projects' | 'users' | 'reports' | 'settings' | 'notifications' | 'chat' | 'calendar' | 'search' | 'clock' | 'play' | 'pause' | 'chevrons' | 'chevron' | 'check' | 'plus' | 'bell' | 'filter' | 'more' | 'close'
 
 function Icon({ name }: { name: IconName }) {
   const common = { fill: 'none', stroke: 'currentColor', strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, strokeWidth: 1.7, viewBox: '0 0 24 24', 'aria-hidden': true as const }
@@ -687,6 +622,7 @@ function Icon({ name }: { name: IconName }) {
     notifications: <><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></>,
     chat: <><path d="M5 4h14a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-6l-5 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z" /><circle cx="8.5" cy="10" r=".7" fill="currentColor" stroke="none" /><circle cx="12" cy="10" r=".7" fill="currentColor" stroke="none" /><circle cx="15.5" cy="10" r=".7" fill="currentColor" stroke="none" /></>,
     calendar: <><rect x="3.5" y="5" width="17" height="16" rx="2" /><path d="M7.5 3v4M16.5 3v4M3.5 9.5h17" /></>,
+    work: <><rect x="3" y="6" width="18" height="14" rx="2" /><path d="M8 6V4h8v2M3 12h18" /></>,
     search: <><circle cx="10.8" cy="10.8" r="6.3" /><path d="m15.5 15.5 4.2 4.2" /></>,
     clock: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7v5l3.2 2" /></>,
     play: <path d="m8 5 11 7-11 7z" />,
@@ -696,7 +632,6 @@ function Icon({ name }: { name: IconName }) {
     check: <path d="m5 12 4 4L19 6" />,
     plus: <path d="M12 5v14M5 12h14" />,
     bell: <><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></>,
-    arrow: <><path d="M5 12h13M13 6l6 6-6 6" /></>,
     filter: <><path d="M4 6h16M7 12h10m-7 6h4" /></>,
     more: <><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></>,
     close: <><path d="m6 6 12 12M18 6 6 18" /></>,
