@@ -1,7 +1,11 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
+from app.core.attachment_cleanup_scheduler import start_attachment_cleanup_scheduler
+from app.core.config import settings
 from app.db.session import engine
 from app.api.auth import router as auth_router
 from app.api.calendar import router as calendar_router
@@ -13,12 +17,12 @@ from app.api.task_attachments import router as task_attachments_router
 from app.api.workspaces import router as workspaces_router
 
 
-from contextlib import asynccontextmanager
-from app.core.attachment_cleanup_scheduler import start_attachment_cleanup_scheduler
-
-
 @asynccontextmanager
 async def attachment_lifespan(app: FastAPI):
+    if not settings.attachment_cleanup_enabled:
+        yield
+        return
+
     stop_event, thread = start_attachment_cleanup_scheduler()
     try:
         yield
