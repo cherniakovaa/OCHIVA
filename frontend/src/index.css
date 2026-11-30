@@ -530,7 +530,7 @@ textarea { border-radius: var(--control-radius-multiline); }
 .pm-work-manager-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 19px; border-bottom: 1px solid rgba(255,255,255,.1); }
 .pm-work-manager-heading h2 { margin: 5px 0 0; color: #f0eef0; font-size: 19px; }
 .pm-work-manager-identity { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.pm-work-manager-avatar { width: 38px; height: 38px; flex: 0 0 38px; }
+.pm-work-manager-avatar { width: 38px; height: 38px; flex: 0 0 38px; border: 1px solid rgba(255,215,166,.35); border-radius: 50%; object-fit: cover; overflow: hidden; }
 .pm-work-manager-summary { display: grid; justify-items: end; gap: 7px; color: #aaa7b2; font-size: 12px; text-align: right; }
 .pm-work-manager-projects { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; }
 .pm-work-manager-projects span { padding: 4px 8px; border: 1px solid rgba(255,215,166,.22); border-radius: 9999px; color: #f4c991; background: rgba(255,215,166,.07); font-size: 10px; }
