@@ -28,16 +28,20 @@ services:
       - "8000:8000"
 
     environment:
-      POSTGRES_HOST: db
-      POSTGRES_PORT: 5432
+      DATABASE_URL: "${DATABASE_URL:-}"
+      POSTGRES_HOST: "${DOCKER_POSTGRES_HOST:-db}"
+      POSTGRES_PORT: "${POSTGRES_PORT:-5432}"
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_SSLMODE: "${POSTGRES_SSLMODE:-}"
+      POSTGRES_CHANNEL_BINDING: "${POSTGRES_CHANNEL_BINDING:-}"
 
       JWT_SECRET_KEY: ${JWT_SECRET_KEY}
       JWT_ACCESS_TOKEN_EXPIRE_MINUTES: ${JWT_ACCESS_TOKEN_EXPIRE_MINUTES}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
       MEDIA_ROOT: /app/media
+      ATTACHMENT_CLEANUP_ENABLED: "${ATTACHMENT_CLEANUP_ENABLED:-}"
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USERNAME: ${SMTP_USERNAME:-}
@@ -52,6 +56,7 @@ services:
         condition: service_healthy
     volumes:
       - ochiva_media:/app/media
+
   frontend:
     build:
       context: ./frontend
@@ -59,6 +64,7 @@ services:
 
     ports:
       - "5173:5173"
+
 volumes:
   postgres_data:
   ochiva_media:

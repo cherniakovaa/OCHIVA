@@ -4,11 +4,7 @@ from sqlalchemy.orm import sessionmaker
 from app.core.config import settings
 
 
-DATABASE_URL = (
-    f"postgresql+psycopg://"
-    f"{settings.postgres_user}:{settings.postgres_password}"
-    f"@{settings.postgres_host}:{settings.postgres_port}/{settings.postgres_db}"
-)
+DATABASE_URL = settings.get_database_url()
 
 
 engine = create_engine(
