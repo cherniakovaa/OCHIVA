@@ -82,9 +82,10 @@ type Props = {
   showTaskContext?: boolean
   canMove?: (task: ProjectTask, status: ProjectTask['status']) => boolean
   onMoveTask?: (taskId: number, status: ProjectTask['status']) => void
+  savingTaskIds?: ReadonlySet<number>
 }
 
-export default function ProjectTaskBoard({ tasks, assignees, onOpenTask, onAddTask, onMoveTask, showTaskContext = false, readOnly = false, canMove = (task, status) => canMoveTaskTo(task.status, status) }: Props) {
+export default function ProjectTaskBoard({ tasks, assignees, onOpenTask, onAddTask, onMoveTask, showTaskContext = false, readOnly = false, canMove = (task, status) => canMoveTaskTo(task.status, status), savingTaskIds }: Props) {
   const [draggedTask, setDraggedTask] = useState<ProjectTask | null>(null)
   const now = new Date()
   const today = [
@@ -117,17 +118,18 @@ export default function ProjectTaskBoard({ tasks, assignees, onOpenTask, onAddTa
               {columnTasks.length === 0 ? <p className="task-board-empty">No tasks</p> : (
                 <ul className="task-board-list">
                   {columnTasks.map((task) => {
+                    const saving = savingTaskIds?.has(task.id) ?? false
                     const assignedMembers = task.assignee_ids.flatMap((id) => {
                       const member = assignees.get(id)
                       return member ? [member] : []
                     })
                     const memberNames = assignedMembers.map(({ name, position }) => position ? `${name} (${position})` : name).join(', ')
-                    const draggable = Boolean(!readOnly && onMoveTask && taskStatuses.some((status) => canMove(task, status)))
+                    const draggable = Boolean(!readOnly && !saving && onMoveTask && taskStatuses.some((status) => canMove(task, status)))
                     const overdue = task.due_date && task.status !== 'Done' && task.due_date < today
                     return (
                       <li key={task.id}>
                         <button type="button" className={`panel task-board-card${task.source_kind ? ` task-board-card-${task.source_kind}` : ''}`}
-                          aria-haspopup="dialog" onClick={() => onOpenTask(task)}
+                          aria-haspopup="dialog" aria-busy={saving} onClick={() => onOpenTask(task)}
                           draggable={draggable}
                           onDragStart={(event) => {
                             if (!draggable) {
@@ -147,6 +149,7 @@ export default function ProjectTaskBoard({ tasks, assignees, onOpenTask, onAddTa
                             <span aria-hidden="true">{task.source_kind === 'personal' ? '•' : '↗'}</span>{task.source_label}
                           </span>}
                           {showTaskContext && !task.source_label && <span className="task-board-description">{task.project_name ?? 'Personal task'}{task.my_minutes ? ` · ${task.my_minutes} min recorded` : ''}</span>}
+                          {saving && <span className="task-board-description" role="status">Saving status...</span>}
                           {task.description && <span className="task-board-description">{task.description}</span>}
                           <span className="task-board-meta">
                             {assignedMembers.length > 0 ? (

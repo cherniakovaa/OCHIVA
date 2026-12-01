@@ -1,23 +1,25 @@
 from datetime import date, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 
 PROJECT_HEAD_WORKSPACE_ROLES = frozenset({"Admin", "PM"})
+ProjectMemberRole = Literal["PM", "Employee", "Tester"]
 
 
 class ProjectMemberAdd(BaseModel):
     user_id: int
-    role: str = Field(default="Employee", pattern="^(PM|Employee|Tester)$")
+    role: ProjectMemberRole = "Employee"
 
 
 class ProjectMemberRoleUpdate(BaseModel):
-    role: str = Field(pattern="^(PM|Employee|Tester)$")
+    role: ProjectMemberRole
 
 
 class ProjectHeadsUpdate(BaseModel):
     user_ids: list[Annotated[int, Field(gt=0)]] = Field(min_length=1)
+    role_resolutions: dict[int, ProjectMemberRole] = Field(default_factory=dict)
 
 
 class ProjectMemberResponse(BaseModel):
@@ -27,6 +29,7 @@ class ProjectMemberResponse(BaseModel):
     project_id: int
     user_id: int
     role: str
+    is_project_head: bool
     joined_at: datetime
 
 

@@ -112,7 +112,7 @@ export default function PMWorkPage({ workspaceId, workspaceName }: Props) {
 
   return (
     <div className="work-page pm-work-page">
-      <WorkspacePageHeading label={`${workspaceName} · Administration`} title="PM Work" description="Monitor the work of project managers in this workspace.">
+      <WorkspacePageHeading label={`${workspaceName} · Administration`} title="PM Work" description="Monitor the work of project managers and project heads in this workspace.">
         <label className="pm-work-manager-picker">
           <span>Project Manager</span>
           <select value={selectedManagerId} onChange={(event) => setSelectedManagerId(event.target.value)}>
@@ -124,7 +124,7 @@ export default function PMWorkPage({ workspaceId, workspaceName }: Props) {
 
       {loading && <p className="work-empty-state" role="status">Loading PM work...</p>}
       {error && <p className="work-empty-state" role="alert">{error}</p>}
-      {!loading && !error && !managers.length && <p className="work-empty-state">No Project Managers found in this Workspace.</p>}
+      {!loading && !error && !managers.length && <p className="work-empty-state">No Project Managers or Project Heads found in this Workspace.</p>}
       <div className="pm-work-manager-list">
         {!loading && !error && managers.map((manager) => {
           const mapped = mapManagerTasks(manager, assigneeDirectory)
@@ -141,7 +141,7 @@ export default function PMWorkPage({ workspaceId, workspaceName }: Props) {
                     initials={getMemberInitials(name)}
                   />
                   <div>
-                    <span className="panel-kicker">Project manager</span>
+                    <span className="panel-kicker">Project manager or head</span>
                     <h2 id={`pm-work-manager-${manager.user_id}`}>{name}</h2>
                   </div>
                 </div>

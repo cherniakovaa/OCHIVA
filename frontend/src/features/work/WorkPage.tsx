@@ -77,6 +77,7 @@ export default function WorkPage({
   const [dialog, setDialog] = useState<TaskDialog | null>(null)
   const [dialogError, setDialogError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [savingTaskIds, setSavingTaskIds] = useState<ReadonlySet<number>>(() => new Set())
   const [confirmDelete, setConfirmDelete] = useState(false)
   const dialogRef = useRef<HTMLDialogElement>(null)
   const [query, setQuery] = useSearchParams()
@@ -259,6 +260,7 @@ export default function WorkPage({
     const token = localStorage.getItem('access_token')
     if (!task || !boardTask || !canMove(boardTask, destination) || !workspaceId || !token || saving) return
     setSaving(true)
+    setSavingTaskIds((current) => new Set(current).add(id))
     setError('')
     try {
       const saved = task.kind === 'personal'
@@ -268,6 +270,11 @@ export default function WorkPage({
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not move the task.')
     } finally {
+      setSavingTaskIds((current) => {
+        const next = new Set(current)
+        next.delete(id)
+        return next
+      })
       setSaving(false)
     }
   }
@@ -306,7 +313,7 @@ export default function WorkPage({
         {loading ? <p className="work-empty-state" role="status">Loading your work…</p> : (
           <>
             {!filtered.length && !error && <p className="work-empty-state">{availableTasks.length ? 'No tasks match the selected filters.' : 'No tasks yet.'}</p>}
-            <ProjectTaskBoard tasks={boardTasks} assignees={assignees}
+            <ProjectTaskBoard tasks={boardTasks} assignees={assignees} savingTaskIds={savingTaskIds}
               onOpenTask={(boardTask) => { const task = availableTasks.find(({ id }) => id === boardTask.id); if (task) openTask(task) }}
               onAddTask={allowCreate && workspaceId ? addTask : undefined}
               readOnly={monitoring} canMove={canMove}

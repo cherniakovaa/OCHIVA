@@ -16,7 +16,8 @@ import { getMemberDisplayName, getMemberInitials } from '../components/memberPro
 
 type ProjectProgress = { progress: number; total_tasks: number; completed_tasks: number }
 type Project = ProjectProgress & { id: number; workspace_id: number; created_by: number; name: string; description: string | null; status: string; deadline: string | null; archived: boolean }
-type Member = { id: number; project_id: number; user_id: number; username: string; role: string }
+type ProjectMemberRole = 'PM' | 'Employee' | 'Tester'
+type Member = { id: number; project_id: number; user_id: number; username: string; role: string; is_project_head: boolean }
 
 const projectStatuses = ['In progress', 'On hold', 'Completed'] as const
 function displayProjectStatus(project: Project, today: string) {
@@ -89,6 +90,7 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
   const addMemberDialog = useRef<HTMLDialogElement>(null)
   const headsDialog = useRef<HTMLDialogElement>(null)
   const [selectedHeadIds, setSelectedHeadIds] = useState<number[]>([])
+  const [continuingRoles, setContinuingRoles] = useState<Record<number, ProjectMemberRole | ''>>({})
   const [headsError, setHeadsError] = useState('')
 
   async function refresh() {
@@ -328,7 +330,8 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
     progress: tasks.length ? Math.round(100 * completedTasks / tasks.length) : 0,
   }
   const currentRole = members.find((member) => member.user_id === currentUserId)?.role.toLowerCase()
-  const hasHeadPermissions = currentRole === 'owner' || Boolean(currentRole && isWorkspaceAdmin)
+  const currentMember = members.find((member) => member.user_id === currentUserId)
+  const hasHeadPermissions = Boolean(currentMember?.is_project_head || (currentRole && isWorkspaceAdmin))
   const canManageProject = hasHeadPermissions || currentRole === 'pm'
   const canManageMembers = canManageProject
   const canAddMembers = canManageMembers
@@ -341,10 +344,13 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
   const availableTaskStatuses = editingTask ? taskStatusOptions(editingTask.status) : taskStatuses
   const projectMemberIds = new Set(members.map((member) => member.user_id))
   const workspaceProfiles = new Map(workspaceUsers.map((user) => [user.user_id, user]))
-  const heads = members.filter((member) => member.role.toLowerCase() === 'owner')
+  const heads = members.filter((member) => member.is_project_head)
+  const legacyHeadsToResolve = heads.filter((member) =>
+    member.role.toLowerCase() === 'owner' && !selectedHeadIds.includes(member.user_id),
+  )
   const orderedMembers = [
     ...heads,
-    ...members.filter((member) => member.role.toLowerCase() !== 'owner' && workspaceProfiles.get(member.user_id)?.role !== 'Admin'),
+    ...members.filter((member) => !member.is_project_head && workspaceProfiles.get(member.user_id)?.role !== 'Admin'),
   ]
   const canEditHeads = hasHeadPermissions
   const assignees = new Map(members.map((member) => {
@@ -361,6 +367,7 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
 
   function openHeadsEditor() {
     setSelectedHeadIds(eligibleHeads.filter((user) => heads.some((head) => head.user_id === user.user_id)).map((user) => user.user_id))
+    setContinuingRoles({})
     setHeadsError('')
     headsDialog.current?.showModal()
   }
@@ -368,10 +375,19 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
   async function saveHeads(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!canEditHeads || saving || selectedHeadIds.length === 0) return
+    const roleResolutions: Record<number, ProjectMemberRole> = {}
+    for (const head of legacyHeadsToResolve) {
+      const role = continuingRoles[head.user_id]
+      if (!role) {
+        setHeadsError('Choose a continuing project role for each legacy Owner head being removed.')
+        return
+      }
+      roleResolutions[head.user_id] = role
+    }
     await mutate(async () => {
       const updated = await api<Member[]>(`/projects/${projectId}/heads`, {
         method: 'PUT',
-        body: JSON.stringify({ user_ids: selectedHeadIds }),
+        body: JSON.stringify({ user_ids: selectedHeadIds, role_resolutions: roleResolutions }),
       })
       headsDialog.current?.close()
       setMembers(updated)
@@ -575,11 +591,11 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
        )}
        <ul className="project-member-list">
          {orderedMembers.map((member) => {
-           const isOwner = member.role.toLowerCase() === 'owner'
+           const isHead = member.is_project_head
            const profile = workspaceProfiles.get(member.user_id)
            const displayName = getMemberDisplayName(profile ?? member)
            return (
-             <li className={isOwner ? 'project-member-row project-member-head' : 'project-member-row'} key={member.id}>
+             <li className={isHead ? 'project-member-row project-member-head' : 'project-member-row'} key={member.id}>
                <span className="project-member-name">
                  <UserAvatar
                    className="users-avatar"
@@ -590,14 +606,14 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
                  />
                  <span>{displayName}</span>
                </span>
-               <span className="project-member-role">{isOwner ? 'Head of project' : profile ? workspacePositionLabel(profile) : member.role}</span>
-               {isOwner && canEditHeads && (
+               <span className="project-member-role">{isHead ? 'Head of project' : profile ? workspacePositionLabel(profile) : member.role}</span>
+               {isHead && canEditHeads && (
                  <button className="icon-button project-head-edit" type="button" aria-label="Edit project heads"
                    title="Edit project heads" aria-haspopup="dialog" disabled={saving} onClick={openHeadsEditor}>
                    <ProjectIcon name="edit" />
                  </button>
                )}
-               {canManageMembers && !isOwner && (
+               {canManageMembers && !isHead && (
                  <button
                    className="project-member-remove"
                    type="button"
@@ -620,7 +636,7 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
         aria-labelledby="project-heads-title" aria-describedby="project-heads-copy"
         onCancel={(event) => { if (saving) event.preventDefault() }}>
         <h2 id="project-heads-title">Edit project heads</h2>
-        <p id="project-heads-copy">Select at least one Workspace Admin or Project Manager. Former heads stay in the project as Employees.</p>
+        <p id="project-heads-copy">Select at least one Workspace Admin or Project Manager. A head's existing project role is preserved. Choose a continuing role when removing a legacy Owner head.</p>
         <form onSubmit={(event) => void saveHeads(event)}>
           <div className="project-head-options" role="group" aria-label="Workspace members">
             {eligibleHeads.map((member) => (
@@ -634,6 +650,23 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
               </label>
             ))}
           </div>
+          {legacyHeadsToResolve.map((head) => (
+            <label key={head.user_id} className="project-head-option">
+              <span><strong>Continuing role for {getMemberDisplayName(workspaceProfiles.get(head.user_id) ?? head)}</strong>
+                <small>The legacy Owner role does not record this member's previous project role.</small></span>
+              <select className="project-select" required disabled={saving}
+                value={continuingRoles[head.user_id] ?? ''}
+                onChange={(event) => setContinuingRoles((roles) => ({
+                  ...roles,
+                  [head.user_id]: event.currentTarget.value as ProjectMemberRole | '',
+                }))}>
+                <option value="">Choose a project role</option>
+                <option value="PM">PM</option>
+                <option value="Employee">Employee</option>
+                <option value="Tester">Tester</option>
+              </select>
+            </label>
+          ))}
           {headsError && <p className="project-error" role="alert">{headsError}</p>}
           <div className="dialog-actions">
             <button className="button button-outline" type="button" disabled={saving} onClick={() => headsDialog.current?.close()}>Cancel</button>
