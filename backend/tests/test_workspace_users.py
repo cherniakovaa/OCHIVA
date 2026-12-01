@@ -268,7 +268,7 @@ class WorkspaceUsersTest(unittest.TestCase):
         self.db.flush()
         candidate = self.make_user("qa", "qa@example.com")
         self.db.add_all([
-            ProjectMember(project_id=project.id, user_id=self.member.id, role="Owner"),
+            ProjectMember(project_id=project.id, user_id=self.member.id, role="Owner", is_project_head=True),
             WorkspaceMember(workspace_id=self.workspace.id, user_id=candidate.id, role="Tester", qualification="Manual QA Tester"),
         ])
         self.db.commit()
@@ -305,6 +305,30 @@ class WorkspaceUsersTest(unittest.TestCase):
         )))
         self.assertIsNotNone(self.db.get(User, self.member.id))
         self.assertIsNone(self.db.get(ProjectMember, project_membership_id))
+
+    def test_workspace_head_must_be_unassigned_before_workspace_removal(self):
+        project = Project(
+            workspace_id=self.workspace.id,
+            name="Head project",
+            created_by=self.admin.id,
+        )
+        self.db.add(project)
+        self.db.flush()
+        project_membership = ProjectMember(
+            project_id=project.id,
+            user_id=self.member.id,
+            role="Tester",
+            is_project_head=True,
+        )
+        self.db.add(project_membership)
+        self.db.commit()
+
+        with self.assertRaises(HTTPException) as blocked:
+            remove_workspace_member(self.workspace.id, self.member_membership.id, self.admin, self.db)
+
+        self.assertEqual(blocked.exception.status_code, 409)
+        self.assertIsNotNone(self.db.get(ProjectMember, project_membership.id))
+        self.assertIsNotNone(self.db.get(WorkspaceMember, self.member_membership.id))
 
     def test_revoked_and_expired_invitations_are_rejected(self):
         created, revoked_token = self.create_invite("revoked@example.com")

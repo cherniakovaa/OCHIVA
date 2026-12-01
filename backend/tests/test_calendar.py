@@ -43,7 +43,7 @@ class CalendarTests(unittest.TestCase):
             ProjectMember(project_id=1, user_id=1, role="Employee"),
             ProjectMember(project_id=1, user_id=2, role="PM"),
             ProjectMember(project_id=1, user_id=3, role="Employee"),
-            ProjectMember(project_id=2, user_id=2, role="Owner"),
+            ProjectMember(project_id=2, user_id=2, role="Owner", is_project_head=True),
             ProjectMember(project_id=2, user_id=3, role="Tester"),
         ])
         shared = Task(id=1, project_id=1, title="Shared task", due_date=self.deadline, created_by=1)
@@ -65,7 +65,7 @@ class CalendarTests(unittest.TestCase):
         self.assertFalse(events["project-2"].can_open_project)
         self.assertIsNone(events["project-2"].status)
 
-    def test_pm_and_owner_get_project_deadlines_and_assigned_tasks(self):
+    def test_pm_and_project_head_get_project_deadlines_and_assigned_tasks(self):
         events = self.events_for(self.pm)
         self.assertEqual(set(events), {"project-1", "project-2", "task-1"})
         self.assertTrue(events["project-2"].can_open_project)

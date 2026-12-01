@@ -243,10 +243,10 @@ def update_workspace_member_role(
         head_membership = db.scalar(select(ProjectMember.id).join(Project, Project.id == ProjectMember.project_id).where(
             Project.workspace_id == workspace_id,
             ProjectMember.user_id == membership.user_id,
-            func.lower(ProjectMember.role) == "owner",
+            ProjectMember.is_project_head.is_(True),
         ).limit(1))
         if head_membership is not None:
-            raise HTTPException(status_code=409, detail="Change the project's heads before assigning this Workspace role")
+            raise HTTPException(status_code=409, detail="Change the project's head designation before assigning this Workspace role")
     if membership.role == "Admin" and payload.role != "Admin":
         admins = db.scalar(select(func.count()).select_from(WorkspaceMember).where(
             WorkspaceMember.workspace_id == workspace_id,
@@ -285,10 +285,10 @@ def remove_workspace_member(
     owns_project = db.scalar(select(ProjectMember.id).where(
         ProjectMember.project_id.in_(project_ids),
         ProjectMember.user_id == membership.user_id,
-        func.lower(ProjectMember.role) == "owner",
+        ProjectMember.is_project_head.is_(True),
     ).limit(1))
     if owns_project is not None:
-        raise HTTPException(status_code=409, detail="This member owns a project in this workspace")
+        raise HTTPException(status_code=409, detail="Change the member's project head designation before removing them from this workspace")
     db.execute(delete(ProjectMember).where(
         ProjectMember.project_id.in_(project_ids),
         ProjectMember.user_id == membership.user_id,

@@ -3,7 +3,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import and_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
@@ -79,7 +79,9 @@ def list_calendar_events(
     )
     # The workspace Admin exception applies only to calendar deadline summaries.
     if workspace_role != "Admin":
-        project_deadlines = project_deadlines.where(ProjectMember.role.in_(["Owner", "PM"]))
+        project_deadlines = project_deadlines.where(
+            or_(ProjectMember.is_project_head.is_(True), ProjectMember.role == "PM")
+        )
 
     events.extend(
         CalendarEvent(

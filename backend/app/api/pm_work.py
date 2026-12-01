@@ -1,7 +1,7 @@
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
@@ -49,10 +49,14 @@ def get_project_managers(
     statement = (
         select(WorkspaceMember, User)
         .join(User, User.id == WorkspaceMember.user_id)
+        .join(ProjectMember, ProjectMember.user_id == WorkspaceMember.user_id)
+        .join(Project, Project.id == ProjectMember.project_id)
         .where(
             WorkspaceMember.workspace_id == workspace_id,
-            WorkspaceMember.role == "PM",
+            Project.workspace_id == workspace_id,
+            or_(ProjectMember.role == "PM", ProjectMember.is_project_head.is_(True)),
         )
+        .distinct()
         .order_by(User.first_name, User.last_name, User.username)
     )
     if selected_user_id is not None:
@@ -72,7 +76,7 @@ def manager_projects(
             .where(
                 Project.workspace_id == workspace_id,
                 ProjectMember.user_id == user_id,
-                ProjectMember.role.in_(["PM", "Owner"]),
+                or_(ProjectMember.role == "PM", ProjectMember.is_project_head.is_(True)),
             )
             .order_by(Project.name)
         ).all()
@@ -150,11 +154,21 @@ def build_manager_work(
         db.execute(
             select(Task, Project.name)
             .join(Project, Project.id == Task.project_id)
-            .join(TaskAssignment, TaskAssignment.task_id == Task.id)
+            .join(
+                ProjectMember,
+                (ProjectMember.project_id == Project.id)
+                & (ProjectMember.user_id == user.id),
+            )
+            .join(
+                TaskAssignment,
+                (TaskAssignment.task_id == Task.id)
+                & (TaskAssignment.project_id == Task.project_id)
+                & (TaskAssignment.user_id == user.id),
+            )
             .where(
                 Project.workspace_id == workspace_id,
-                TaskAssignment.user_id == user.id,
             )
+            .distinct()
             .order_by(Task.created_at.desc())
         ).all()
     )
@@ -163,7 +177,10 @@ def build_manager_work(
     managed = [task_response(task, project_name) for task, project_name in managed_rows]
     assigned = [task_response(task, project_name) for task, project_name in assigned_rows]
 
-    all_tasks = personal + managed + assigned
+    unique_tasks = {("personal", task.id): task for task in personal_tasks}
+    unique_tasks.update({("project", task.id): task for task, _ in managed_rows})
+    unique_tasks.update({("project", task.id): task for task, _ in assigned_rows})
+    all_tasks = list(unique_tasks.values())
     active = [task for task in all_tasks if task.status != "Done"]
     completed = [task for task in all_tasks if task.status == "Done"]
     overdue = [

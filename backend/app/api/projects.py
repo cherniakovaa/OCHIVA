@@ -47,16 +47,16 @@ def can_manage_project(project: Project, user: User, db: Session) -> bool:
         ProjectMember.user_id == user.id,
     ))
     return member is not None and (
-        member.role.lower() in {"owner", "pm"} or is_workspace_admin_project_member(project, user, db)
+        member.is_project_head or member.role.lower() == "pm" or is_workspace_admin_project_member(project, user, db)
     )
 
 
-def is_project_owner(project: Project, user: User, db: Session) -> bool:
+def is_project_head(project: Project, user: User, db: Session) -> bool:
     member = db.scalar(select(ProjectMember).where(
         ProjectMember.project_id == project.id,
         ProjectMember.user_id == user.id,
     ))
-    return member is not None and member.role.lower() == "owner"
+    return member is not None and bool(member.is_project_head)
 
 
 def is_workspace_admin_project_member(project: Project, user: User, db: Session) -> bool:
@@ -71,7 +71,7 @@ def is_workspace_admin_project_member(project: Project, user: User, db: Session)
 
 
 def has_project_head_permissions(project: Project, user: User, db: Session) -> bool:
-    return is_project_owner(project, user, db) or is_workspace_admin_project_member(project, user, db)
+    return is_project_head(project, user, db) or is_workspace_admin_project_member(project, user, db)
 
 
 def can_delete_project(project: Project, user: User, db: Session) -> bool:
@@ -106,27 +106,27 @@ def create_project(payload: ProjectCreate, current_user: User = Depends(get_curr
     ).with_for_update(of=Workspace, key_share=True))
     if workspace_member is None:
         raise HTTPException(status_code=404, detail="Workspace not found")
-    owner_id = payload.owner_user_id
-    if owner_id is None:
+    head_user_id = payload.owner_user_id
+    if head_user_id is None:
         if workspace_member.role != "Admin":
-            raise HTTPException(status_code=422, detail="Select a project owner")
-        owner_id = current_user.id
+            raise HTTPException(status_code=422, detail="Select a project head")
+        head_user_id = current_user.id
 
-    owner_role = db.scalar(select(WorkspaceMember.role).where(
+    head_workspace_role = db.scalar(select(WorkspaceMember.role).where(
         WorkspaceMember.workspace_id == payload.workspace_id,
-        WorkspaceMember.user_id == owner_id,
+        WorkspaceMember.user_id == head_user_id,
     ).with_for_update())
-    if owner_role is None:
-        raise HTTPException(status_code=400, detail="The project owner must belong to this workspace")
-    if owner_role not in PROJECT_HEAD_WORKSPACE_ROLES:
+    if head_workspace_role is None:
+        raise HTTPException(status_code=400, detail="The project head must belong to this workspace")
+    if head_workspace_role not in PROJECT_HEAD_WORKSPACE_ROLES:
         raise HTTPException(status_code=400, detail="Project heads must be Workspace Admins or Project Managers")
 
     project = Project(**payload.model_dump(exclude={"owner_user_id"}), created_by=current_user.id)
     db.add(project)
     db.flush()
-    db.add(ProjectMember(project_id=project.id, user_id=owner_id, role="Owner"))
-    if owner_id != current_user.id:
-        db.add(ProjectMember(project_id=project.id, user_id=current_user.id, role="Employee"))
+    db.add(ProjectMember(project_id=project.id, user_id=head_user_id, role="Employee", is_project_head=True))
+    if head_user_id != current_user.id:
+        db.add(ProjectMember(project_id=project.id, user_id=current_user.id, role="Employee", is_project_head=False))
     db.commit()
     db.refresh(project)
     return project
@@ -195,7 +195,7 @@ def update_project_heads(
     workspace_members = dict(db.execute(select(WorkspaceMember.user_id, WorkspaceMember.role).where(
         WorkspaceMember.workspace_id == project.workspace_id,
     )).all())
-    if workspace_members.get(current_user.id) != "Admin" and not is_project_owner(project, current_user, db):
+    if workspace_members.get(current_user.id) != "Admin" and not is_project_head(project, current_user, db):
         raise HTTPException(status_code=403, detail="Only a project head or a Workspace Admin in the project can edit project heads")
 
     selected = set(payload.user_ids)
@@ -207,13 +207,31 @@ def update_project_heads(
     members = db.scalars(select(ProjectMember).where(
         ProjectMember.project_id == project_id,
     ).order_by(ProjectMember.id).with_for_update()).all()
+    legacy_owner_heads = {
+        member.user_id for member in members
+        if member.is_project_head and member.role.lower() == "owner" and member.user_id not in selected
+    }
+    missing_role_resolutions = legacy_owner_heads.difference(payload.role_resolutions)
+    if missing_role_resolutions:
+        raise HTTPException(
+            status_code=409,
+            detail="Choose a continuing project role for each legacy Owner before removing head status",
+        )
+    unexpected_role_resolutions = set(payload.role_resolutions).difference(legacy_owner_heads)
+    if unexpected_role_resolutions:
+        raise HTTPException(
+            status_code=400,
+            detail="Role resolutions are only accepted for legacy Owner heads being removed",
+        )
     for member in members:
         if member.user_id in selected:
-            member.role = "Owner"
-        elif member.role.lower() == "owner":
-            member.role = "Employee"
+            member.is_project_head = True
+        else:
+            if member.user_id in legacy_owner_heads:
+                member.role = payload.role_resolutions[member.user_id]
+            member.is_project_head = False
     for user_id in sorted(selected - {member.user_id for member in members}):
-        db.add(ProjectMember(project_id=project_id, user_id=user_id, role="Owner"))
+        db.add(ProjectMember(project_id=project_id, user_id=user_id, role="Employee", is_project_head=True))
     try:
         db.commit()
     except IntegrityError as exc:
@@ -294,6 +312,7 @@ def add_project_member(
         project_id=project_id,
         user_id=payload.user_id,
         role=payload.role,
+        is_project_head=False,
     )
     db.add(member)
 
@@ -335,8 +354,8 @@ def update_project_member_role(
     ).with_for_update())
     if member is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project member not found")
-    if member.role.lower() == "owner":
-        raise HTTPException(status_code=400, detail="The project Owner role cannot be changed")
+    if member.is_project_head:
+        raise HTTPException(status_code=409, detail="Change this member's project head status before changing their project role")
 
     member.role = payload.role
     db.commit()
@@ -373,8 +392,8 @@ def remove_project_member(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Project member not found",
         )
-    if member.role.lower() == "owner":
-        raise HTTPException(status_code=400, detail="The project Owner cannot be removed")
+    if member.is_project_head:
+        raise HTTPException(status_code=409, detail="Change this member's project head status before removing them")
 
     assigned_tasks = db.scalar(
         select(TaskAssignment.task_id).where(

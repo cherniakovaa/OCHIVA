@@ -2,10 +2,12 @@
 from datetime import datetime
 
 from sqlalchemy import (
+    Boolean,
     DateTime,
     ForeignKey,
     String,
     UniqueConstraint,
+    false,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -44,6 +46,13 @@ class ProjectMember(Base):
         String(20),
         nullable=False,
         default="Employee",
+    )
+
+    is_project_head: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        server_default=false(),
+        nullable=False,
     )
 
     joined_at: Mapped[datetime] = mapped_column(
