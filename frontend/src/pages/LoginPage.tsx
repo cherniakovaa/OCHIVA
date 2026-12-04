@@ -60,7 +60,7 @@ export default function LoginPage() {
         invitationWorkspaceId = invitation.workspace_id
       }
       const user = await getCurrentUser(data.access_token)
-      navigate(user.onboarding_completed ? '/dashboard' : '/onboarding', {
+      navigate(user.onboarding_required && !user.onboarding_completed ? '/onboarding' : '/dashboard', {
         replace: true,
         state: invitationWorkspaceId ? { workspaceId: invitationWorkspaceId } : undefined,
       })

@@ -81,6 +81,11 @@ def registered_user(client: TestClient, db_session: Session, monkeypatch: pytest
         code = next(code for recipient, code in reversed(sent_verification_codes) if recipient == email)
         response = client.post("/api/auth/verify-email-code", json={"email": email, "code": code})
         assert response.status_code == 200
+        # Auxiliary accounts created by existing API tests represent legacy
+        # users unless a test explicitly opts into onboarding below.
+        verified_user = db_session.query(User).filter_by(email=email).one()
+        verified_user.onboarding_required = False
+        db_session.commit()
 
     payload = {
         "username": "auth_test_user",
@@ -93,5 +98,21 @@ def registered_user(client: TestClient, db_session: Session, monkeypatch: pytest
 
     db_session.expire_all()
     user = db_session.query(User).filter_by(email=payload["email"]).one()
+    # Existing tests that exercise the application API use this account as a
+    # legacy user: exempt without inventing a historical completion timestamp.
+    user.onboarding_required = False
+    db_session.commit()
+    db_session.refresh(user)
 
     return {"payload": payload, "user": user, "verify_account": verify_account}
+
+
+@pytest.fixture
+def onboarding_user(registered_user: dict, db_session: Session) -> dict:
+    """A newly registered, verified account still completing onboarding."""
+    user = registered_user["user"]
+    user.onboarding_required = True
+    user.onboarding_completed_at = None
+    db_session.commit()
+    db_session.refresh(user)
+    return registered_user

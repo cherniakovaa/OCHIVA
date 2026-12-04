@@ -33,8 +33,9 @@ def _payload(*, complete: bool = False) -> dict:
 
 
 def test_onboarding_draft_and_completion_persist_all_answers(
-    client: TestClient, registered_user: dict, db_session: Session
+    client: TestClient, onboarding_user: dict, db_session: Session
 ):
+    registered_user = onboarding_user
     token = _token(client, registered_user["payload"]["email"])
     headers = {"Authorization": f"Bearer {token}"}
     workspace_count = db_session.query(Workspace).count()
@@ -42,11 +43,13 @@ def test_onboarding_draft_and_completion_persist_all_answers(
     initial = client.get("/api/users/me/onboarding", headers=headers)
     assert initial.status_code == 200
     assert initial.json()["onboarding_completed"] is False
+    assert initial.json()["onboarding_required"] is True
     workspace_id = initial.json()["workspace"]["id"]
 
     saved = client.put("/api/users/me/onboarding", headers=headers, json=_payload())
     assert saved.status_code == 200
     assert saved.json()["onboarding_completed"] is False
+    assert saved.json()["onboarding_required"] is True
     assert saved.json()["workspace"] == {
         "id": workspace_id,
         "name": "Diploma Team",
@@ -68,8 +71,10 @@ def test_onboarding_draft_and_completion_persist_all_answers(
     )
     assert completed.status_code == 200
     assert completed.json()["onboarding_completed"] is True
+    assert completed.json()["onboarding_required"] is False
     db_session.refresh(registered_user["user"])
     assert registered_user["user"].onboarding_completed_at is not None
+    assert registered_user["user"].onboarding_required is False
     assert db_session.query(Workspace).count() == workspace_count
 
     profile = client.get("/api/users/me", headers=headers)
@@ -77,6 +82,7 @@ def test_onboarding_draft_and_completion_persist_all_answers(
     assert profile.json()["about_me"] == "QA engineer and student"
     assert profile.json()["onboarding_purposes"] == ["Project management", "Testing and bug tracking"]
     assert profile.json()["onboarding_completed"] is True
+    assert profile.json()["onboarding_required"] is False
 
     resumed_token = _token(client, registered_user["payload"]["email"])
     resumed = client.get(
@@ -88,8 +94,9 @@ def test_onboarding_draft_and_completion_persist_all_answers(
 
 
 def test_onboarding_requires_authentication_and_valid_choices(
-    client: TestClient, registered_user: dict, db_session: Session
+    client: TestClient, onboarding_user: dict, db_session: Session
 ):
+    registered_user = onboarding_user
     unauthenticated = client.get("/api/users/me/onboarding")
     assert unauthenticated.status_code == 401
     unauthenticated_update = client.put("/api/users/me/onboarding", json=_payload())
@@ -115,17 +122,25 @@ def test_unverified_account_cannot_read_or_save_onboarding(client: TestClient, d
     }
     assert client.post("/api/auth/register", json=account).status_code == 200
     user = db_session.query(User).filter_by(email=account["email"]).one()
+    user.onboarding_required = False
+    db_session.commit()
     headers = {"Authorization": f"Bearer {create_access_token(user.id)}"}
 
+    assert client.get("/api/users/me", headers=headers).status_code == 403
     assert client.get("/api/users/me/onboarding", headers=headers).status_code == 403
     assert client.put(
         "/api/users/me/onboarding", headers=headers, json=_payload()
     ).status_code == 403
+    assert client.post(
+        "/api/auth/login",
+        json={"identifier": account["email"], "password": account["password"]},
+    ).status_code == 403
 
 
 def test_onboarding_only_updates_the_authenticated_users_personal_workspace(
-    client: TestClient, registered_user: dict, db_session: Session
+    client: TestClient, onboarding_user: dict, db_session: Session
 ):
+    registered_user = onboarding_user
     second_account = {
         "username": "second_onboarding_user",
         "email": "second-onboarding@example.com",
@@ -196,11 +211,14 @@ def test_invited_user_onboarding_updates_only_their_personal_workspace(
         },
     )
     assert registration.status_code == 201
+    assert registration.json()["onboarding_required"] is True
     invited_token = registration.json()["access_token"]
     invited_headers = {"Authorization": f"Bearer {invited_token}"}
+    assert client.get("/api/users/me/workspaces", headers=invited_headers).status_code == 403
 
     initial = client.get("/api/users/me/onboarding", headers=invited_headers)
     assert initial.status_code == 200
+    assert initial.json()["onboarding_required"] is True
     personal_workspace_id = initial.json()["workspace"]["id"]
     assert personal_workspace_id != invited_workspace.id
 
@@ -210,6 +228,7 @@ def test_invited_user_onboarding_updates_only_their_personal_workspace(
         json=_payload(),
     )
     assert saved.status_code == 200
+    assert saved.json()["onboarding_required"] is True
     assert saved.json()["workspace"]["id"] == personal_workspace_id
     assert saved.json()["workspace"]["name"] == "Diploma Team"
 
@@ -224,10 +243,11 @@ def test_invited_user_onboarding_updates_only_their_personal_workspace(
 
 def test_failed_onboarding_commit_rolls_back_without_marking_complete(
     client: TestClient,
-    registered_user: dict,
+    onboarding_user: dict,
     db_session: Session,
     monkeypatch: pytest.MonkeyPatch,
 ):
+    registered_user = onboarding_user
     token = _token(client, registered_user["payload"]["email"])
     original_commit = db_session.commit
 
@@ -249,6 +269,7 @@ def test_failed_onboarding_commit_rolls_back_without_marking_complete(
     workspace = db_session.query(Workspace).filter_by(created_by=user.id).one()
     assert user.first_name == registered_user["payload"].get("first_name")
     assert user.onboarding_completed_at is None
+    assert user.onboarding_required is True
     assert workspace.name == f"{user.username}'s Workspace"
 
 
@@ -267,3 +288,92 @@ def test_existing_completed_users_are_not_reset_by_draft_saves(
     )
     assert response.status_code == 200
     assert response.json()["onboarding_completed"] is True
+    assert response.json()["onboarding_required"] is False
+    db_session.refresh(user)
+    assert user.onboarding_completed_at is not None
+
+
+def test_legacy_verified_user_keeps_dashboard_access_without_false_completion(
+    client: TestClient, registered_user: dict, db_session: Session
+):
+    user = registered_user["user"]
+    assert user.onboarding_required is False
+    assert user.onboarding_completed_at is None
+    token = _token(client, registered_user["payload"]["email"])
+    headers = {"Authorization": f"Bearer {token}"}
+
+    me = client.get("/api/users/me", headers=headers)
+    assert me.status_code == 200
+    assert me.json()["onboarding_required"] is False
+    assert me.json()["onboarding_completed"] is False
+    assert client.get("/api/users/me/workspaces", headers=headers).status_code == 200
+    db_session.refresh(user)
+    assert user.onboarding_completed_at is None
+
+
+def test_new_registration_requires_onboarding_until_backend_completion(
+    client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
+):
+    codes: list[str] = []
+    monkeypatch.setattr(
+        "app.api.auth.send_account_verification",
+        lambda *, recipient, code, expires_minutes: codes.append(code),
+    )
+    account = {
+        "username": "new_onboarding_account",
+        "email": "new-onboarding@example.com",
+        "password": "ValidPass1!",
+    }
+    assert client.post("/api/auth/register", json=account).status_code == 200
+    user = db_session.query(User).filter_by(email=account["email"]).one()
+    assert user.onboarding_required is True
+    assert user.onboarding_completed_at is None
+    verified = client.post(
+        "/api/auth/verify-email-code",
+        json={"email": account["email"], "code": codes[-1]},
+    )
+    assert verified.status_code == 200
+    headers = {"Authorization": f"Bearer {verified.json()['access_token']}"}
+    me = client.get("/api/users/me", headers=headers)
+    assert me.status_code == 200
+    assert me.json()["onboarding_required"] is True
+    assert client.get("/api/users/me/workspaces", headers=headers).status_code == 403
+
+    draft = client.put(
+        "/api/users/me/onboarding", headers=headers, json=_payload()
+    )
+    assert draft.status_code == 200
+    assert draft.json()["onboarding_required"] is True
+    assert client.get("/api/users/me/workspaces", headers=headers).status_code == 403
+
+    completed = client.put(
+        "/api/users/me/onboarding",
+        headers=headers,
+        json=_payload(complete=True),
+    )
+    assert completed.status_code == 200
+    assert completed.json()["onboarding_required"] is False
+    assert client.get("/api/users/me/workspaces", headers=headers).status_code == 200
+    db_session.refresh(user)
+    assert user.onboarding_required is False
+    assert user.onboarding_completed_at is not None
+
+
+def test_incomplete_user_cannot_bypass_onboarding_through_api_state(
+    client: TestClient, onboarding_user: dict
+):
+    token = _token(client, onboarding_user["payload"]["email"])
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # The profile API remains available for the frontend gate, but protected
+    # application data is decided from the persisted server-side flag.
+    assert client.get("/api/users/me", headers=headers).json()["onboarding_required"] is True
+    assert client.get("/api/users/me/workspaces", headers=headers).status_code == 403
+    # Extra client fields cannot turn the server-side requirement off.
+    profile = client.patch(
+        "/api/users/me",
+        headers=headers,
+        json={"first_name": "Alicia", "last_name": "Example", "onboarding_required": False},
+    )
+    assert profile.status_code == 403
+    assert client.get("/api/users/me/workspaces", headers=headers).status_code == 403

@@ -160,7 +160,7 @@ export default function OnboardingPage() {
 
     getMyOnboarding(token, controller.signal).then((data) => {
       if (controller.signal.aborted) return
-      if (data.onboarding_completed) {
+      if (!data.onboarding_required || data.onboarding_completed) {
         navigate('/dashboard', {
           replace: true,
           state: invitationWorkspaceId ? { workspaceId: invitationWorkspaceId } : undefined,

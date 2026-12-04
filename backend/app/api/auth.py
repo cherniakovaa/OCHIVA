@@ -77,6 +77,7 @@ def register(user_data: UserCreate, db: Session = Depends(get_db)):
         last_name=user_data.last_name,
         password_hash=hash_password(user_data.password),
         email_verification_required=True,
+        onboarding_required=True,
     )
 
     try:
@@ -233,6 +234,7 @@ def register_with_invitation(
         # The invitation link is single-use, expires, and is bound to this
         # exact recipient email, so it proves ownership of that address.
         email_verified_at=datetime.utcnow(),
+        onboarding_required=True,
     )
     try:
         db.add(user)

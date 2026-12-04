@@ -8,7 +8,7 @@ from datetime import datetime
 import logging
 import smtplib
 
-from app.api.dependencies import get_current_user
+from app.api.dependencies import get_authenticated_user, get_current_user
 from app.core.avatar_storage import MAX_AVATAR_BYTES, InvalidAvatar, delete_avatar_file, resolve_avatar_file, save_avatar
 from app.core.config import settings
 from app.core.email import EmailNotConfiguredError, send_email_change_confirmation
@@ -208,7 +208,7 @@ def confirm_email_change(
 
 @router.get("/me", response_model=UserResponse)
 def get_me(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_authenticated_user),
 ):
     return current_user
 
@@ -238,13 +238,14 @@ def _onboarding_response(user: User, workspace: Workspace) -> UserOnboardingResp
         purposes=user.onboarding_purposes or [],
         avatar_url=user.avatar_url,
         onboarding_completed=user.onboarding_completed,
+        onboarding_required=user.onboarding_required,
         workspace=workspace,
     )
 
 
 @router.get("/me/onboarding", response_model=UserOnboardingResponse)
 def get_my_onboarding(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_authenticated_user),
     db: Session = Depends(get_db),
 ):
     workspace = _get_personal_workspace(db, current_user.id)
@@ -254,7 +255,7 @@ def get_my_onboarding(
 @router.put("/me/onboarding", response_model=UserOnboardingResponse)
 def save_my_onboarding(
     payload: UserOnboardingUpdate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_authenticated_user),
     db: Session = Depends(get_db),
 ):
     workspace = _get_personal_workspace(db, current_user.id)
@@ -267,8 +268,10 @@ def save_my_onboarding(
     workspace.team_size = payload.team_size
     workspace.workspace_type = payload.workspace_type
     workspace.description = payload.workspace_description
-    if payload.complete and current_user.onboarding_completed_at is None:
-        current_user.onboarding_completed_at = datetime.utcnow()
+    if payload.complete:
+        if current_user.onboarding_completed_at is None:
+            current_user.onboarding_completed_at = datetime.utcnow()
+        current_user.onboarding_required = False
 
     try:
         db.commit()
@@ -283,7 +286,7 @@ def save_my_onboarding(
 
 
 @router.get("/me/avatar")
-def get_my_avatar(current_user: User = Depends(get_current_user)):
+def get_my_avatar(current_user: User = Depends(get_authenticated_user)):
     return avatar_file_response(current_user.avatar_path)
 
 
@@ -306,7 +309,7 @@ def avatar_file_response(avatar_path: str | None) -> FileResponse:
 @router.post("/me/avatar", response_model=UserResponse)
 async def upload_my_avatar(
     file: UploadFile = File(...),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_authenticated_user),
     db: Session = Depends(get_db),
 ):
     if file.size is not None and file.size > MAX_AVATAR_BYTES:
@@ -336,7 +339,7 @@ async def upload_my_avatar(
 
 @router.delete("/me/avatar", response_model=UserResponse)
 def delete_my_avatar(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_authenticated_user),
     db: Session = Depends(get_db),
 ):
     old_path = current_user.avatar_path

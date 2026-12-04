@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import ochivaLogo from '../assets/ochiva-logo.png'
-import { resendAccountVerification, verifyAccountEmail } from '../api/users'
+import { getCurrentUser, resendAccountVerification, verifyAccountEmail } from '../api/users'
 import ResendCodeControl from '../components/ResendCodeControl'
 
 export default function EmailVerificationPage({ legacyChange = false }: { legacyChange?: boolean }) {
@@ -26,7 +26,8 @@ export default function EmailVerificationPage({ legacyChange = false }: { legacy
     try {
       const { access_token } = await verifyAccountEmail(email, code)
       localStorage.setItem('access_token', access_token)
-      navigate('/onboarding', { replace: true })
+      const user = await getCurrentUser(access_token)
+      navigate(user.onboarding_required && !user.onboarding_completed ? '/onboarding' : '/dashboard', { replace: true })
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not verify this code.')
     } finally { setBusy(false) }

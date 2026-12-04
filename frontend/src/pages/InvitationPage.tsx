@@ -30,7 +30,7 @@ export default function InvitationPage() {
           await acceptInvitation(token, accessToken)
           const user = await getCurrentUser(accessToken)
           if (!cancelled) {
-            setContinueToOnboarding(!user.onboarding_completed)
+            setContinueToOnboarding(user.onboarding_required && !user.onboarding_completed)
             setMessage('Invitation accepted. You are now a member of this Workspace.')
           }
         } catch (requestError) {
@@ -50,7 +50,10 @@ export default function InvitationPage() {
     try {
       const account = await registerWithInvitation({ username, first_name: firstName, last_name: lastName, email: invitation.email, password, token })
       localStorage.setItem('access_token', account.access_token)
-      navigate('/onboarding', { replace: true, state: { workspaceId: invitation.workspace_id } })
+      navigate(account.onboarding_required && !account.onboarding_completed ? '/onboarding' : '/dashboard', {
+        replace: true,
+        state: { workspaceId: invitation.workspace_id },
+      })
     } catch (requestError) {
       setError(requestError instanceof ApiError ? requestError.message : 'Could not complete registration.')
     } finally { setBusy(false) }

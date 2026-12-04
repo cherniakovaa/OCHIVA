@@ -11,6 +11,7 @@ export interface ApiUser {
   about_me?: string | null
   onboarding_purposes?: string[] | null
   onboarding_completed?: boolean
+  onboarding_required: boolean
 }
 
 export interface ApiWorkspace {
@@ -41,6 +42,7 @@ export interface ApiOnboarding {
   purposes: string[]
   avatar_url: string | null
   onboarding_completed: boolean
+  onboarding_required: boolean
   workspace: ApiOnboardingWorkspace
 }
 

@@ -70,6 +70,7 @@ class UserResponse(BaseModel):
     about_me: str | None = None
     onboarding_purposes: list[str] | None = None
     onboarding_completed: bool = False
+    onboarding_required: bool
 
 
 class UserProfileUpdate(BaseModel):
@@ -111,6 +112,7 @@ class UserOnboardingResponse(BaseModel):
     purposes: list[str] = Field(default_factory=list)
     avatar_url: str | None = None
     onboarding_completed: bool
+    onboarding_required: bool
     workspace: OnboardingWorkspaceResponse
 
 
