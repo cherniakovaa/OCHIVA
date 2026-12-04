@@ -251,11 +251,8 @@ textarea { border-radius: var(--control-radius-multiline); }
 .button-outline { border-color: rgba(255,255,255,.17); color: var(--ink); background: var(--surface); }
 .button-outline:hover { border-color: var(--accent); background: var(--surface-raised); }
 .onboarding-back { min-width: 112px; }
-.onboarding-next { min-width: 132px; }
+.onboarding-next { min-width: 132px; margin-inline-start: auto; }
 .onboarding-next:disabled { cursor: not-allowed; opacity: .45; transform: none; box-shadow: none; }
-.onboarding-complete { text-align: center; }
-.onboarding-check { width: 48px; height: 48px; display: grid; place-items: center; margin: 0 auto 18px; border: 1px solid var(--card-border); border-radius: 50%; color: var(--accent); background: rgba(255, 215, 166, .08); box-shadow: var(--card-shadow); font-size: 23px; }
-.onboarding-home { margin-top: 8px; }
 
 @media (max-width: 1050px) {
   .hero-inner { max-width: 850px; min-height: 0; padding-top: 68px; padding-bottom: 66px; grid-template-columns: 1fr; gap: 42px; }

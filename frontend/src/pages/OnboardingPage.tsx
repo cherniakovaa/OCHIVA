@@ -1,6 +1,7 @@
 import { type ChangeEvent, type FormEvent, useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link, Navigate, useNavigate } from 'react-router'
 import ochivaLogo from '../assets/ochiva-logo.png'
+import { getCurrentUser } from '../api/users'
 
 type StepId =
   | 'identity'
@@ -128,10 +129,11 @@ const initialAnswers: Answers = {
 
 export default function OnboardingPage() {
   const navigate = useNavigate()
+  const token = localStorage.getItem('access_token')
   const [answers, setAnswers] = useState<Answers>(initialAnswers)
   const [stepIndex, setStepIndex] = useState(0)
   const [photoPreview, setPhotoPreview] = useState('')
-  const [isFinished, setIsFinished] = useState(false)
+  const [profileStatus, setProfileStatus] = useState<'loading' | 'loaded' | 'error'>('loading')
 
   const currentStep = steps[stepIndex]
   const answered = hasAnswer(currentStep.id, answers)
@@ -139,9 +141,28 @@ export default function OnboardingPage() {
   const isLastStep = stepIndex === steps.length - 1
   const progress = ((stepIndex + 1) / steps.length) * 100
   const actionLabel = isLastStep
-    ? answered ? 'Finish' : 'Skip'
+    ? 'Finish'
     : isRequired || answered ? 'Next' : 'Skip'
   const canContinue = !isRequired || answered
+
+  useEffect(() => {
+    if (!token) return
+    const controller = new AbortController()
+
+    getCurrentUser(token, controller.signal).then((user) => {
+      if (controller.signal.aborted) return
+      setAnswers((current) => ({
+        ...current,
+        firstName: user.first_name ?? '',
+        lastName: user.last_name ?? '',
+      }))
+      setProfileStatus('loaded')
+    }).catch(() => {
+      if (!controller.signal.aborted) setProfileStatus('error')
+    })
+
+    return () => controller.abort()
+  }, [token])
 
   useEffect(() => {
     if (!answers.photo) {
@@ -176,21 +197,14 @@ export default function OnboardingPage() {
     if (!canContinue) return
 
     if (isLastStep) {
-      setIsFinished(true)
+      navigate('/dashboard', { replace: true, state: { workspaceName: answers.workspaceName.trim() } })
       return
     }
 
     setStepIndex((current) => current + 1)
   }
 
-  function handleBack() {
-    if (stepIndex === 0) {
-      navigate('/register')
-      return
-    }
-
-    setStepIndex((current) => current - 1)
-  }
+  if (!token) return <Navigate to="/login" replace />
 
   return (
     <main className="auth-page onboarding-page">
@@ -200,201 +214,190 @@ export default function OnboardingPage() {
         </Link>
       </div>
 
-      {isFinished ? (
-        <section className="auth-card onboarding-card onboarding-complete" aria-labelledby="onboarding-done-title">
-          <span className="onboarding-check" aria-hidden="true">✓</span>
+      <section className="auth-card onboarding-card" aria-labelledby="onboarding-question">
+        <div className="onboarding-progress-labels">
           <span className="eyebrow">ACCOUNT SETUP</span>
-          <h1 id="onboarding-done-title">You’re all set!</h1>
-          <p className="auth-intro">
-            Your “{answers.workspaceName.trim()}” workspace is ready to go.
-          </p>
-          <button
-            className="button button-primary onboarding-home"
-            onClick={() => navigate('/dashboard', { state: { workspaceName: answers.workspaceName.trim() } })}
-          >
-            Open your dashboard
-          </button>
-        </section>
-      ) : (
-        <section className="auth-card onboarding-card" aria-labelledby="onboarding-question">
-          <div className="onboarding-progress-labels">
-            <span className="eyebrow">ACCOUNT SETUP</span>
-            <span className="onboarding-step-count">{stepIndex + 1} / {steps.length}</span>
-          </div>
-          <div
-            className="onboarding-progress"
-            role="progressbar"
-            aria-label="Account setup progress"
-            aria-valuemin={1}
-            aria-valuemax={steps.length}
-            aria-valuenow={stepIndex + 1}
-          >
-            <span style={{ width: `${progress}%` }} />
-          </div>
+          <span className="onboarding-step-count">{stepIndex + 1} / {steps.length}</span>
+        </div>
+        <div
+          className="onboarding-progress"
+          role="progressbar"
+          aria-label="Account setup progress"
+          aria-valuemin={1}
+          aria-valuemax={steps.length}
+          aria-valuenow={stepIndex + 1}
+        >
+          <span style={{ width: `${progress}%` }} />
+        </div>
 
-          <span className="onboarding-section">{currentStep.section}</span>
-          <h1 id="onboarding-question">{currentStep.question}</h1>
-          <p className="auth-intro">{currentStep.help}</p>
+        <span className="onboarding-section">{currentStep.section}</span>
+        <h1 id="onboarding-question">{currentStep.question}</h1>
+        <p className="auth-intro">{currentStep.help}</p>
 
-          <form className="auth-form onboarding-form" onSubmit={handleContinue}>
-            {currentStep.id === 'identity' && (
-              <div className="onboarding-name-fields">
-                <div className="onboarding-field">
-                  <label htmlFor="profile-first-name">First name</label>
-                  <input
-                    id="profile-first-name"
-                    autoComplete="given-name"
-                    value={answers.firstName}
-                    onChange={(event) => updateAnswer('firstName', event.currentTarget.value)}
-                    placeholder="Your first name"
-                    required
-                  />
-                </div>
-                <div className="onboarding-field">
-                  <label htmlFor="profile-last-name">Last name</label>
-                  <input
-                    id="profile-last-name"
-                    autoComplete="family-name"
-                    value={answers.lastName}
-                    onChange={(event) => updateAnswer('lastName', event.currentTarget.value)}
-                    placeholder="Your last name"
-                    required
-                  />
-                </div>
-              </div>
-            )}
-
-            {currentStep.id === 'photo' && (
-              <div className="onboarding-photo-field">
-                {photoPreview ? (
-                  <img className="onboarding-avatar-preview" src={photoPreview} alt="Profile photo preview" />
-                ) : (
-                  <span className="onboarding-avatar-placeholder" aria-hidden="true">O</span>
-                )}
-                <label className="button button-outline onboarding-upload">
-                  Choose a photo
-                  <input type="file" accept="image/*" onChange={handlePhotoChange} />
-                </label>
-                {answers.photo && (
-                  <button className="onboarding-clear-photo" type="button" onClick={() => updateAnswer('photo', null)}>
-                    Remove photo
-                  </button>
-                )}
-              </div>
-            )}
-
-            {currentStep.id === 'about' && (
+        <form className="auth-form onboarding-form" onSubmit={handleContinue}>
+          {currentStep.id === 'identity' && profileStatus === 'loading' && <p role="status">Loading your profile…</p>}
+          {currentStep.id === 'identity' && profileStatus === 'error' && <p className="auth-error" role="alert">Could not load your profile. Enter your name to continue.</p>}
+          {currentStep.id === 'identity' && (
+            <div className="onboarding-name-fields">
               <div className="onboarding-field">
-                <label htmlFor="profile-about">About you</label>
-                <textarea
-                  id="profile-about"
-                  rows={5}
-                  maxLength={300}
-                  value={answers.about}
-                  onChange={(event) => updateAnswer('about', event.currentTarget.value)}
-                  placeholder="A few words about you..."
-                />
-                <span className="onboarding-character-count">{answers.about.length} / 300</span>
-              </div>
-            )}
-
-            {currentStep.id === 'purposes' && (
-              <div className="onboarding-options onboarding-options-multiple">
-                {purposes.map((purpose) => (
-                  <button
-                    className={`onboarding-option${answers.purposes.includes(purpose) ? ' is-selected' : ''}`}
-                    key={purpose}
-                    type="button"
-                    aria-pressed={answers.purposes.includes(purpose)}
-                    onClick={() => togglePurpose(purpose)}
-                  >
-                    <span className="onboarding-option-mark" aria-hidden="true">
-                      {answers.purposes.includes(purpose) ? '✓' : '+'}
-                    </span>
-                    {purpose}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {currentStep.id === 'teamType' && (
-              <div className="onboarding-options">
-                {teamTypes.map((teamType) => (
-                  <ChoiceButton
-                    key={teamType}
-                    label={teamType}
-                    selected={answers.teamType === teamType}
-                    onClick={() => updateAnswer('teamType', teamType)}
-                  />
-                ))}
-              </div>
-            )}
-
-            {currentStep.id === 'teamSize' && (
-              <div className="onboarding-options onboarding-options-compact">
-                {teamSizes.map((teamSize) => (
-                  <ChoiceButton
-                    key={teamSize}
-                    label={teamSize}
-                    selected={answers.teamSize === teamSize}
-                    onClick={() => updateAnswer('teamSize', teamSize)}
-                  />
-                ))}
-              </div>
-            )}
-
-            {currentStep.id === 'workspaceName' && (
-              <div className="onboarding-field">
-                <label htmlFor="workspace-name">Workspace name</label>
+                <label htmlFor="profile-first-name">First name</label>
                 <input
-                  id="workspace-name"
-                  value={answers.workspaceName}
-                  onChange={(event) => updateAnswer('workspaceName', event.currentTarget.value)}
-                  placeholder="For example, OCHIVA Team"
+                  id="profile-first-name"
+                  autoComplete="given-name"
+                  value={answers.firstName}
+                  onChange={(event) => updateAnswer('firstName', event.currentTarget.value)}
+                  placeholder="Your first name"
+                  disabled={profileStatus === 'loading'}
                   required
                 />
               </div>
-            )}
-
-            {currentStep.id === 'workspaceType' && (
-              <div className="onboarding-options">
-                {workspaceTypes.map((workspaceType) => (
-                  <ChoiceButton
-                    key={workspaceType}
-                    label={workspaceType}
-                    selected={answers.workspaceType === workspaceType}
-                    onClick={() => updateAnswer('workspaceType', workspaceType)}
-                  />
-                ))}
-              </div>
-            )}
-
-            {currentStep.id === 'workspaceDescription' && (
               <div className="onboarding-field">
-                <label htmlFor="workspace-description">Description</label>
-                <textarea
-                  id="workspace-description"
-                  rows={4}
-                  maxLength={300}
-                  value={answers.workspaceDescription}
-                  onChange={(event) => updateAnswer('workspaceDescription', event.currentTarget.value)}
-                  placeholder="What will your workspace be used for?"
+                <label htmlFor="profile-last-name">Last name</label>
+                <input
+                  id="profile-last-name"
+                  autoComplete="family-name"
+                  value={answers.lastName}
+                  onChange={(event) => updateAnswer('lastName', event.currentTarget.value)}
+                  placeholder="Your last name"
+                  disabled={profileStatus === 'loading'}
+                  required
                 />
-                <span className="onboarding-character-count">{answers.workspaceDescription.length} / 300</span>
               </div>
-            )}
+            </div>
+          )}
 
-            <div className="onboarding-actions">
-              <button className="button button-outline onboarding-back" type="button" onClick={handleBack}>
+          {currentStep.id === 'photo' && (
+            <div className="onboarding-photo-field">
+              {photoPreview ? (
+                <img className="onboarding-avatar-preview" src={photoPreview} alt="Profile photo preview" />
+              ) : (
+                <span className="onboarding-avatar-placeholder" aria-hidden="true">O</span>
+              )}
+              <label className="button button-outline onboarding-upload">
+                Choose a photo
+                <input type="file" accept="image/*" onChange={handlePhotoChange} />
+              </label>
+              {answers.photo && (
+                <button className="onboarding-clear-photo" type="button" onClick={() => updateAnswer('photo', null)}>
+                  Remove photo
+                </button>
+              )}
+            </div>
+          )}
+
+          {currentStep.id === 'about' && (
+            <div className="onboarding-field">
+              <label htmlFor="profile-about">About you</label>
+              <textarea
+                id="profile-about"
+                rows={5}
+                maxLength={300}
+                value={answers.about}
+                onChange={(event) => updateAnswer('about', event.currentTarget.value)}
+                placeholder="A few words about you..."
+              />
+              <span className="onboarding-character-count">{answers.about.length} / 300</span>
+            </div>
+          )}
+
+          {currentStep.id === 'purposes' && (
+            <div className="onboarding-options onboarding-options-multiple">
+              {purposes.map((purpose) => (
+                <button
+                  className={`onboarding-option${answers.purposes.includes(purpose) ? ' is-selected' : ''}`}
+                  key={purpose}
+                  type="button"
+                  aria-pressed={answers.purposes.includes(purpose)}
+                  onClick={() => togglePurpose(purpose)}
+                >
+                  <span className="onboarding-option-mark" aria-hidden="true">
+                    {answers.purposes.includes(purpose) ? '✓' : '+'}
+                  </span>
+                  {purpose}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {currentStep.id === 'teamType' && (
+            <div className="onboarding-options">
+              {teamTypes.map((teamType) => (
+                <ChoiceButton
+                  key={teamType}
+                  label={teamType}
+                  selected={answers.teamType === teamType}
+                  onClick={() => updateAnswer('teamType', teamType)}
+                />
+              ))}
+            </div>
+          )}
+
+          {currentStep.id === 'teamSize' && (
+            <div className="onboarding-options onboarding-options-compact">
+              {teamSizes.map((teamSize) => (
+                <ChoiceButton
+                  key={teamSize}
+                  label={teamSize}
+                  selected={answers.teamSize === teamSize}
+                  onClick={() => updateAnswer('teamSize', teamSize)}
+                />
+              ))}
+            </div>
+          )}
+
+          {currentStep.id === 'workspaceName' && (
+            <div className="onboarding-field">
+              <label htmlFor="workspace-name">Workspace name</label>
+              <input
+                id="workspace-name"
+                value={answers.workspaceName}
+                onChange={(event) => updateAnswer('workspaceName', event.currentTarget.value)}
+                placeholder="For example, OCHIVA Team"
+                required
+              />
+            </div>
+          )}
+
+          {currentStep.id === 'workspaceType' && (
+            <div className="onboarding-options">
+              {workspaceTypes.map((workspaceType) => (
+                <ChoiceButton
+                  key={workspaceType}
+                  label={workspaceType}
+                  selected={answers.workspaceType === workspaceType}
+                  onClick={() => updateAnswer('workspaceType', workspaceType)}
+                />
+              ))}
+            </div>
+          )}
+
+          {currentStep.id === 'workspaceDescription' && (
+            <div className="onboarding-field">
+              <label htmlFor="workspace-description">Description</label>
+              <textarea
+                id="workspace-description"
+                rows={4}
+                maxLength={300}
+                value={answers.workspaceDescription}
+                onChange={(event) => updateAnswer('workspaceDescription', event.currentTarget.value)}
+                placeholder="What will your workspace be used for?"
+              />
+              <span className="onboarding-character-count">{answers.workspaceDescription.length} / 300</span>
+            </div>
+          )}
+
+          <div className="onboarding-actions">
+            {stepIndex > 0 && (
+              <button className="button button-outline onboarding-back" type="button" onClick={() => setStepIndex((current) => current - 1)}>
                 Back
               </button>
-              <button className="button button-primary onboarding-next" type="submit" disabled={!canContinue}>
-                {actionLabel}
-              </button>
-            </div>
-          </form>
-        </section>
-      )}
+            )}
+            <button className="button button-primary onboarding-next" type="submit" disabled={!canContinue}>
+              {actionLabel}
+            </button>
+          </div>
+        </form>
+      </section>
     </main>
   )
 }

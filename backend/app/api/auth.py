@@ -24,6 +24,7 @@ from app.models.workspace import Workspace
 from app.models.workspace_member import WorkspaceMember
 from app.api.workspace_users import _get_invitation
 from app.schemas.user import (
+    AccountVerificationResponse,
     InvitationRegistrationResponse,
     LoginRequest,
     TokenResponse,
@@ -122,7 +123,7 @@ def register(user_data: UserCreate, db: Session = Depends(get_db)):
     )
 
 
-@router.post("/verify-email-code")
+@router.post("/verify-email-code", response_model=AccountVerificationResponse)
 def verify_email(payload: EmailCodeRequest, db: Session = Depends(get_db)):
     email = str(payload.email).strip().lower()
     user = db.scalar(select(User).where(func.lower(User.email) == email))
@@ -131,10 +132,17 @@ def verify_email(payload: EmailCodeRequest, db: Session = Depends(get_db)):
     record = check_email_code(
         db, user_id=user.id, purpose=TOKEN_PURPOSE_VERIFY, code=payload.code
     )
-    record.used_at = datetime.utcnow()
-    user.email_verified_at = datetime.utcnow()
+    verified_at = datetime.utcnow()
+    record.used_at = verified_at
+    user.email_verified_at = verified_at
+    user.last_login_at = verified_at
+    access_token = create_access_token(user.id)
     db.commit()
-    return {"message": "Email address verified"}
+    return AccountVerificationResponse(
+        access_token=access_token,
+        token_type="bearer",
+        message="Email address verified",
+    )
 
 
 @router.post("/resend-verification", status_code=202)

@@ -143,7 +143,7 @@ export function registerAccount(payload: { first_name: string; last_name: string
 }
 
 export function verifyAccountEmail(email: string, code: string) {
-  return request<{ message: string }>('/api/auth/verify-email-code', undefined, {
+  return request<{ message: string; access_token: string; token_type: string }>('/api/auth/verify-email-code', undefined, {
     method: 'POST', body: JSON.stringify({ email, code }),
   })
 }
