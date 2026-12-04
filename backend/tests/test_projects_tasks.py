@@ -1,4 +1,5 @@
 import unittest
+from datetime import date
 from unittest.mock import MagicMock, patch
 
 from fastapi import HTTPException
@@ -6,7 +7,7 @@ from pydantic import ValidationError
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from app.api import projects, tasks, workspace_users
+from app.api import projects, tasks, testing_queue, workspace_users
 from app.db.base import Base
 from app.models.project import Project
 from app.models.project_member import ProjectMember
@@ -362,8 +363,10 @@ class ProjectProgressTests(unittest.TestCase):
             self.assertEqual((updated.status, updated.progress), ("On hold", 67))
             tasks.delete_task(1, done.id, user, db)
             self.assertEqual(projects.read_project(1, user, db).progress, 50)
-            tasks.update_task(1, testing.id, TaskUpdate(status="Needs Fixes"), user, db)
-            self.assertEqual(projects.read_project(1, user, db).progress, 0)
+            with self.assertRaises(HTTPException) as needs_fixes:
+                tasks.update_task(1, testing.id, TaskUpdate(status="Needs Fixes"), user, db)
+            self.assertEqual(needs_fixes.exception.status_code, 409)
+            self.assertEqual(projects.read_project(1, user, db).progress, 50)
 
 
 class TaskPermissionTests(unittest.TestCase):
@@ -433,7 +436,7 @@ class TaskPermissionTests(unittest.TestCase):
 
     def test_update_task_is_scoped_to_project_and_revalidates_assignee(self):
         task = Task(id=5, project_id=15, title="Old", status="New", priority="Medium", created_by=4)
-        self.db.scalar.return_value = task
+        self.db.scalar.side_effect = [task, None]
         with patch.object(tasks, "get_authorized_project") as access, patch.object(
             tasks, "validate_assignee"
         ) as assignee_check:
@@ -455,7 +458,7 @@ class TaskPermissionTests(unittest.TestCase):
     def test_update_task_replaces_assignees_without_duplicates(self):
         task = Task(id=5, project_id=15, title="Review", status="New", priority="Medium", created_by=4)
         task.set_assignees([6])
-        self.db.scalar.return_value = task
+        self.db.scalar.side_effect = [task, None] * 3
         with patch.object(tasks, "get_authorized_project"), patch.object(tasks, "validate_assignee") as check:
             updated = tasks.update_task(15, 5, TaskUpdate(assignee_ids=[8, 6, 8]), self.user, self.db)
             self.assertEqual(updated.assignee_ids, [6, 8])
@@ -477,6 +480,80 @@ class TaskPermissionTests(unittest.TestCase):
         self.assertEqual(raised.exception.status_code, 400)
         self.assertEqual(task.assignee_ids, [6])
         self.db.commit.assert_not_called()
+
+
+class TesterAssignmentTests(unittest.TestCase):
+    def setUp(self):
+        engine = create_engine("sqlite+pysqlite://")
+        self.addCleanup(engine.dispose)
+        Base.metadata.create_all(engine)
+        self.db = Session(engine)
+        self.addCleanup(self.db.close)
+        self.users = {
+            role: User(id=index, username=role, email=f"{role}@example.test", password_hash="fixture")
+            for index, role in enumerate(("owner", "head", "pm", "admin", "employee", "tester", "outside"), 1)
+        }
+        self.db.add_all(self.users.values())
+        self.db.add_all([
+            Workspace(id=1, name="Workspace", created_by=1),
+            Project(id=1, name="Visible", workspace_id=1, created_by=1),
+            Project(id=2, name="Hidden", workspace_id=1, created_by=1),
+        ])
+        for role, user in self.users.items():
+            self.db.add(WorkspaceMember(workspace_id=1, user_id=user.id, role="Admin" if role == "admin" else "Member"))
+            if role != "outside":
+                self.db.add(ProjectMember(
+                    project_id=1, user_id=user.id,
+                    role={"owner": "Owner", "pm": "PM", "tester": "Tester"}.get(role, "Employee"),
+                    is_project_head=role == "head",
+                ))
+        self.db.commit()
+
+    def test_assignment_permissions_and_existing_assignees(self):
+        task = tasks.create_task(1, TaskCreate(title="Test me", assignee_ids=[4, 5], tester_id=6), self.users["head"], self.db)
+        for role in ("owner", "head", "pm", "admin"):
+            with self.subTest(role=role):
+                tasks.update_task(1, task.id, TaskUpdate(tester_id=None), self.users[role], self.db)
+                updated = tasks.update_task(1, task.id, TaskUpdate(tester_id=6), self.users[role], self.db)
+                self.assertEqual((updated.tester_id, updated.assignee_ids), (6, [4, 5]))
+        for role, tester_id, expected in (("employee", 6, 403), ("tester", 6, 403), ("pm", 7, 422)):
+            with self.subTest(role=role, tester_id=tester_id), self.assertRaises(HTTPException) as raised:
+                tasks.update_task(1, task.id, TaskUpdate(tester_id=tester_id), self.users[role], self.db)
+            self.assertEqual(raised.exception.status_code, expected)
+        with self.assertRaises(HTTPException) as raised:
+            tasks.update_task(1, task.id, TaskUpdate(priority="High"), self.users["tester"], self.db)
+        self.assertEqual(raised.exception.status_code, 403)
+        with self.assertRaises(ValidationError):
+            TaskCreate(title="Invalid task", status="Needs Fixes")
+
+    def test_queue_filters_pages_and_checks_current_access(self):
+        self.db.add_all([
+            Task(project_id=1, title="Login 100%", created_by=1, tester_id=6, status="In Testing", priority="High"),
+            Task(project_id=1, title="Login due later", created_by=1, tester_id=6, status="In Testing", priority="High", due_date=date(2026, 12, 12)),
+            Task(project_id=1, title="Login due sooner", created_by=1, tester_id=6, status="In Testing", priority="High", due_date=date(2026, 12, 5)),
+            Task(project_id=1, title="Login low", created_by=1, tester_id=6, status="In Testing", priority="Low"),
+            Task(project_id=1, title="Login new", created_by=1, tester_id=6),
+            Task(project_id=2, title="Login private", created_by=1, tester_id=6),
+            Task(project_id=1, title="Unassigned", created_by=1),
+        ])
+        self.db.commit()
+
+        def queue(**filters):
+            return testing_queue.list_testing_queue(self.users["tester"], self.db, **filters)
+
+        first_page = queue(limit=1)
+        self.assertEqual(first_page.total, 5)
+        self.assertEqual([task.title for task in first_page.tasks], ["Login due sooner"])
+        self.assertEqual(
+            [task.title for task in queue(limit=3, offset=1).tasks],
+            ["Login due later", "Login 100%", "Login low"],
+        )
+        filtered = queue(workspace_id=1, project_id=1, status="In Testing", priority="High", search="100%")
+        self.assertEqual([(task.title, task.project_name) for task in filtered.tasks], [("Login 100%", "Visible")])
+        self.assertEqual(queue(project_id=2).tasks, [])
+        self.db.query(ProjectMember).filter_by(project_id=1, user_id=6).delete()
+        self.db.commit()
+        self.assertEqual(queue().tasks, [])
 
 
 if __name__ == "__main__":

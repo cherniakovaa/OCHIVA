@@ -7,11 +7,10 @@ import DatePicker from '../components/DatePicker'
 import WorkspacePageHeading from '../components/WorkspacePageHeading'
 import { getDateKey } from '../features/calendar/calendarUtils'
 import TaskAssigneePicker from '../components/TaskAssigneePicker'
-import TaskVisibilityFields, { visibilityLabels } from '../components/TaskVisibilityFields'
+import TaskVisibilityFields from '../components/TaskVisibilityFields'
 import { assignedTaskTransition } from '../components/taskWorkflow'
-import TaskAttachments from '../components/TaskAttachments'
-import '../components/TaskAttachments.css'
-import ProjectTaskBoard, { canMoveTaskTo, formatTaskDate, type ProjectTask, TaskPriorityBadge, taskPriorities, taskStatuses, taskStatusOptions } from '../components/ProjectTaskBoard'
+import ProjectTaskPreview from '../components/ProjectTaskPreview'
+import ProjectTaskBoard, { canMoveTaskTo, formatTaskDate, type ProjectTask, taskPriorities, taskStatuses, taskStatusOptions } from '../components/ProjectTaskBoard'
 import { getMemberDisplayName, getMemberInitials } from '../components/memberProfile'
 
 type ProjectProgress = { progress: number; total_tasks: number; completed_tasks: number }
@@ -76,7 +75,6 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
   const descriptionEditButton = useRef<HTMLButtonElement>(null)
   const [editingTask, setEditingTask] = useState<ProjectTask | null>(null)
   const [taskEditing, setTaskEditing] = useState(false)
-  const [returnReason, setReturnReason] = useState('')
   const [taskError, setTaskError] = useState('')
   const [taskMoveError, setTaskMoveError] = useState('')
   const [confirmTaskDelete, setConfirmTaskDelete] = useState(false)
@@ -213,7 +211,8 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
       priority: String(form.get('priority')),
       ...(status !== editingTask?.status ? { status } : {}),
       due_date: String(form.get('due_date') ?? '') || null,
-      ...(supportsTester ? { tester_id: Number(form.get('tester_id')) || null } : {}),
+      ...(form.has('tester_id') && (Number(form.get('tester_id')) || null) !== (editingTask?.tester_id ?? null)
+        ? { tester_id: Number(form.get('tester_id')) || null } : {}),
       ...(supportsVisibility ? { visibility: form.get('visibility'), viewer_ids: form.getAll('viewer_ids').map(Number) } : {}),
       ...(!editingTask || assigneesChanged ? { assignee_ids: assigneeIds } : {}),
     }
@@ -237,7 +236,6 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
     if (!task && !canCreateTask) return
     setInitialTaskStatus(status)
     setTaskError('')
-    setReturnReason('')
     setConfirmTaskDelete(false)
     setEditingTask(task)
     setTaskEditing(task === null)
@@ -258,21 +256,21 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
   }
 
   function mayDrag(task: ProjectTask, status: ProjectTask['status']) {
+    if (status === 'Needs Fixes') return false
     return canManageProject ? canMoveTaskTo(task.status, status) : assignedTaskTransition(task, currentUserId, currentRole) === status
   }
 
-  function moveTask(taskId: number, status: ProjectTask['status'], reason?: string) {
+  function moveTask(taskId: number, status: ProjectTask['status']) {
     const task = tasks?.find((row) => row.id === taskId)
-    if (!projectId || saving || !task || (!mayDrag(task, status) && !(reason && canReturnForFixes && task.id === editingTask?.id))) return
+    if (!projectId || saving || !task || !mayDrag(task, status)) return
     void mutate(async () => {
       const updated = await api<ProjectTask>(`/projects/${projectId}/tasks/${taskId}`, {
         method: 'PATCH',
-        body: JSON.stringify({ status, ...(reason ? { reason } : {}) }),
+        body: JSON.stringify({ status }),
       })
       setTasks((rows) => rows?.map((row) => row.id === updated.id ? updated : row) ?? null)
       if (editingTask?.id === updated.id) {
         setEditingTask(updated)
-        setReturnReason('')
       }
     }, editingTask ? setTaskError : setTaskMoveError)
   }
@@ -337,11 +335,12 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
   const canAddMembers = canManageMembers
   const canDeleteProject = hasHeadPermissions
   const canCreateTask = hasHeadPermissions
-  const supportsTester = Boolean(tasks?.some((task) => task.tester_id !== undefined))
+  const canAssignTester = canManageProject || currentRole === 'owner'
+  const projectTesters = members.filter((member) => member.role.toLowerCase() === 'tester')
+  const currentTesterId = editingTask?.tester_id
   const supportsVisibility = Boolean(tasks?.some((task) => task.visibility !== undefined))
-  const canReturnForFixes = editingTask?.status === 'In Testing' && editingTask.tester_id === currentUserId && currentRole === 'tester'
   const nextAssignedStatus = editingTask && !canManageProject ? assignedTaskTransition(editingTask, currentUserId, currentRole) : undefined
-  const availableTaskStatuses = editingTask ? taskStatusOptions(editingTask.status) : taskStatuses
+  const availableTaskStatuses = editingTask ? taskStatusOptions(editingTask.status) : taskStatuses.filter((status) => status !== 'Needs Fixes')
   const projectMemberIds = new Set(members.map((member) => member.user_id))
   const workspaceProfiles = new Map(workspaceUsers.map((user) => [user.user_id, user]))
   const heads = members.filter((member) => member.is_project_head)
@@ -775,55 +774,8 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
         {taskError && <p className="project-error" role="alert">{taskError}</p>}
         {editingTask && !taskEditing ? (
           <>
-            <dl className="task-preview-details">
-              <div><dt>Status</dt><dd>{editingTask.status}</dd></div>
-              {editingTask.visibility && <div><dt>Visibility</dt><dd>{visibilityLabels[editingTask.visibility]}</dd></div>}
-              <div><dt>Priority</dt><dd><TaskPriorityBadge priority={editingTask.priority} /></dd></div>
-              <div>
-                <dt>Deadline</dt>
-                <dd>{editingTask.due_date ? <time dateTime={editingTask.due_date}>{formatTaskDate(editingTask.due_date)}</time> : 'Not set'}</dd>
-              </div>
-            </dl>
-            {editingTask.description && <p className="task-preview-description">{editingTask.description}</p>}
-            <dl className="task-preview-assignees">
-              <div>
-                <dt>Assignees</dt>
-                <dd>{editingTask.assignee_ids.length ? (
-                  <ul>
-                    {editingTask.assignee_ids.map((id) => {
-                      const member = assignees.get(id)
-                      const name = member?.name ?? 'Project member'
-                      return (
-                        <li key={id}>
-                          <UserAvatar className="users-avatar" avatarUrl={member?.avatarUrl} cacheKey={member?.cacheKey ?? String(id)} initials={getMemberInitials(name)} alt={name} />
-                          <span>{name}{member?.position && ` · ${member.position}`}</span>
-                        </li>
-                      )
-                    })}
-                  </ul>
-                ) : 'Unassigned'}</dd>
-              </div>
-            </dl>
-            {editingTask.tester_id != null && <dl className="task-preview-assignees"><div><dt>Tester</dt><dd>{assignees.get(editingTask.tester_id)?.name ?? 'Project member'}</dd></div></dl>}
-            <TaskAttachments
-              key={editingTask.id}
-              taskPath={`/projects/${project.id}/tasks/${editingTask.id}`}
-              taskId={editingTask.id}
-              currentUserId={currentUserId}
-              canManageProject={canManageProject}
-            />
-            <p className="task-preview-meta">
-              Created by {assignees.get(editingTask.created_by)?.name ?? 'Former project member'}
-              {' · '}<time dateTime={editingTask.created_at}>{formatTaskDate(editingTask.created_at)}</time>
-              {editingTask.updated_at.slice(0, 10) !== editingTask.created_at.slice(0, 10) && (
-                <> {'· Updated '}<time dateTime={editingTask.updated_at}>{formatTaskDate(editingTask.updated_at)}</time></>
-              )}
-            </p>
-            {canReturnForFixes && <form onSubmit={(event) => { event.preventDefault(); if (returnReason.trim()) moveTask(editingTask.id, 'Needs Fixes', returnReason.trim()) }}>
-              <label htmlFor="task-review-reason">Reason for returning the task</label>
-              <textarea id="task-review-reason" value={returnReason} onChange={(event) => setReturnReason(event.currentTarget.value)} required maxLength={2000} disabled={saving} />
-              <button type="submit" className="button button-outline button-small" disabled={saving || !returnReason.trim()}>Return for fixes</button>
-            </form>}
+            <ProjectTaskPreview task={editingTask} projectId={project.id} assignees={assignees}
+              currentUserId={currentUserId} canManageProject={canManageProject} />
             <div className="dialog-actions">
               {canManageProject && <button type="button" className="button button-danger" aria-haspopup="dialog" disabled={saving} onClick={() => setConfirmTaskDelete(true)}>Delete Task</button>}
               {nextAssignedStatus && <button type="button" className="button button-primary" disabled={saving} onClick={() => moveTask(editingTask.id, nextAssignedStatus)}>{nextAssignedStatus === 'In Testing' ? 'Submit for testing' : nextAssignedStatus === 'Done' ? 'Mark as done' : 'Start work'}</button>}
@@ -843,10 +795,13 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
           </select>
           <DatePicker name="due_date" defaultValue={editingTask?.due_date} disabled={saving} />
           <TaskAssigneePicker members={assignees} initialIds={editingTask?.assignee_ids} disabled={saving} />
-          {supportsTester && <><label htmlFor="task-tester">Tester (optional)</label>
+          {canAssignTester && <><label htmlFor="task-tester">Tester (optional)</label>
           <select id="task-tester" name="tester_id" className="project-select" defaultValue={editingTask?.tester_id ?? ''} disabled={saving}>
             <option value="">No tester assigned</option>
-            {members.filter((member) => member.role.toLowerCase() === 'tester').map((member) => <option key={member.user_id} value={member.user_id}>{assignees.get(member.user_id)?.name ?? member.username}</option>)}
+            {currentTesterId != null && !projectTesters.some((member) => member.user_id === currentTesterId) && (
+              <option value={currentTesterId}>Previously assigned tester</option>
+            )}
+            {projectTesters.map((member) => <option key={member.user_id} value={member.user_id}>{assignees.get(member.user_id)?.name ?? member.username}</option>)}
           </select></>}
           {supportsVisibility && <TaskVisibilityFields task={editingTask} people={assignees} disabled={saving} />}
           <label htmlFor="task-description">Description</label>

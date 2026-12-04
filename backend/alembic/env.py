@@ -24,6 +24,7 @@ from app.models.attachment_cleanup_job import AttachmentCleanupJob
 from app.models.task_attachment import TaskAttachment
 from app.models.email_token import EmailToken
 from app.models.personal_task import PersonalTask
+from app.models.tester_checklist import TesterChecklist
 
 
 target_metadata = Base.metadata

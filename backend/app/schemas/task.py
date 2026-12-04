@@ -22,14 +22,16 @@ class TaskAssignees(BaseModel):
 
 
 class TaskCreate(TaskAssignees):
+    tester_id: int | None = Field(default=None, gt=0)
     title: str = Field(min_length=1, max_length=120)
     description: str | None = Field(default=None, max_length=2000)
-    status: str = Field(default="New", pattern="^(New|In Progress|In Testing|Needs Fixes|Done)$")
+    status: str = Field(default="New", pattern="^(New|In Progress|In Testing|Done)$")
     priority: str = Field(default="Medium", pattern="^(Low|Medium|High)$")
     due_date: date | None = None
 
 
 class TaskUpdate(TaskAssignees):
+    tester_id: int | None = Field(default=None, gt=0)
     title: str | None = Field(default=None, min_length=1, max_length=120)
     description: str | None = Field(default=None, max_length=2000)
     status: str | None = Field(default=None, pattern="^(New|In Progress|In Testing|Needs Fixes|Done)$")
@@ -41,6 +43,7 @@ class TaskResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
     project_id: int
+    tester_id: int | None
     title: str
     description: str | None
     status: str

@@ -20,6 +20,7 @@ export default function App() {
       <Route path="/dashboard" element={<DashboardPage />} />
       <Route path="/my-work" element={<DashboardPage />} />
       <Route path="/pm-work" element={<DashboardPage />} />
+      <Route path="/testing-hub" element={<DashboardPage />} />
       <Route path="/projects" element={<DashboardPage />} />
       <Route path="/projects/:projectId" element={<DashboardPage />} />
       <Route path="/users" element={<DashboardPage />} />

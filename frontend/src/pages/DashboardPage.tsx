@@ -20,8 +20,10 @@ import PMWorkPage from '../features/work/PMWorkPage'
 import EmployeeOverview from './EmployeeOverview'
 import WorkspaceSearch from '../components/WorkspaceSearch'
 import WorkspacePageHeading from '../components/WorkspacePageHeading'
+import { api } from '../api/client'
+import TestingHub, { type TestingContext } from '../features/testing/TestingHub'
 
-type View = 'dashboard' | 'my-work' | 'pm-work' | 'projects' | 'users' | 'reports' | 'settings' | 'notifications' | 'chat' | 'calendar'
+type View = 'dashboard' | 'my-work' | 'pm-work' | 'testing-hub' | 'projects' | 'users' | 'reports' | 'settings' | 'notifications' | 'chat' | 'calendar'
 type Workspace = { id: number; name: string }
 type WorkspaceState = {
   workspaceName?: string
@@ -34,6 +36,7 @@ const sidebarItems: { id: View; label: string; icon: IconName }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
   { id: 'my-work', label: 'My Work', icon: 'work' },
   { id: 'pm-work', label: 'PM Work', icon: 'clipboard-list' },
+  { id: 'testing-hub', label: 'Testing Hub', icon: 'clipboard-list' },
   { id: 'projects', label: 'Projects', icon: 'projects' },
   { id: 'users', label: 'Users', icon: 'users' },
   { id: 'reports', label: 'Reports', icon: 'reports' },
@@ -44,6 +47,7 @@ const routeViews: Record<string, View> = {
   '/dashboard': 'dashboard',
   '/my-work': 'my-work',
   '/pm-work': 'pm-work',
+  '/testing-hub': 'testing-hub',
   '/projects': 'projects',
   '/users': 'users',
   '/reports': 'reports',
@@ -108,7 +112,24 @@ export default function DashboardPage() {
   const canManageWorkspace = position?.role === 'Admin'
   const usesPersonalOverview = position?.role === 'Employee' || position?.role === 'Tester'
   const canSeeUsers = canManageWorkspace || position?.role === 'PM'
+  const [testingAccess, setTestingAccess] = useState<{ workspaceId: number; context?: TestingContext; error?: string }>()
+  const selectedTestingAccess = testingAccess && testingAccess.workspaceId === projectWorkspaceId ? testingAccess : undefined
+  const canSeeTesting = selectedTestingAccess?.context?.can_use_testing_hub ?? position?.role === 'Tester'
   const [statisticsProjects, setStatisticsProjects] = useState<{ id: string; name: string }[]>([])
+
+  useEffect(() => {
+    if (!currentUser || !projectWorkspaceId) return
+    const workspaceId = projectWorkspaceId
+    const controller = new AbortController()
+    api<TestingContext>(`/me/testing-context?workspace_id=${workspaceId}`, { signal: controller.signal })
+      .then((context) => {
+        if (!controller.signal.aborted) setTestingAccess({ workspaceId, context })
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) setTestingAccess({ workspaceId, error: error instanceof Error ? error.message : 'Could not load Testing Hub.' })
+      })
+    return () => controller.abort()
+  }, [currentUser, projectWorkspaceId, location.pathname])
 
   useEffect(() => {
     const token = localStorage.getItem('access_token')
@@ -391,7 +412,7 @@ export default function DashboardPage() {
       <div className="admin-body">
         <aside className="admin-sidebar" aria-label="Workspace navigation">
           <nav className="sidebar-nav">
-            {sidebarItems.filter(({ id }) => (id !== 'my-work' || position) && (id !== 'pm-work' || canManageWorkspace) && (id !== 'users' || canSeeUsers)).map((item) => (
+            {sidebarItems.filter(({ id }) => (id !== 'my-work' || position) && (id !== 'pm-work' || canManageWorkspace) && (id !== 'testing-hub' || canSeeTesting) && (id !== 'users' || canSeeUsers)).map((item) => (
               <button
                 className={`sidebar-link${activeView === item.id ? ' is-active' : ''}`}
                 key={item.id}
@@ -442,6 +463,11 @@ export default function DashboardPage() {
             canManageWorkspace && projectWorkspaceId
               ? <PMWorkPage key={projectWorkspaceId} workspaceId={projectWorkspaceId} workspaceName={workspaceName} />
               : <section className="panel project-empty-state"><h1>PM Work</h1><p>Workspace Admin access is required.</p></section>
+          ) : activeView === 'testing-hub' ? (
+            projectWorkspaceId && currentUser && selectedTestingAccess?.context?.can_use_testing_hub
+              ? <TestingHub key={projectWorkspaceId} workspaceId={projectWorkspaceId} workspaceName={workspaceName}
+                userId={currentUser.id} projects={selectedTestingAccess.context.projects} />
+              : <section className="panel project-empty-state"><h1>Testing Hub</h1><p role="status">{selectedTestingAccess?.error ?? (selectedTestingAccess ? 'Tester access is required in this workspace.' : 'Loading Testing Hub…')}</p></section>
           ) : activeView === 'projects' ? (
             projectWorkspaceId ? <ProjectsBackendView key={`${projectWorkspaceId}:${location.pathname}`} workspaceId={projectWorkspaceId} workspaceName={workspaceName} workspaceRole={position?.role} /> : (
               <section className="panel project-empty-state"><h1>Workspace unavailable</h1><p>Sign in and select a workspace to load its projects.</p></section>
@@ -598,8 +624,8 @@ function FutureDashboardCard({ title, label, description, icon }: { title: strin
 }
 
 function WorkspaceSection({ view, workspaceName, personalView }: { view: View; workspaceName: string; personalView: boolean }) {
-  if (view === 'dashboard' || view === 'users' || view === 'my-work' || view === 'pm-work') return null
-  const content: Record<Exclude<View, 'dashboard' | 'users' | 'my-work' | 'pm-work'>, { title: string; description: string; icon: IconName; label?: string }> = {
+  if (view === 'dashboard' || view === 'users' || view === 'my-work' || view === 'pm-work' || view === 'testing-hub') return null
+  const content: Record<Exclude<View, 'dashboard' | 'users' | 'my-work' | 'pm-work' | 'testing-hub'>, { title: string; description: string; icon: IconName; label?: string }> = {
     projects: { title: 'Projects', description: 'Projects in your workspace will show up here.', icon: 'projects' },
     reports: { title: 'Reports', description: 'Workspace activity and time reports will show up here.', icon: 'reports' },
     settings: { title: 'Workspace settings', description: 'Manage workspace preferences and member access.', icon: 'settings' },

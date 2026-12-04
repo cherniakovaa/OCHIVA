@@ -124,6 +124,9 @@ export default function ProjectTaskBoard({ tasks, assignees, onOpenTask, onAddTa
                       return member ? [member] : []
                     })
                     const memberNames = assignedMembers.map(({ name, position }) => position ? `${name} (${position})` : name).join(', ')
+                    const testerId = task.tester_id
+                    const tester = testerId == null ? undefined : assignees.get(testerId)
+                    const testerName = tester?.name ?? 'Project member'
                     const draggable = Boolean(!readOnly && !saving && onMoveTask && taskStatuses.some((status) => canMove(task, status)))
                     const overdue = task.due_date && task.status !== 'Done' && task.due_date < today
                     return (
@@ -151,7 +154,7 @@ export default function ProjectTaskBoard({ tasks, assignees, onOpenTask, onAddTa
                           {showTaskContext && !task.source_label && <span className="task-board-description">{task.project_name ?? 'Personal task'}{task.my_minutes ? ` · ${task.my_minutes} min recorded` : ''}</span>}
                           {saving && <span className="task-board-description" role="status">Saving status...</span>}
                           {task.description && <span className="task-board-description">{task.description}</span>}
-                          <span className="task-board-meta">
+                          <span className={`task-board-meta${testerId != null ? ' task-board-meta-with-tester' : ''}`}>
                             {assignedMembers.length > 0 ? (
                               <span className="task-board-avatars" role="img" aria-label={`Assigned to ${memberNames}`} title={memberNames}>
                                 {assignedMembers.slice(0, 3).map(({ name, avatarUrl, cacheKey }) => (
@@ -169,6 +172,18 @@ export default function ProjectTaskBoard({ tasks, assignees, onOpenTask, onAddTa
                                 )}
                               </span>
                             ) : <span>Unassigned</span>}
+                            {testerId != null && (
+                              <span className="task-board-tester" role="img" aria-label={`Tester: ${testerName}`} title={`Tester: ${testerName}`}>
+                                <span>Tester</span>
+                                <UserAvatar
+                                  className="users-avatar"
+                                  avatarUrl={tester?.avatarUrl}
+                                  cacheKey={tester?.cacheKey ?? String(testerId)}
+                                  alt={testerName}
+                                  initials={getMemberInitials(testerName)}
+                                />
+                              </span>
+                            )}
                             {task.due_date && (
                               <time dateTime={task.due_date} className={overdue ? 'task-board-overdue' : undefined}>
                                 {overdue ? 'Overdue · ' : 'Due '}{formatTaskDate(task.due_date)}
@@ -181,7 +196,7 @@ export default function ProjectTaskBoard({ tasks, assignees, onOpenTask, onAddTa
                   })}
                 </ul>
               )}
-              {onAddTask && !readOnly && (
+              {onAddTask && !readOnly && status !== 'Needs Fixes' && (
                 <button type="button" className="button button-outline button-small task-board-add" aria-label={`Add task in ${status}`} aria-haspopup="dialog" onClick={() => onAddTask(status)}>
                   <span aria-hidden="true">+</span> Add task
                 </button>
