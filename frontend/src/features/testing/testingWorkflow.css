@@ -1,0 +1,50 @@
+.task-testing-form, .task-testing-history { display: grid; gap: 10px; padding-block: 12px; }
+.task-testing-form h3, .task-testing-history h3 { margin: 0; font-size: 15px; }
+.task-testing-form label, .testing-result-form label { display: grid; gap: 5px; font-size: 12px; }
+.task-testing-form label > :is(select, textarea), .testing-result-form label > :is(select, textarea) {
+  width: 100%; padding: 8px 12px; border: 1px solid var(--card-border);
+  color: var(--ink); background: var(--surface); font: inherit;
+}
+.task-testing-form textarea, .testing-result-form textarea { resize: vertical; }
+.task-testing-form > button { justify-self: start; }
+.task-testing-file { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; overflow-wrap: anywhere; }
+.task-testing-history ol { padding: 0; margin: 0; list-style: none; }
+.task-testing-history li { padding: 9px 0; border-top: 1px solid var(--line); font-size: 12px; }
+.task-testing-history li p { margin: 5px 0; }
+.task-testing-reason { white-space: pre-wrap; overflow-wrap: anywhere; }
+.testing-session-title { flex: 1 1 150px; min-width: 0; overflow-wrap: anywhere; }
+.testing-session-title p, .testing-session-date { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
+.testing-session-layout { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.testing-session-checklist, .testing-session-details { padding: clamp(14px, 2vw, 22px); }
+.testing-session-checklist > h3 { font-size: 17px; }
+.testing-session-details { margin-top: 32px; }
+.testing-session-badges, .testing-session-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.testing-session-actions > form { flex-basis: 100%; }
+.testing-session-progress { display: grid; gap: 6px; font-size: 12px; margin-block: 4px; }
+.testing-session-progress progress { display: block; width: 100%; height: 7px; accent-color: var(--accent); }
+.testing-result-badge { width: fit-content; padding: 4px 8px; border-radius: var(--control-radius); background: var(--surface-raised); color: var(--ink); font-size: 11px; }
+.testing-result-badge[data-result="Passed"] { color: #a9dec1; }
+.testing-result-badge[data-result="Failed"] { color: #ffb1b5; }
+.testing-result-badge[data-result="Blocked"], .testing-result-badge[data-result="In Progress"] { color: var(--accent); }
+.testing-result-badge[data-result="Not tested"], .testing-result-badge[data-result="Not applicable"] { color: var(--muted); }
+.testing-session-results { padding: 0; margin: 0; list-style: none; }
+.testing-session-results button {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
+  width: 100%; padding: 10px; text-align: left; background: transparent;
+  border: 0; border-bottom: 1px solid var(--line); cursor: pointer; overflow-wrap: anywhere;
+}
+.testing-session-results button[aria-pressed="true"], .testing-session-results button:hover { background: var(--surface-raised); }
+.testing-session-results button span:last-child { flex-shrink: 0; font-size: 11px; }
+.testing-session-checklist .testing-session-results button {
+  display: grid;
+  grid-template-columns: minmax(3ch, max-content) minmax(0, 1fr) auto;
+  align-items: start;
+  padding: 10px 8px;
+}
+.testing-session-item-number { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.testing-result-form { display: grid; gap: 10px; }
+.testing-session-footer { margin-top: 14px; }
+@container (max-width: 650px) {
+  .testing-session-layout { grid-template-columns: minmax(0, 1fr); }
+  .testing-session-details { margin-top: 0; }
+}

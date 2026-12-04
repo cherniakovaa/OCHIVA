@@ -6,17 +6,19 @@ from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
 from app.api.projects import can_manage_project, get_project_or_404, is_project_head, require_project_member
-from app.core.attachment_deletion import stage_task_deletion
+from app.core.attachment_deletion import commit_protected_deletion, stage_task_deletion
 from app.db.session import get_db
 from app.models.project_member import ProjectMember
 from app.models.project import Project
 from app.models.task import Task
+from app.models.testing_session import TaskStatusHistory
 from app.models.user import User
 from app.models.workspace_member import WorkspaceMember
 from app.schemas.task import TaskCreate, TaskResponse, TaskUpdate
 
 
 router = APIRouter(prefix="/api/projects/{project_id}/tasks", tags=["tasks"])
+ASSIGNEE_TRANSITIONS = {"New": "In Progress", "Needs Fixes": "In Progress", "In Progress": "In Testing"}
 
 
 def get_authorized_project(project_id: int, user: User, db: Session):
@@ -119,17 +121,31 @@ def update_task(project_id: int, task_id: int, payload: TaskUpdate, current_user
         getattr(task, field) != value
         for field, value in changes.items() if field not in {"status", "tester_id"}
     )
-    if assignees_changed or metadata_changed:
+    status_changed = "status" in changes and changes["status"] != task.status
+    if assignees_changed or metadata_changed or status_changed:
         tester_member = db.scalar(select(ProjectMember.id).where(
             ProjectMember.project_id == project_id,
             ProjectMember.user_id == current_user.id,
             ProjectMember.role == "Tester",
         ))
         if tester_member is not None and not can_manage_task_testing(project, current_user, db):
-            raise HTTPException(status_code=403, detail="A tester cannot edit task management fields")
+            if assignees_changed or metadata_changed:
+                raise HTTPException(status_code=403, detail="A tester cannot edit task management fields")
+            assignee_transition = (
+                current_user.id in task.assignee_ids and ASSIGNEE_TRANSITIONS.get(task.status) == changes["status"]
+            )
+            tester_completion = (
+                task.tester_id == current_user.id and task.status == "In Testing" and changes["status"] == "Done"
+            )
+            if not (assignee_transition or tester_completion):
+                raise HTTPException(status_code=403, detail="This tester cannot make that task status change")
     if assignees is not None and assignees_changed:
         task.set_assignees(assignees)
         task.updated_at = datetime.utcnow()
+    if status_changed:
+        db.add(TaskStatusHistory(
+            task_id=task.id, changed_by=current_user.id, old_status=task.status, new_status=changes["status"],
+        ))
     for key, value in changes.items():
         setattr(task, key, value)
     db.commit()
@@ -144,4 +160,4 @@ def delete_task(project_id: int, task_id: int, current_user: User = Depends(get_
     if task is None:
         raise HTTPException(status_code=404, detail="Task not found")
     stage_task_deletion(db, task)
-    db.commit()
+    commit_protected_deletion(db)

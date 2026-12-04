@@ -137,8 +137,11 @@ def list_checklists(
     project_id: Annotated[int | None, Query(gt=0)] = None,
     platform: Annotated[str | None, Query(max_length=60)] = None,
     checklist_type: Annotated[str | None, Query(max_length=60)] = None,
+    compatible_project_id: Annotated[int | None, Query(gt=0)] = None,
 ):
     require_tester_context(db, user.id, workspace_id)
+    if compatible_project_id is not None:
+        require_tester_context(db, user.id, workspace_id, compatible_project_id)
     query = select(TesterChecklist).where(
         TesterChecklist.owner_id == user.id,
         TesterChecklist.workspace_id == workspace_id,
@@ -155,6 +158,8 @@ def list_checklists(
     )).all()
     if project_id is not None:
         query = query.where(TesterChecklist.project_id == project_id)
+    if compatible_project_id is not None:
+        query = query.where(TesterChecklist.project_id.is_(None) | (TesterChecklist.project_id == compatible_project_id))
     if platform:
         query = query.where(TesterChecklist.platform == platform)
     if checklist_type:

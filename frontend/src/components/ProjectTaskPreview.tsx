@@ -1,9 +1,13 @@
+import { useState } from 'react'
 import TaskAttachments from './TaskAttachments'
 import './TaskAttachments.css'
 import UserAvatar from './UserAvatar'
 import { getMemberInitials } from './memberProfile'
 import { formatTaskDate, TaskPriorityBadge, type ProjectTask, type TaskPeople } from './ProjectTaskBoard'
 import { visibilityLabels } from './TaskVisibilityFields'
+import ReturnToFixes from '../features/testing/ReturnToFixes'
+import TaskStatusHistory from '../features/testing/TaskStatusHistory'
+import '../features/testing/testingWorkflow.css'
 
 type Props = {
   task: ProjectTask
@@ -11,9 +15,15 @@ type Props = {
   assignees: TaskPeople
   currentUserId: number | null
   canManageProject: boolean
+  canReturnForFixes?: boolean
+  onReturned?: () => void
 }
 
-export default function ProjectTaskPreview({ task, projectId, assignees, currentUserId, canManageProject }: Props) {
+export default function ProjectTaskPreview({
+  task, projectId, assignees, currentUserId, canManageProject, canReturnForFixes, onReturned,
+}: Props) {
+  const [attachmentVersion, setAttachmentVersion] = useState(0)
+  const taskPath = `/projects/${projectId}/tasks/${task.id}`
   const currentTesterId = task.tester_id
   const previewTester = currentTesterId == null ? undefined : assignees.get(currentTesterId)
   const previewTesterName = previewTester?.name ?? 'Project member'
@@ -65,12 +75,15 @@ export default function ProjectTaskPreview({ task, projectId, assignees, current
         )}
       </dl>
       <TaskAttachments
-        key={task.id}
-        taskPath={`/projects/${projectId}/tasks/${task.id}`}
+          key={`${task.id}:${attachmentVersion}`}
+          taskPath={taskPath}
         taskId={task.id}
         currentUserId={currentUserId}
         canManageProject={canManageProject}
       />
+        {canReturnForFixes && onReturned && <ReturnToFixes taskId={task.id} taskPath={taskPath} onReturned={onReturned}
+          onUploaded={() => setAttachmentVersion((version) => version + 1)} />}
+        <TaskStatusHistory key={task.id} taskPath={taskPath} status={task.status} />
       <p className="task-preview-meta">
         Created by {assignees.get(task.created_by)?.name ?? 'Former project member'}
         {' · '}<time dateTime={task.created_at}>{formatTaskDate(task.created_at)}</time>

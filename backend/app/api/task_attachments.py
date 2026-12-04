@@ -9,6 +9,7 @@ from app.models.attachment_cleanup_job import AttachmentCleanupJob
 from app.api.dependencies import get_current_user
 from app.api.projects import can_manage_project
 from app.api.tasks import get_authorized_project
+from app.core.attachment_deletion import commit_protected_deletion
 from app.core.attachment_storage import (
     MAX_ATTACHMENT_BYTES,
     InvalidAttachment,
@@ -214,7 +215,7 @@ def delete_task_attachment(
     db.delete(attachment)
 
     try:
-        db.commit()
+        commit_protected_deletion(db)
     except Exception:
         db.rollback()
         raise

@@ -6,6 +6,8 @@ import WorkspacePageHeading from '../../components/WorkspacePageHeading'
 import ProjectTaskPreview from '../../components/ProjectTaskPreview'
 import { assignedTaskTransition } from '../../components/taskWorkflow'
 import { TaskPriorityBadge, formatTaskDate, taskPriorities, taskStatuses, type ProjectTask } from '../../components/ProjectTaskBoard'
+import TestingSessions, { StartTesting } from './TestingSessions'
+import { errorMessage, usePage } from './testingRequests'
 import './testingHub.css'
 
 type TestingProject = { id: number; name: string }
@@ -20,6 +22,9 @@ type QueueTask = {
   status: typeof taskStatuses[number]
   priority: typeof taskPriorities[number]
   due_date: string | null
+  active_session_id: number | null
+  checks_total: number | null
+  checks_completed: number | null
 }
 type Checklist = {
   id: number
@@ -63,26 +68,6 @@ function ChecklistTags({ platform, type, project }: { platform?: string | null; 
   </div>
 }
 
-function usePage<T>(path: string) {
-  const [revision, setRevision] = useState(0)
-  const [result, setResult] = useState<{ path: string; revision: number; data?: T; error?: string }>()
-  useEffect(() => {
-    const controller = new AbortController()
-    api<T>(path, { signal: controller.signal }).then((data) => {
-      if (!controller.signal.aborted) setResult({ path, revision, data })
-    }).catch((error: unknown) => {
-      if (!controller.signal.aborted) setResult({ path, revision, error: errorMessage(error) })
-    })
-    return () => controller.abort()
-  }, [path, revision])
-  const current = result?.path === path && result.revision === revision ? result : undefined
-  return { data: current?.data, error: current?.error, loading: !current, reload: () => setRevision((value) => value + 1) }
-}
-
-function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : 'The request could not be completed.'
-}
-
 function Pagination({ offset, total, onChange }: { offset: number; total: number; onChange: (offset: number) => void }) {
   if (total <= PAGE_SIZE && offset === 0) return null
   return <div className="dialog-actions">
@@ -91,8 +76,9 @@ function Pagination({ offset, total, onChange }: { offset: number; total: number
   </div>
 }
 
-function QueueTaskPreview({ task, workspaceId, userId, onClose, onUpdated }: {
+function QueueTaskPreview({ task, workspaceId, userId, onClose, onUpdated, onSessionOpened }: {
   task: QueueTask; workspaceId: number; userId: number; onClose: () => void; onUpdated: () => void
+  onSessionOpened: (id: number) => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [detail, setDetail] = useState<ProjectTask>()
@@ -141,6 +127,7 @@ function QueueTaskPreview({ task, workspaceId, userId, onClose, onUpdated }: {
     member.is_project_head || projectRole === 'pm' || workspaceProfiles.get(userId)?.role === 'Admin'
   ))
   const nextStatus = detail && !canManageProject ? assignedTaskTransition(detail, userId, projectRole) : undefined
+  const canTest = detail?.status === 'In Testing' && detail.tester_id === userId && projectRole === 'tester'
 
   async function moveTask(status: ProjectTask['status']) {
     setSaving(true)
@@ -163,7 +150,13 @@ function QueueTaskPreview({ task, workspaceId, userId, onClose, onUpdated }: {
     {!detail && !error && <p role="status">Loading task…</p>}
     {error && <p className="project-error" role="alert">{error}</p>}
     {detail && <ProjectTaskPreview task={detail} projectId={task.project_id} assignees={people}
-      currentUserId={userId} canManageProject={canManageProject} />}
+      currentUserId={userId} canManageProject={canManageProject} canReturnForFixes={canTest}
+      onReturned={() => { setDetail({ ...detail, status: 'Needs Fixes' }); onUpdated() }} />}
+    {canTest && <div className="testing-session-footer">
+      {task.active_session_id
+        ? <button type="button" className="button button-outline" onClick={() => onSessionOpened(task.active_session_id!)}>Continue testing</button>
+        : <StartTesting workspaceId={workspaceId} projectId={task.project_id} taskId={task.id} onStarted={onSessionOpened} />}
+    </div>}
     <div className="dialog-actions">
       {nextStatus && <button type="button" className="button button-primary" disabled={saving} onClick={() => void moveTask(nextStatus)}>
         {nextStatus === 'In Testing' ? 'Submit for testing' : nextStatus === 'Done' ? 'Mark as done' : 'Start work'}
@@ -173,7 +166,9 @@ function QueueTaskPreview({ task, workspaceId, userId, onClose, onUpdated }: {
   </dialog>
 }
 
-function TestingQueue({ workspaceId, userId, projects }: Pick<Props, 'workspaceId' | 'userId' | 'projects'>) {
+function TestingQueue({ workspaceId, userId, projects, onSessionOpened }: Pick<Props, 'workspaceId' | 'userId' | 'projects'> & {
+  onSessionOpened: (id: number) => void
+}) {
   const [filters, setFilters] = useState({ project_id: '', status: '', priority: '', search: '' })
   const [offset, setOffset] = useState(0)
   const [selectedTask, setSelectedTask] = useState<QueueTask | null>(null)
@@ -217,7 +212,9 @@ function TestingQueue({ workspaceId, userId, projects }: Pick<Props, 'workspaceI
         <ul className="testing-queue-list">
           {data.tasks.map((task) => <li key={task.id}>
             <button type="button" className="testing-queue-row" aria-haspopup="dialog" onClick={() => setSelectedTask(task)}>
-              <span className="testing-queue-task"><strong>{task.title}</strong><span className="testing-queue-project">{task.project_name}</span></span>
+              <span className="testing-queue-task"><strong>{task.title}</strong><span className="testing-queue-project">{task.project_name}
+                {task.checks_total != null && <> · {task.checks_completed}/{task.checks_total} checks recorded</>}
+              </span></span>
               <span className="testing-queue-status" data-status={task.status}>{task.status}</span>
               <TaskPriorityBadge priority={task.priority} />
               {task.due_date ? <time dateTime={task.due_date}>{formatTaskDate(task.due_date)}</time> : <span className="testing-queue-project">No deadline</span>}
@@ -229,7 +226,7 @@ function TestingQueue({ workspaceId, userId, projects }: Pick<Props, 'workspaceI
       <Pagination offset={offset} total={data.total} onChange={setOffset} />
     </>}
     {selectedTask && <QueueTaskPreview task={selectedTask} workspaceId={workspaceId} userId={userId}
-      onClose={() => setSelectedTask(null)} onUpdated={reload} />}
+      onClose={() => setSelectedTask(null)} onUpdated={reload} onSessionOpened={onSessionOpened} />}
   </section>
 }
 
@@ -480,13 +477,24 @@ function MyChecklists({ workspaceId, projects }: Pick<Props, 'workspaceId' | 'pr
 }
 
 export default function TestingHub({ workspaceId, workspaceName, userId, projects }: Props) {
-  const [section, setSection] = useState<'queue' | 'checklists'>('queue')
+  const [section, setSection] = useState<'queue' | 'checklists' | 'active' | 'history'>('queue')
+  const [sessionId, setSessionId] = useState<number>()
+  const sections = [
+    { id: 'queue', label: 'Testing Queue' }, { id: 'checklists', label: 'My Checklists' },
+    { id: 'active', label: 'Active Testing' }, { id: 'history', label: 'Test History' },
+  ] as const
   return <div className="work-page testing-hub">
     <WorkspacePageHeading label={workspaceName} title="Testing Hub" />
     <nav className="testing-hub-actions" aria-label="Testing Hub sections">
-      <button className={`button button-small ${section === 'queue' ? 'button-primary' : 'button-outline'}`} aria-pressed={section === 'queue'} onClick={() => setSection('queue')}>Testing Queue</button>
-      <button className={`button button-small ${section === 'checklists' ? 'button-primary' : 'button-outline'}`} aria-pressed={section === 'checklists'} onClick={() => setSection('checklists')}>My Checklists</button>
+      {sections.map(({ id, label }) => <button key={id} type="button"
+        className={`button button-small ${section === id ? 'button-primary' : 'button-outline'}`} aria-pressed={section === id}
+        onClick={() => { if (section !== id) { setSection(id); setSessionId(undefined) } }}>{label}</button>)}
     </nav>
-    {section === 'queue' ? <TestingQueue workspaceId={workspaceId} userId={userId} projects={projects} /> : <MyChecklists workspaceId={workspaceId} projects={projects} />}
+    {section === 'queue' && <TestingQueue workspaceId={workspaceId} userId={userId} projects={projects}
+      onSessionOpened={(id) => { setSessionId(id); setSection('active') }} />}
+    {section === 'checklists' && <MyChecklists workspaceId={workspaceId} projects={projects} />}
+    {(section === 'active' || section === 'history') && <TestingSessions key={section} workspaceId={workspaceId}
+      active={section === 'active'} sessionId={sessionId} onSelect={setSessionId}
+      onCompleted={(id) => { setSessionId(id); setSection('history') }} />}
   </div>
 }

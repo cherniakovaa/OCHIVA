@@ -775,7 +775,13 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
         {editingTask && !taskEditing ? (
           <>
             <ProjectTaskPreview task={editingTask} projectId={project.id} assignees={assignees}
-              currentUserId={currentUserId} canManageProject={canManageProject} />
+              currentUserId={currentUserId} canManageProject={canManageProject}
+              canReturnForFixes={editingTask.status === 'In Testing' && editingTask.tester_id === currentUserId && currentRole === 'tester'}
+              onReturned={() => {
+                const updated = { ...editingTask, status: 'Needs Fixes' as const }
+                setEditingTask((current) => current?.id === updated.id ? updated : current)
+                setTasks((rows) => rows?.map((row) => row.id === updated.id ? updated : row) ?? null)
+              }} />
             <div className="dialog-actions">
               {canManageProject && <button type="button" className="button button-danger" aria-haspopup="dialog" disabled={saving} onClick={() => setConfirmTaskDelete(true)}>Delete Task</button>}
               {nextAssignedStatus && <button type="button" className="button button-primary" disabled={saving} onClick={() => moveTask(editingTask.id, nextAssignedStatus)}>{nextAssignedStatus === 'In Testing' ? 'Submit for testing' : nextAssignedStatus === 'Done' ? 'Mark as done' : 'Start work'}</button>}
