@@ -2,6 +2,7 @@ import { type ChangeEvent, type FormEvent, useEffect, useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router'
 import ochivaLogo from '../assets/ochiva-logo.png'
 import { getCurrentUser } from '../api/users'
+import { ABOUT_ME_MAX_LENGTH, saveAboutMe } from '../features/profile/aboutMe'
 
 type StepId =
   | 'identity'
@@ -134,6 +135,8 @@ export default function OnboardingPage() {
   const [stepIndex, setStepIndex] = useState(0)
   const [photoPreview, setPhotoPreview] = useState('')
   const [profileStatus, setProfileStatus] = useState<'loading' | 'loaded' | 'error'>('loading')
+  const [userId, setUserId] = useState<number | null>(null)
+  const [finishError, setFinishError] = useState('')
 
   const currentStep = steps[stepIndex]
   const answered = hasAnswer(currentStep.id, answers)
@@ -151,6 +154,7 @@ export default function OnboardingPage() {
 
     getCurrentUser(token, controller.signal).then((user) => {
       if (controller.signal.aborted) return
+      setUserId(user.id)
       setAnswers((current) => ({
         ...current,
         firstName: user.first_name ?? '',
@@ -197,6 +201,10 @@ export default function OnboardingPage() {
     if (!canContinue) return
 
     if (isLastStep) {
+      if (userId !== null && answers.about.trim()) {
+        try { saveAboutMe(userId, answers.about) }
+        catch { setFinishError('Could not save your description in this browser. Go back and clear it to finish without it.'); return }
+      }
       navigate('/dashboard', { replace: true, state: { workspaceName: answers.workspaceName.trim() } })
       return
     }
@@ -291,12 +299,12 @@ export default function OnboardingPage() {
               <textarea
                 id="profile-about"
                 rows={5}
-                maxLength={300}
+                maxLength={ABOUT_ME_MAX_LENGTH}
                 value={answers.about}
                 onChange={(event) => updateAnswer('about', event.currentTarget.value)}
                 placeholder="A few words about you..."
               />
-              <span className="onboarding-character-count">{answers.about.length} / 300</span>
+              <span className="onboarding-character-count">{answers.about.length} / {ABOUT_ME_MAX_LENGTH}</span>
             </div>
           )}
 
@@ -386,6 +394,7 @@ export default function OnboardingPage() {
             </div>
           )}
 
+          {isLastStep && finishError && <p className="auth-error" role="alert">{finishError}</p>}
           <div className="onboarding-actions">
             {stepIndex > 0 && (
               <button className="button button-outline onboarding-back" type="button" onClick={() => setStepIndex((current) => current - 1)}>
