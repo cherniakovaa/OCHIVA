@@ -23,6 +23,7 @@ import {
 import UserAvatar from '../components/UserAvatar'
 import WorkspacePageHeading from '../components/WorkspacePageHeading'
 import ResendCodeControl from '../components/ResendCodeControl'
+import { ABOUT_ME_MAX_LENGTH, getAboutMe, saveAboutMe } from '../features/profile/aboutMe'
 
 type Section = 'general' | 'members' | 'roles' | 'profile' | 'security' | 'notifications'
 type Props = {
@@ -103,7 +104,7 @@ export default function SettingsPage({ canManageWorkspace, personalView, workspa
           {section === 'general' && <WorkspaceGeneral workspaceId={workspaceId} workspaceName={workspaceName} onWorkspaceUpdated={onWorkspaceUpdated} />}
           {section === 'members' && <WorkspaceMembers workspaceId={workspaceId} />}
           {section === 'roles' && <WorkspaceRoles />}
-          {section === 'profile' && <PersonalInformation user={currentUser} onUserUpdated={onUserUpdated} />}
+          {section === 'profile' && <PersonalInformation key={currentUser.id} user={currentUser} onUserUpdated={onUserUpdated} />}
           {section === 'security' && <Security user={currentUser} />}
           {section === 'notifications' && <Notifications />}
         </section>
@@ -205,6 +206,8 @@ function WorkspaceRoles() {
 function PersonalInformation({ user, onUserUpdated }: { user: ApiUser; onUserUpdated: (user: ApiUser) => void }) {
   const [firstName, setFirstName] = useState(user.first_name ?? '')
   const [lastName, setLastName] = useState(user.last_name ?? '')
+  const [savedAbout, setSavedAbout] = useState(() => getAboutMe(user.id))
+  const [about, setAbout] = useState(savedAbout)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
@@ -224,6 +227,8 @@ function PersonalInformation({ user, onUserUpdated }: { user: ApiUser; onUserUpd
   const [photoSuccess, setPhotoSuccess] = useState('')
   const [photoPreviewError, setPhotoPreviewError] = useState('')
   const photoInputRef = useRef<HTMLInputElement>(null)
+  const namesChanged = firstName.trim() !== (user.first_name ?? '') || lastName.trim() !== (user.last_name ?? '')
+  const aboutChanged = about.trim() !== savedAbout
   useEffect(() => { setFirstName(user.first_name ?? ''); setLastName(user.last_name ?? '') }, [user])
   useEffect(() => {
     const token = localStorage.getItem('access_token')
@@ -387,12 +392,23 @@ function PersonalInformation({ user, onUserUpdated }: { user: ApiUser; onUserUpd
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (!namesChanged && !aboutChanged) return
     const token = localStorage.getItem('access_token')
     if (!token) { setError('Your session has expired. Please sign in again.'); return }
     setBusy(true); setError(''); setSuccess('')
     try {
-      const updated = await updateCurrentUser({ first_name: firstName.trim(), last_name: lastName.trim() }, token)
-      onUserUpdated(updated); setSuccess('Personal information saved.')
+      if (namesChanged) {
+        const updated = await updateCurrentUser({ first_name: firstName.trim(), last_name: lastName.trim() }, token)
+        onUserUpdated(updated)
+      }
+      if (aboutChanged) {
+        const description = about.trim()
+        try { saveAboutMe(user.id, description) }
+        catch { setError('Could not save your description in this browser.'); return }
+        setSavedAbout(description)
+        setAbout(description)
+      }
+      setSuccess('Personal information saved.')
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not save profile changes.') }
     finally { setBusy(false) }
   }
@@ -415,7 +431,7 @@ function PersonalInformation({ user, onUserUpdated }: { user: ApiUser; onUserUpd
     {emailSuccess && <p className="settings-feedback is-success" role="status">{emailSuccess}</p>}
     {error && <p className="settings-feedback is-error" role="alert">{error}</p>}{success && <p className="settings-feedback is-success" role="status">{success}</p>}
     <form className="settings-form" onSubmit={(event) => void save(event)}>
-      <div className="settings-two-columns"><label className="settings-field"><span>First name</span><input autoComplete="given-name" value={firstName} maxLength={80} required onChange={(event) => setFirstName(event.currentTarget.value)} /></label><label className="settings-field"><span>Last name</span><input autoComplete="family-name" value={lastName} maxLength={80} required onChange={(event) => setLastName(event.currentTarget.value)} /></label></div>
+      <div className="settings-two-columns"><label className="settings-field"><span>First name</span><input autoComplete="given-name" value={firstName} maxLength={80} required={namesChanged} disabled={busy} onChange={(event) => setFirstName(event.currentTarget.value)} /></label><label className="settings-field"><span>Last name</span><input autoComplete="family-name" value={lastName} maxLength={80} required={namesChanged} disabled={busy} onChange={(event) => setLastName(event.currentTarget.value)} /></label></div>
       <div className="settings-field settings-email-field"><span>Email address</span><div className="settings-email-value"><span>{user.email}</span><button className="button button-outline" type="button" onClick={() => { setEmailError(''); setEmailCodeStep(false); setEmailModalOpen(true) }}>Change Email</button></div></div>
       <section className="settings-metadata">
         <h3>Account information</h3>
@@ -424,7 +440,12 @@ function PersonalInformation({ user, onUserUpdated }: { user: ApiUser; onUserUpd
           <MetadataRow label="Account created" value={new Date(user.created_at).toLocaleDateString()} />
         </dl>
       </section>
-      <div className="settings-actions"><button className="button button-primary" type="submit" disabled={busy || (firstName.trim() === (user.first_name ?? '') && lastName.trim() === (user.last_name ?? ''))}>{busy ? 'Saving…' : 'Save changes'}</button></div>
+      <label className="settings-field">
+        <span>About me</span>
+        <textarea value={about} rows={4} maxLength={ABOUT_ME_MAX_LENGTH} disabled={busy} onChange={(event) => setAbout(event.currentTarget.value)} />
+        <small>Saved in this browser · {about.length} / {ABOUT_ME_MAX_LENGTH}</small>
+      </label>
+      <div className="settings-actions"><button className="button button-primary" type="submit" disabled={busy || (!namesChanged && !aboutChanged)}>{busy ? 'Saving…' : 'Save changes'}</button></div>
     </form>
     {emailModalOpen && <div className="settings-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) void cancelEmailCode() }}><section className="settings-email-modal" role="dialog" aria-modal="true" aria-labelledby="email-change-title"><button className="settings-modal-close" type="button" aria-label="Close dialog" onClick={() => void cancelEmailCode()}>×</button><span className="eyebrow">Account security</span>
       {!emailCodeStep ? <>

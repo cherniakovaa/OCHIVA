@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from 'react'
-import { Link, useLocation } from 'react-router'
+import { Link, useLocation, useNavigate } from 'react-router'
 import ochivaLogo from '../assets/ochiva-logo.png'
 import { resendAccountVerification, verifyAccountEmail } from '../api/users'
 import ResendCodeControl from '../components/ResendCodeControl'
 
 export default function EmailVerificationPage({ legacyChange = false }: { legacyChange?: boolean }) {
   const location = useLocation()
+  const navigate = useNavigate()
   const query = new URLSearchParams(location.search)
   const email = query.get('email') ?? ''
   const deliveryFailed = query.get('deliveryFailed') === '1'
@@ -17,15 +18,15 @@ export default function EmailVerificationPage({ legacyChange = false }: { legacy
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
-  const [verified, setVerified] = useState(false)
 
   async function verify(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!email || code.length !== 6) return
     setBusy(true); setError(''); setMessage('')
     try {
-      await verifyAccountEmail(email, code)
-      setVerified(true)
+      const { access_token } = await verifyAccountEmail(email, code)
+      localStorage.setItem('access_token', access_token)
+      navigate('/onboarding', { replace: true })
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not verify this code.')
     } finally { setBusy(false) }
@@ -49,12 +50,9 @@ export default function EmailVerificationPage({ legacyChange = false }: { legacy
       <div className="auth-page-top"><Link className="brand" to="/" aria-label="OCHIVA home"><img className="brand-image" src={ochivaLogo} alt="OCHIVA" /></Link></div>
       <section className="auth-card" aria-labelledby="verification-title">
         <span className="eyebrow">{legacyChange ? 'EMAIL CHANGE' : 'EMAIL VERIFICATION'}</span>
-        <h1 id="verification-title">{legacyChange ? 'Request a new code' : verified ? 'Email verified' : 'Verify Your Email'}</h1>
+        <h1 id="verification-title">{legacyChange ? 'Request a new code' : 'Verify Your Email'}</h1>
         {legacyChange ? <>
           <p className="auth-intro">Email change links are no longer valid. Sign in with your current email address, then open Settings → My Account → Personal Information to request a new verification code.</p>
-          <Link className="button button-primary auth-submit" to="/login">Go to log in</Link>
-        </> : verified ? <>
-          <p className="auth-success" role="status">Your email address is verified. You can now sign in.</p>
           <Link className="button button-primary auth-submit" to="/login">Go to log in</Link>
         </> : !email ? <>
           <p className="auth-error" role="alert">This verification request is missing the account email. Please register again or request a code from the login page.</p>

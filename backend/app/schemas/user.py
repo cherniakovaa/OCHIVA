@@ -101,6 +101,10 @@ class TokenResponse(BaseModel):
     token_type: str
 
 
+class AccountVerificationResponse(TokenResponse):
+    message: str
+
+
 class RegistrationPendingResponse(BaseModel):
     email: EmailStr
     verification_required: bool = True

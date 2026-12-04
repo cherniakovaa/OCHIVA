@@ -41,6 +41,7 @@ def test_registration_verifies_a_six_digit_code_once(
     assert response.status_code == 200
     assert response.json()["verification_required"] is True
     assert response.json()["email_sent"] is True
+    assert "access_token" not in response.json()
     user = db_session.query(User).filter_by(email="verify-new@example.com").one()
     record = db_session.query(EmailToken).filter_by(user_id=user.id, purpose=TOKEN_PURPOSE_VERIFY).one()
     assert sent == [(user.email, "024681")]
@@ -53,14 +54,27 @@ def test_registration_verifies_a_six_digit_code_once(
     denied = client.get("/api/users/me", headers={"Authorization": f"Bearer {issued_token}"})
     assert denied.status_code == 403
     assert client.post("/api/auth/login", json={"identifier": user.email, "password": "ValidPass1!"}).status_code == 403
-    assert client.post("/api/auth/verify-email-code", json={"email": user.email, "code": "000000"}).status_code == 400
+    invalid = client.post("/api/auth/verify-email-code", json={"email": user.email, "code": "000000"})
+    assert invalid.status_code == 400
+    assert "access_token" not in invalid.json()
     db_session.refresh(record)
     assert record.attempt_count == 1
-    assert client.post("/api/auth/verify-email-code", json={"email": user.email, "code": "024681"}).status_code == 200
+    verified = client.post("/api/auth/verify-email-code", json={"email": user.email, "code": "024681"})
+    assert verified.status_code == 200
+    assert verified.json()["token_type"] == "bearer"
+    headers = {"Authorization": f"Bearer {verified.json()['access_token']}"}
     db_session.refresh(user)
     assert user.email_verified_at is not None
-    assert client.get("/api/users/me", headers={"Authorization": f"Bearer {issued_token}"}).status_code == 200
-    assert client.post("/api/auth/verify-email-code", json={"email": user.email, "code": "024681"}).status_code == 400
+    assert user.last_login_at == user.email_verified_at
+    me = client.get("/api/users/me", headers=headers)
+    assert me.status_code == 200
+    assert me.json()["id"] == user.id
+    workspaces = client.get("/api/users/me/workspaces", headers=headers)
+    assert workspaces.status_code == 200
+    assert workspaces.json()[0]["workspace"]["created_by"] == user.id
+    repeated = client.post("/api/auth/verify-email-code", json={"email": user.email, "code": "024681"})
+    assert repeated.status_code == 400
+    assert "access_token" not in repeated.json()
 
 
 def test_registration_code_attempt_limit_expiry_and_resend_cooldown(

@@ -33,7 +33,7 @@ type CurrentUser = ApiUser
 const sidebarItems: { id: View; label: string; icon: IconName }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
   { id: 'my-work', label: 'My Work', icon: 'work' },
-  { id: 'pm-work', label: 'PM Work', icon: 'work' },
+  { id: 'pm-work', label: 'PM Work', icon: 'clipboard-list' },
   { id: 'projects', label: 'Projects', icon: 'projects' },
   { id: 'users', label: 'Users', icon: 'users' },
   { id: 'reports', label: 'Reports', icon: 'reports' },
@@ -90,6 +90,7 @@ export default function DashboardPage() {
     return savedActive || getInitialWorkspace('').at(0)?.name || 'OCHIVA Studio'
   })
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false)
+  const workspaceMenuRef = useRef<HTMLDivElement>(null)
   const [creatingWorkspace, setCreatingWorkspace] = useState(false)
   const [newWorkspaceName, setNewWorkspaceName] = useState('')
   const [workspaceCreationError, setWorkspaceCreationError] = useState('')
@@ -199,6 +200,15 @@ export default function DashboardPage() {
   }, [currentUser, timerRunning, timerSeconds])
 
   useEffect(() => {
+    if (!workspaceMenuOpen) return
+    function closeOnOutsidePointer(event: PointerEvent) {
+      if (event.target instanceof Node && !workspaceMenuRef.current?.contains(event.target)) setWorkspaceMenuOpen(false)
+    }
+    document.addEventListener('pointerdown', closeOnOutsidePointer, true)
+    return () => document.removeEventListener('pointerdown', closeOnOutsidePointer, true)
+  }, [workspaceMenuOpen])
+
+  useEffect(() => {
     if (!profileMenuOpen) return
     function closeOnOutsidePointer(event: PointerEvent) {
       if (event.target instanceof Node && !profileMenuRef.current?.contains(event.target)) setProfileMenuOpen(false)
@@ -298,7 +308,7 @@ export default function DashboardPage() {
           <img src={ochivaLogo} alt="OCHIVA" />
         </Link>
 
-        <div className="workspace-picker-wrap">
+        <div ref={workspaceMenuRef} className="workspace-picker-wrap">
           <button
             className="workspace-picker"
             type="button"
@@ -609,7 +619,7 @@ function WorkspaceSection({ view, workspaceName, personalView }: { view: View; w
   )
 }
 
-type IconName = 'dashboard' | 'work' | 'projects' | 'users' | 'reports' | 'settings' | 'notifications' | 'chat' | 'calendar' | 'search' | 'clock' | 'play' | 'pause' | 'chevrons' | 'chevron' | 'check' | 'plus' | 'bell' | 'filter' | 'more' | 'close'
+type IconName = 'dashboard' | 'work' | 'clipboard-list' | 'projects' | 'users' | 'reports' | 'settings' | 'notifications' | 'chat' | 'calendar' | 'search' | 'clock' | 'play' | 'pause' | 'chevrons' | 'chevron' | 'check' | 'plus' | 'bell' | 'filter' | 'more' | 'close'
 
 function Icon({ name }: { name: IconName }) {
   const common = { fill: 'none', stroke: 'currentColor', strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, strokeWidth: 1.7, viewBox: '0 0 24 24', 'aria-hidden': true as const }
@@ -623,6 +633,10 @@ function Icon({ name }: { name: IconName }) {
     chat: <><path d="M5 4h14a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-6l-5 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z" /><circle cx="8.5" cy="10" r=".7" fill="currentColor" stroke="none" /><circle cx="12" cy="10" r=".7" fill="currentColor" stroke="none" /><circle cx="15.5" cy="10" r=".7" fill="currentColor" stroke="none" /></>,
     calendar: <><rect x="3.5" y="5" width="17" height="16" rx="2" /><path d="M7.5 3v4M16.5 3v4M3.5 9.5h17" /></>,
     work: <><rect x="3" y="6" width="18" height="14" rx="2" /><path d="M8 6V4h8v2M3 12h18" /></>,
+    'clipboard-list': <>
+      <rect x="8" y="3" width="8" height="4" rx="1" />
+      <path d="M8 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-1M9 11h6m-6 5h6" />
+    </>,
     search: <><circle cx="10.8" cy="10.8" r="6.3" /><path d="m15.5 15.5 4.2 4.2" /></>,
     clock: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7v5l3.2 2" /></>,
     play: <path d="m8 5 11 7-11 7z" />,
