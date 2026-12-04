@@ -1,3 +1,4 @@
+import { Feedback } from '../components/feedback/Notifications'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { getMyWork, reportPeriod, taskLink, type MyWorkResponse } from '../api/work'
@@ -95,9 +96,7 @@ export default function EmployeeOverview({ workspaceId, mode }: {
         ]}
         busy={!work && !error}
       >
-        {error ? <div className="work-error" role="alert">
-          <p className="project-error">{error}</p>{retryButton}
-        </div> : !work ? <p className="dashboard-summary-status" role="status">Loading work statistics…</p> : <>
+        {error ? <Feedback><p>{error}</p>{retryButton}</Feedback> : !work ? <p className="dashboard-summary-status" role="status">Loading work statistics…</p> : <>
           <DashboardSummaryStats metrics={metrics} />
           <AssignedTaskPreview tasks={focus} />
         </>}
@@ -118,8 +117,8 @@ export default function EmployeeOverview({ workspaceId, mode }: {
         <option value="">All statuses</option>{taskStatuses.map((item) => <option key={item}>{item}</option>)}
       </select></div>
     </div>
-    {!validPeriod ? <p className="project-error" role="alert">Choose a valid start and end date.</p> :
-      error ? <div className="work-error" role="alert"><p className="project-error">{error}</p>{retryButton}</div> :
+    {!validPeriod ? <Feedback>Choose a valid start and end date.</Feedback> :
+      error ? <Feedback><p>{error}</p>{retryButton}</Feedback> :
       !work ? <p role="status">Loading work statistics…</p> : <>
         <dl className="work-metrics">{metrics.map(([label, value]) => <div className="panel" key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
         <p className="dashboard-summary-status">The date range filters tasks by creation date. Work time and completion history are unavailable.</p>

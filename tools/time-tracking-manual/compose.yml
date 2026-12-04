@@ -1,0 +1,66 @@
+name: ochiva-time-manual
+
+services:
+  db:
+    image: postgres:16-alpine
+    pull_policy: never
+    environment:
+      POSTGRES_DB: ochiva_time_tracking_manual
+      POSTGRES_USER: ochiva_test
+      POSTGRES_PASSWORD: ${OCHIVA_MANUAL_DB_PASSWORD:?Generate the local environment with manage.ps1}
+    ports:
+      - "127.0.0.1:55437:5432"
+    volumes:
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "ochiva_test", "-d", "ochiva_time_tracking_manual"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    image: ochiva-backend:latest
+    pull_policy: never
+    environment:
+      DATABASE_URL: ""
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ochiva_time_tracking_manual
+      POSTGRES_USER: ochiva_test
+      POSTGRES_PASSWORD: ${OCHIVA_MANUAL_DB_PASSWORD:?Generate the local environment with manage.ps1}
+      JWT_SECRET_KEY: ${OCHIVA_MANUAL_JWT_SECRET:?Generate the local environment with manage.ps1}
+      FRONTEND_URL: http://localhost:5177
+      ATTACHMENT_CLEANUP_ENABLED: "false"
+      SMTP_HOST: ""
+      SMTP_FROM_EMAIL: ""
+      MEDIA_ROOT: /media
+      PYTHONPATH: /app
+      PYTHONDONTWRITEBYTECODE: "1"
+    ports:
+      - "127.0.0.1:8007:8000"
+    volumes:
+      - ../../backend:/app:ro
+      - ./seed.py:/manual/seed.py:ro
+      - media:/media
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    image: ochiva-frontend:latest
+    pull_policy: never
+    environment:
+      VITE_API_URL: ""
+    command: ["npm", "run", "dev", "--", "--config", "vite.manual.config.mjs", "--host", "0.0.0.0", "--strictPort"]
+    ports:
+      - "127.0.0.1:5177:5173"
+    volumes:
+      - ../../frontend/src:/app/src:ro
+      - ../../frontend/index.html:/app/index.html:ro
+      - ./vite.manual.config.mjs:/app/vite.manual.config.mjs:ro
+    depends_on:
+      - backend
+
+volumes:
+  data:
+  media:

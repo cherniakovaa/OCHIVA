@@ -1,3 +1,4 @@
+import { Feedback } from '../../components/feedback/Notifications'
 import { useEffect, useMemo, useState } from 'react'
 import { getPMWork, type PMWorkResponse, type ProjectManager } from '../../api/work'
 import { getWorkspaceMembers, type ApiWorkspaceMember } from '../../api/users'
@@ -123,7 +124,7 @@ export default function PMWorkPage({ workspaceId, workspaceName }: Props) {
       </WorkspacePageHeading>
 
       {loading && <p className="work-empty-state" role="status">Loading PM work...</p>}
-      {error && <p className="work-empty-state" role="alert">{error}</p>}
+      {error && <Feedback>{error}</Feedback>}
       {!loading && !error && !managers.length && <p className="work-empty-state">No Project Managers or Project Heads found in this Workspace.</p>}
       <div className="pm-work-manager-list">
         {!loading && !error && managers.map((manager) => {

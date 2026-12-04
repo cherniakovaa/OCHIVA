@@ -1,3 +1,5 @@
+import ConfirmDialog from './feedback/ConfirmDialog'
+import { Feedback, useNotify } from './feedback/Notifications'
 import { useEffect, useRef, useState } from 'react'
 import {
   ALLOWED_ATTACHMENT_EXTENSIONS,
@@ -57,7 +59,8 @@ export default function TaskAttachments({
   const [attachments, setAttachments] = useState<TaskAttachment[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
+  const [attachmentToDelete, setAttachmentToDelete] = useState<TaskAttachment | null>(null)
+  const notify = useNotify()
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
   const [uploading, setUploading] = useState(false)
@@ -107,7 +110,6 @@ export default function TaskAttachments({
   useEffect(() => {
     setSelectedFile(null)
     setActionError(null)
-    setNotice(null)
 
     if (inputRef.current) {
       inputRef.current.value = ''
@@ -120,7 +122,6 @@ export default function TaskAttachments({
 
   function handleFileSelection(file: File | null): void {
     setActionError(null)
-    setNotice(null)
 
     if (!file) {
       setSelectedFile(null)
@@ -148,7 +149,6 @@ export default function TaskAttachments({
 
     setUploading(true)
     setActionError(null)
-    setNotice(null)
 
     try {
       await uploadTaskAttachment(taskPath, selectedFile)
@@ -163,7 +163,7 @@ export default function TaskAttachments({
         inputRef.current.value = ''
       }
 
-      setNotice('File uploaded successfully.')
+      notify({ variant: 'success', title: 'Attachment uploaded' })
     } catch (error) {
       setActionError(errorMessage(error))
     } finally {
@@ -176,7 +176,6 @@ export default function TaskAttachments({
 
     setActiveAction(`download:${attachment.id}`)
     setActionError(null)
-    setNotice(null)
 
     try {
       const blob = await downloadTaskAttachment(
@@ -211,13 +210,9 @@ export default function TaskAttachments({
 
     if (!canDelete || readOnly) return
 
-    if (!window.confirm(`Delete "${attachment.original_filename}"?`)) {
-      return
-    }
-
+    setAttachmentToDelete(null)
     setActiveAction(`delete:${attachment.id}`)
     setActionError(null)
-    setNotice(null)
 
     try {
       await deleteTaskAttachment(taskPath, attachment.id)
@@ -226,7 +221,7 @@ export default function TaskAttachments({
         detail: { taskPath },
       }))
 
-      setNotice('Attachment deleted successfully.')
+      notify({ variant: 'success', title: 'Attachment deleted' })
     } catch (error) {
       setActionError(errorMessage(error))
     } finally {
@@ -280,17 +275,14 @@ export default function TaskAttachments({
         )}
       </div>}
 
-      {actionError && (
-        <p className="task-attachments__error" role="alert">
-          {actionError}
-        </p>
-      )}
-
-      {notice && (
-        <p className="task-attachments__success" role="status">
-          {notice}
-        </p>
-      )}
+      {actionError && <Feedback>{actionError}</Feedback>}
+      {attachmentToDelete && <ConfirmDialog
+        title="Delete attachment?"
+        description={`Delete "${attachmentToDelete.original_filename}" from this task?`}
+        confirmLabel="Delete attachment"
+        onCancel={() => setAttachmentToDelete(null)}
+        onConfirm={() => void handleDelete(attachmentToDelete)}
+      />}
 
       <div className="task-attachments__list">
         {attachments === null && !loadError && (
@@ -348,7 +340,7 @@ export default function TaskAttachments({
                         className="button button-danger button-small"
                         type="button"
                         disabled={busy}
-                        onClick={() => void handleDelete(attachment)}
+                        onClick={() => setAttachmentToDelete(attachment)}
                         aria-label={`Delete ${attachment.original_filename}`}
                       >
                         {activeAction === `delete:${attachment.id}`

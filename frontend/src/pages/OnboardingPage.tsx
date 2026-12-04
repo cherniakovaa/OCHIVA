@@ -1,3 +1,5 @@
+import { Feedback } from '../components/feedback/Notifications'
+import ValidatedForm from '../components/feedback/ValidatedForm'
 import { type ChangeEvent, type FormEvent, useEffect, useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router'
 import ochivaLogo from '../assets/ochiva-logo.png'
@@ -242,9 +244,9 @@ export default function OnboardingPage() {
         <h1 id="onboarding-question">{currentStep.question}</h1>
         <p className="auth-intro">{currentStep.help}</p>
 
-        <form className="auth-form onboarding-form" onSubmit={handleContinue}>
+        <ValidatedForm className="auth-form onboarding-form" onSubmit={handleContinue}>
           {currentStep.id === 'identity' && profileStatus === 'loading' && <p role="status">Loading your profile…</p>}
-          {currentStep.id === 'identity' && profileStatus === 'error' && <p className="auth-error" role="alert">Could not load your profile. Enter your name to continue.</p>}
+          {currentStep.id === 'identity' && profileStatus === 'error' && <Feedback>Could not load your profile. Enter your name to continue.</Feedback>}
           {currentStep.id === 'identity' && (
             <div className="onboarding-name-fields">
               <div className="onboarding-field">
@@ -394,7 +396,7 @@ export default function OnboardingPage() {
             </div>
           )}
 
-          {isLastStep && finishError && <p className="auth-error" role="alert">{finishError}</p>}
+          {isLastStep && finishError && <Feedback>{finishError}</Feedback>}
           <div className="onboarding-actions">
             {stepIndex > 0 && (
               <button className="button button-outline onboarding-back" type="button" onClick={() => setStepIndex((current) => current - 1)}>
@@ -405,7 +407,7 @@ export default function OnboardingPage() {
               {actionLabel}
             </button>
           </div>
-        </form>
+        </ValidatedForm>
       </section>
     </main>
   )
