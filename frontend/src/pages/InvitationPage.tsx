@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import ochivaLogo from '../assets/ochiva-logo.png'
-import { acceptInvitation, ApiError, registerWithInvitation, validateInvitation, workspacePositionLabel } from '../api/users'
+import { acceptInvitation, ApiError, getCurrentUser, registerWithInvitation, validateInvitation, workspacePositionLabel } from '../api/users'
 
 type InvitationInfo = Awaited<ReturnType<typeof validateInvitation>>
 
@@ -17,6 +17,7 @@ export default function InvitationPage() {
   const [message, setMessage] = useState('')
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [continueToOnboarding, setContinueToOnboarding] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -27,7 +28,11 @@ export default function InvitationPage() {
       if (accessToken) {
         try {
           await acceptInvitation(token, accessToken)
-          if (!cancelled) setMessage('Invitation accepted. You are now a member of this Workspace.')
+          const user = await getCurrentUser(accessToken)
+          if (!cancelled) {
+            setContinueToOnboarding(!user.onboarding_completed)
+            setMessage('Invitation accepted. You are now a member of this Workspace.')
+          }
         } catch (requestError) {
           if (!cancelled) setError(requestError instanceof Error ? requestError.message : 'Could not accept this invitation.')
         }
@@ -45,7 +50,7 @@ export default function InvitationPage() {
     try {
       const account = await registerWithInvitation({ username, first_name: firstName, last_name: lastName, email: invitation.email, password, token })
       localStorage.setItem('access_token', account.access_token)
-      navigate('/dashboard', { replace: true, state: { workspaceId: invitation.workspace_id } })
+      navigate('/onboarding', { replace: true, state: { workspaceId: invitation.workspace_id } })
     } catch (requestError) {
       setError(requestError instanceof ApiError ? requestError.message : 'Could not complete registration.')
     } finally { setBusy(false) }
@@ -76,7 +81,7 @@ export default function InvitationPage() {
                 <button
                   className="button button-primary auth-submit"
                   type="button"
-                  onClick={() => navigate('/dashboard', { replace: true, state: { workspaceId: invitation.workspace_id } })}
+                  onClick={() => navigate(continueToOnboarding ? '/onboarding' : '/dashboard', { replace: true, state: { workspaceId: invitation.workspace_id } })}
                 >
                   Go to OCHIVA
                 </button>

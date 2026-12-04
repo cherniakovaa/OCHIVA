@@ -23,7 +23,7 @@ import {
 import UserAvatar from '../components/UserAvatar'
 import WorkspacePageHeading from '../components/WorkspacePageHeading'
 import ResendCodeControl from '../components/ResendCodeControl'
-import { ABOUT_ME_MAX_LENGTH, getAboutMe, saveAboutMe } from '../features/profile/aboutMe'
+import { ABOUT_ME_MAX_LENGTH } from '../features/profile/aboutMe'
 
 type Section = 'general' | 'members' | 'roles' | 'profile' | 'security' | 'notifications'
 type Props = {
@@ -206,8 +206,7 @@ function WorkspaceRoles() {
 function PersonalInformation({ user, onUserUpdated }: { user: ApiUser; onUserUpdated: (user: ApiUser) => void }) {
   const [firstName, setFirstName] = useState(user.first_name ?? '')
   const [lastName, setLastName] = useState(user.last_name ?? '')
-  const [savedAbout, setSavedAbout] = useState(() => getAboutMe(user.id))
-  const [about, setAbout] = useState(savedAbout)
+  const [aboutMe, setAboutMe] = useState(user.about_me ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
@@ -228,8 +227,12 @@ function PersonalInformation({ user, onUserUpdated }: { user: ApiUser; onUserUpd
   const [photoPreviewError, setPhotoPreviewError] = useState('')
   const photoInputRef = useRef<HTMLInputElement>(null)
   const namesChanged = firstName.trim() !== (user.first_name ?? '') || lastName.trim() !== (user.last_name ?? '')
-  const aboutChanged = about.trim() !== savedAbout
-  useEffect(() => { setFirstName(user.first_name ?? ''); setLastName(user.last_name ?? '') }, [user])
+  const aboutChanged = aboutMe.trim() !== (user.about_me ?? '')
+  useEffect(() => {
+    setFirstName(user.first_name ?? '')
+    setLastName(user.last_name ?? '')
+    setAboutMe(user.about_me ?? '')
+  }, [user])
   useEffect(() => {
     const token = localStorage.getItem('access_token')
     if (!token) return
@@ -397,17 +400,13 @@ function PersonalInformation({ user, onUserUpdated }: { user: ApiUser; onUserUpd
     if (!token) { setError('Your session has expired. Please sign in again.'); return }
     setBusy(true); setError(''); setSuccess('')
     try {
-      if (namesChanged) {
-        const updated = await updateCurrentUser({ first_name: firstName.trim(), last_name: lastName.trim() }, token)
-        onUserUpdated(updated)
-      }
-      if (aboutChanged) {
-        const description = about.trim()
-        try { saveAboutMe(user.id, description) }
-        catch { setError('Could not save your description in this browser.'); return }
-        setSavedAbout(description)
-        setAbout(description)
-      }
+      const updated = await updateCurrentUser({
+        first_name: firstName.trim(),
+        last_name: lastName.trim(),
+        about_me: aboutMe.trim() || null,
+      }, token)
+      onUserUpdated(updated)
+      setAboutMe(updated.about_me ?? '')
       setSuccess('Personal information saved.')
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not save profile changes.') }
     finally { setBusy(false) }
@@ -441,10 +440,10 @@ function PersonalInformation({ user, onUserUpdated }: { user: ApiUser; onUserUpd
         </dl>
       </section>
       <label className="settings-field">
-        <span>About me</span>
-        <textarea value={about} rows={4} maxLength={ABOUT_ME_MAX_LENGTH} disabled={busy} onChange={(event) => setAbout(event.currentTarget.value)} />
-        <small>Saved in this browser · {about.length} / {ABOUT_ME_MAX_LENGTH}</small>
+        <span>About Me</span>
+        <textarea value={aboutMe} rows={4} maxLength={ABOUT_ME_MAX_LENGTH} disabled={busy} onChange={(event) => setAboutMe(event.currentTarget.value)} />
       </label>
+      <span className="settings-character-count">Saved to your account · {aboutMe.length} / {ABOUT_ME_MAX_LENGTH}</span>
       <div className="settings-actions"><button className="button button-primary" type="submit" disabled={busy || (!namesChanged && !aboutChanged)}>{busy ? 'Saving…' : 'Save changes'}</button></div>
     </form>
     {emailModalOpen && <div className="settings-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) void cancelEmailCode() }}><section className="settings-email-modal" role="dialog" aria-modal="true" aria-labelledby="email-change-title"><button className="settings-modal-close" type="button" aria-label="Close dialog" onClick={() => void cancelEmailCode()}>×</button><span className="eyebrow">Account security</span>

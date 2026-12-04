@@ -1,4 +1,6 @@
+import os
 import sys
+from threading import Event, Thread
 from pathlib import Path
 
 import pytest
@@ -17,13 +19,16 @@ from app.models.workspace import Workspace
 from app.models.workspace_member import WorkspaceMember
 
 
-TEST_DATABASE_URL = "sqlite://"
+TEST_DATABASE_URL = os.environ.get("OCHIVA_TEST_DATABASE_URL", "sqlite://")
 
-test_engine = create_engine(
-    TEST_DATABASE_URL,
-    connect_args={"check_same_thread": False},
-    poolclass=StaticPool,
-)
+if TEST_DATABASE_URL.startswith("sqlite"):
+    test_engine = create_engine(
+        TEST_DATABASE_URL,
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+else:
+    test_engine = create_engine(TEST_DATABASE_URL)
 TestingSessionLocal = sessionmaker(
     bind=test_engine,
     autoflush=False,
@@ -44,10 +49,18 @@ def db_session() -> Session:
 
 
 @pytest.fixture
-def client(db_session: Session):
+def client(db_session: Session, monkeypatch: pytest.MonkeyPatch):
     def override_get_db():
         yield db_session
 
+    def idle_cleanup_scheduler():
+        stop_event = Event()
+        thread = Thread(target=stop_event.wait, daemon=True)
+        thread.start()
+        return stop_event, thread
+
+    monkeypatch.setattr("app.main.start_attachment_cleanup_scheduler", idle_cleanup_scheduler)
+    monkeypatch.setattr("app.api.auth.send_account_verification", lambda **kwargs: None)
     app.dependency_overrides[get_db] = override_get_db
 
     with TestClient(app) as test_client:

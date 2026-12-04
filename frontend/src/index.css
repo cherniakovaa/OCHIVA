@@ -1099,6 +1099,9 @@ textarea { border-radius: var(--control-radius-multiline); }
 .settings-field input:focus, .settings-field textarea:focus { border-color: rgba(255,215,166,.58); box-shadow: 0 0 0 2px rgba(255,215,166,.12); }
 .settings-field input:disabled, .settings-field input[readonly], .settings-field textarea:disabled { color: #aaa7b2; background: rgba(255,255,255,.02); }
 .settings-field small { color: var(--soft-muted); font-size: 10px; font-weight: 400; line-height: 1.5; }
+.settings-field textarea { width: 100%; min-height: 96px; padding: 10px 12px; border: 1px solid rgba(255,255,255,.12); color: var(--ink); background: rgba(255,255,255,.035); font: inherit; font-weight: 400; resize: vertical; }
+.settings-field textarea:focus { border-color: rgba(255,215,166,.58); box-shadow: 0 0 0 2px rgba(255,215,166,.12); }
+.settings-character-count { justify-self: end; color: var(--soft-muted); font-size: 10px; }
 .settings-two-columns, .settings-stat-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; }
 .settings-metadata { max-width: 680px; }
 .settings-metadata h3 { margin: 0 0 6px; font-size: 13px; }
