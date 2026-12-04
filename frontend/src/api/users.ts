@@ -1,3 +1,6 @@
+import { ApiError, fetchApi, readApiError } from './errors'
+export { ApiError } from './errors'
+
 export interface ApiUser {
   id: number
   username: string
@@ -90,44 +93,18 @@ export interface ApiUserPreferences {
   notifications: ApiNotificationPreferences
 }
 
-export class ApiError extends Error {
-  constructor(message: string, readonly status?: number) {
-    super(message)
-    this.name = 'ApiError'
-  }
-}
-
 const API_BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
 
 export async function request<T>(path: string, token?: string, init: RequestInit = {}): Promise<T> {
-  let response: Response
-  try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
-      ...init,
-      headers: {
-        ...(init.body && !(init.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}),
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...init.headers,
-      },
-    })
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') throw error
-    throw new ApiError('Could not connect to the server. Check your connection and try again.')
-  }
-
-  if (!response.ok) {
-    let message = 'The request could not be completed. Please try again.'
-    // Invitation delivery uses 502/503 with actionable, non-sensitive details.
-    // Keep unexpected 500 responses generic so server internals are not exposed.
-    if (response.status < 500 || response.status === 502 || response.status === 503) {
-      try {
-        const data = await response.json() as { detail?: string }
-        if (typeof data.detail === 'string') message = data.detail
-      } catch { /* Keep the safe default message. */ }
-    }
-    if (response.status === 401) message = 'Your session has expired. Please sign in again.'
-    throw new ApiError(message, response.status)
-  }
+  const response = await fetchApi(`${API_BASE_URL}${path}`, {
+    ...init,
+    headers: {
+      ...(init.body && !(init.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...init.headers,
+    },
+  })
+  if (!response.ok) throw await readApiError(response)
   if (response.status === 204) return undefined as T
   return response.json() as Promise<T>
 }

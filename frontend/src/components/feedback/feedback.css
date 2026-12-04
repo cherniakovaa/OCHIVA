@@ -1,0 +1,60 @@
+.ochiva-feedback, .ochiva-toast {
+  --feedback-color: var(--accent);
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--card-border);
+  border-inline-start: 3px solid var(--feedback-color);
+  border-radius: var(--radius-dropdown);
+}
+.ochiva-feedback.is-error, .ochiva-toast.is-error { --feedback-color: #ff9a9f; }
+.ochiva-feedback.is-warning, .ochiva-toast.is-warning { --feedback-color: #edbd69; }
+.ochiva-feedback.is-success, .ochiva-toast.is-success { --feedback-color: #97d8af; }
+.ochiva-feedback { padding: 9px 12px; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.ochiva-feedback > p, .ochiva-toast p { margin: 0; }
+.field-feedback, .field-error { display: block; color: #ffb7bb; font-size: 11px; line-height: 1.45; margin: 3px 0 0; font-weight: 400; }
+form :is(input, select, textarea, button)[aria-invalid="true"] { border-color: #f27f86; }
+form :is(input, select, textarea, button)[aria-invalid="true"]:focus { border-color: #ff9a9f; }
+.ochiva-toast-viewport {
+  position: fixed;
+  inset: clamp(62px, 10vh, 86px) max(12px, env(safe-area-inset-right)) auto auto;
+  z-index: 1000;
+  width: min(350px, calc(100vw - 24px));
+  max-height: calc(100dvh - 100px);
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  pointer-events: none;
+}
+.ochiva-toast {
+  display: grid;
+  grid-template-columns: 19px minmax(0, 1fr) 28px;
+  align-items: start;
+  gap: 9px;
+  margin-bottom: 8px;
+  padding: 10px 9px 10px 12px;
+  font-size: 12px;
+  line-height: 1.45;
+  pointer-events: auto;
+  animation: ochiva-toast-in .16s ease-out both;
+}
+.ochiva-toast.is-leaving { animation: ochiva-toast-out .14s ease-in both; }
+.ochiva-toast-symbol { width: 18px; height: 18px; margin-top: 1px; color: var(--feedback-color); }
+.ochiva-toast strong { display: block; overflow-wrap: anywhere; }
+.ochiva-toast p { margin-top: 3px; color: var(--ink); overflow-wrap: anywhere; }
+.ochiva-toast .icon-button { width: 28px; height: 28px; margin-top: -3px; }
+.ochiva-toast .button { margin-top: 6px; }
+.ochiva-confirm:modal {
+  position: fixed;
+  inset: 0;
+  width: min(calc(100vw - 32px), 400px);
+  height: fit-content;
+  margin: auto;
+  color: var(--ink);
+  background: var(--surface);
+}
+.ochiva-confirm::backdrop { background: rgb(0 0 0 / 38%); }
+@keyframes ochiva-toast-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes ochiva-toast-out { to { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .ochiva-toast, .ochiva-toast.is-leaving { animation: none; } }

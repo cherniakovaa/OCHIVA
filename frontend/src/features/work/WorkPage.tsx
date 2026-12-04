@@ -1,3 +1,6 @@
+import { Feedback, useNotify } from '../../components/feedback/Notifications'
+import { showApiFieldFeedback, showFieldFeedback } from '../../components/feedback/formValidation'
+import ValidatedForm from '../../components/feedback/ValidatedForm'
 ﻿import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import {
@@ -15,6 +18,7 @@ import UserAvatar from '../../components/UserAvatar'
 import { getMemberDisplayName, getMemberInitials } from '../../components/memberProfile'
 import { assignedTaskTransition } from '../../components/taskWorkflow'
 import { getDateKey } from '../calendar/calendarUtils'
+import { openTimerFor, unassigned } from '../time-tracking/api'
 import { workTaskPriorities, workTaskStatuses, type WorkPersonalTask, type WorkProject, type WorkTask, type WorkTaskStatus } from './types'
 
 type Props = {
@@ -72,6 +76,7 @@ export default function WorkPage({
   const [projects, setProjects] = useState<WorkProject[]>([])
   const [people, setPeople] = useState<TaskPeople>(new Map())
   const [loading, setLoading] = useState(initialTasks === undefined)
+  const notify = useNotify()
   const [error, setError] = useState('')
   const [revision, setRevision] = useState(0)
   const [dialog, setDialog] = useState<TaskDialog | null>(null)
@@ -197,10 +202,11 @@ export default function WorkPage({
     event.preventDefault()
     const token = localStorage.getItem('access_token')
     if (!dialog || !allowCreate || monitoring || !workspaceId || !token || saving || (activeTask && !canEdit)) return
-    const fields = new FormData(event.currentTarget)
+    const form = event.currentTarget
+    const fields = new FormData(form)
     const title = String(fields.get('title') ?? '').trim()
     if (!title) {
-      setDialogError('Enter a task name.')
+      showFieldFeedback(form, 'title', 'Enter a task name.')
       return
     }
     const payload: PersonalTaskPayload = {
@@ -225,7 +231,9 @@ export default function WorkPage({
         setDeadline(null)
       }
       openTask(task)
+      notify({ variant: 'success', title: activeTask ? 'Personal task updated' : 'Personal task created' })
     } catch (reason) {
+      if (showApiFieldFeedback(form, reason)) return
       setDialogError(reason instanceof Error ? reason.message : 'Could not save the task.')
     } finally {
       setSaving(false)
@@ -241,6 +249,7 @@ export default function WorkPage({
       await deletePersonalTask(workspaceId, activeTask.apiId, token)
       setTasks((current) => current.filter(({ id }) => id !== activeTask.id))
       dialogRef.current?.close()
+      notify({ variant: 'success', title: 'Personal task deleted' })
     } catch (reason) {
       setDialogError(reason instanceof Error ? reason.message : 'Could not delete the task.')
     } finally {
@@ -330,7 +339,7 @@ export default function WorkPage({
           {dialog.mode === 'preview' && dialog.task.kind === 'personal' && canEdit && <button className="button button-outline button-small" type="button"
             onClick={() => { if (dialog.task.kind === 'personal') { setDialogError(''); setDialog({ mode: 'edit', task: dialog.task }) } }}>Edit task</button>}
         </header>
-        {dialogError && <p className="project-error" role="alert">{dialogError}</p>}
+        {dialogError && <Feedback>{dialogError}</Feedback>}
         {dialog.mode === 'preview' ? (
           <>
             <dl className="task-preview-details">
@@ -389,6 +398,14 @@ export default function WorkPage({
             </p>
             {confirmDelete && <p role="status">Delete this personal task?</p>}
             <div className="dialog-actions">
+              {!monitoring && workspaceId && <button className="button button-outline" type="button" onClick={() => {
+                const task = dialog.task
+                openTimerFor({
+                  ...unassigned, workspace_id: workspaceId, project_id: task.project?.id ?? null,
+                  task_id: task.kind === 'project' ? task.apiId : null,
+                  personal_task_id: task.kind === 'personal' ? task.apiId : null,
+                })
+              }}>Track time</button>}
               {canEdit && <button className="button button-danger" type="button" disabled={saving}
                 onClick={() => confirmDelete ? void deleteTask() : setConfirmDelete(true)}>{confirmDelete ? 'Confirm deletion' : 'Delete task'}</button>}
               {!monitoring && dialog.task.kind === 'project' && <Link className="button button-primary" to={taskLink(dialog.task.apiId, dialog.task.project.id)}>Open in project</Link>}
@@ -396,7 +413,7 @@ export default function WorkPage({
                 onClick={() => confirmDelete ? setConfirmDelete(false) : dialogRef.current?.close()}>{confirmDelete ? 'Cancel' : 'Close'}</button>
             </div>
           </>
-        ) : <form key={dialog.mode} onSubmit={(event) => void saveTask(event)}>
+        ) : <ValidatedForm key={dialog.mode} onSubmit={(event) => void saveTask(event)}>
           <label htmlFor="work-task-name">Task name</label>
           <input id="work-task-name" name="title" defaultValue={activeTask?.title} required maxLength={120} disabled={saving} autoFocus />
           <label htmlFor="work-task-status">Status</label>
@@ -418,7 +435,7 @@ export default function WorkPage({
             <button className="button button-outline" type="button" disabled={saving} onClick={() => activeTask ? openTask(activeTask) : dialogRef.current?.close()}>Cancel</button>
             <button className="button button-primary" disabled={saving}>{saving ? 'Saving…' : 'Save task'}</button>
           </div>
-        </form>}
+        </ValidatedForm>}
       </dialog>}
     </div>
   )

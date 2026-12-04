@@ -1,3 +1,6 @@
+import { showApiFieldFeedback } from '../components/feedback/formValidation'
+import { Feedback } from '../components/feedback/Notifications'
+import ValidatedForm from '../components/feedback/ValidatedForm'
 import { type FormEvent, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import ochivaLogo from '../assets/ochiva-logo.png'
@@ -55,6 +58,7 @@ export default function RegisterPage() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const form = event.currentTarget
 
     const nextErrors: FieldErrors = {
       first_name: firstName.trim() ? undefined : 'First name is required.',
@@ -65,7 +69,11 @@ export default function RegisterPage() {
     }
     setFieldErrors(nextErrors)
     setError('')
-    if (Object.values(nextErrors).some(Boolean)) return
+    const invalid = Object.entries(nextErrors).find(([, message]) => message)?.[0]
+    if (invalid) {
+      ;(form.elements.namedItem(invalid) as HTMLElement | null)?.focus()
+      return
+    }
 
     setIsLoading(true)
     try {
@@ -73,14 +81,17 @@ export default function RegisterPage() {
       const resendUntil = Date.now() + result.resend_after_seconds * 1000
       navigate(`/verify-email?email=${encodeURIComponent(result.email)}&resendUntil=${resendUntil}${result.email_sent ? '' : '&deliveryFailed=1'}`, { replace: true })
     } catch (requestError) {
+      if (showApiFieldFeedback(form, requestError)) return
       const message = requestError instanceof Error ? requestError.message : 'Something went wrong. Please try again.'
       if (message === 'Email already registered') {
-          setFieldErrors({ email: 'This email is already in use.' })
-          return
+        setFieldErrors({ email: 'This email is already in use.' })
+        ;(form.elements.namedItem('email') as HTMLElement | null)?.focus()
+        return
       }
       if (message === 'Username already registered') {
-          setFieldErrors({ username: 'This username is already taken.' })
-          return
+        setFieldErrors({ username: 'This username is already taken.' })
+        ;(form.elements.namedItem('username') as HTMLElement | null)?.focus()
+        return
       }
       setError(message)
     } finally {
@@ -101,8 +112,8 @@ export default function RegisterPage() {
         <h1 id="register-title">Create your account</h1>
         <p className="auth-intro">Fill in your details to set up your account.</p>
 
-        <form className="auth-form" onSubmit={handleSubmit} noValidate>
-          {error && <p className="auth-error" data-testid="register-error" role="alert">{error}</p>}
+        <ValidatedForm className="auth-form" onSubmit={handleSubmit}>
+          {error && <div data-testid="register-error"><Feedback>{error}</Feedback></div>}
 
           <div className="auth-field">
             <label htmlFor="register-first-name">First name <span className="required-mark" aria-hidden="true">*</span></label>
@@ -195,7 +206,7 @@ export default function RegisterPage() {
           <button className="button button-primary auth-submit" type="submit" disabled={isLoading} data-testid="register-submit">
             {isLoading ? 'Creating account...' : 'Sign up'}
           </button>
-        </form>
+        </ValidatedForm>
 
         <p className="auth-switch">
           Already have an account? <Link to="/login" data-testid="register-login-link">Log in</Link>

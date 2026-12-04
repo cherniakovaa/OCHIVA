@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getPersonalTasks } from '../../api/work'
+import { request } from '../../api/users'
 import type { CalendarEvent } from './calendarTypes'
-
-const apiBase = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
 
 type Result =
   | { url: string; events: CalendarEvent[]; error?: never }
@@ -11,7 +10,7 @@ type Result =
 export function useCalendarEvents(workspaceId: number | null, start: string, end: string) {
   const [result, setResult] = useState<Result | null>(null)
   const [attempt, setAttempt] = useState(0)
-  const url = workspaceId === null ? null : `${apiBase}/api/workspaces/${workspaceId}/calendar?start=${start}&end=${end}`
+  const url = workspaceId === null ? null : `/api/workspaces/${workspaceId}/calendar?start=${start}&end=${end}`
 
   useEffect(() => {
     if (!url || workspaceId === null) return
@@ -20,15 +19,10 @@ export function useCalendarEvents(workspaceId: number | null, start: string, end
 
     async function load(requestUrl: string, requestedWorkspace: number) {
       try {
-        const [response, personalTasks] = await Promise.all([
-          fetch(requestUrl, {
-            signal: controller.signal,
-            headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-          }),
+        const [events, personalTasks] = await Promise.all([
+          request<CalendarEvent[]>(requestUrl, token ?? undefined, { signal: controller.signal }),
           getPersonalTasks(requestedWorkspace, token ?? '', controller.signal),
         ])
-        if (!response.ok) throw new Error('Unable to load calendar deadlines.')
-        const events: CalendarEvent[] = await response.json()
         for (const task of personalTasks) {
           if (!task.due_date || task.due_date < start || task.due_date > end) continue
           events.push({
@@ -40,8 +34,10 @@ export function useCalendarEvents(workspaceId: number | null, start: string, end
         events.sort((first, second) => first.date.localeCompare(second.date)
           || first.type.localeCompare(second.type) || first.title.localeCompare(second.title) || first.id.localeCompare(second.id))
         if (!controller.signal.aborted) setResult({ url: requestUrl, events })
-      } catch {
-        if (!controller.signal.aborted) setResult({ url: requestUrl, error: 'Unable to load calendar deadlines.' })
+      } catch (reason) {
+        if (!controller.signal.aborted) {
+          setResult({ url: requestUrl, error: reason instanceof Error ? reason.message : 'Unable to load calendar deadlines.' })
+        }
       }
     }
 

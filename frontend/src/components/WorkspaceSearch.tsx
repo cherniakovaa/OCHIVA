@@ -1,3 +1,4 @@
+import { Feedback } from './feedback/Notifications'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { searchMyWorkspace, taskLink, type WorkSearchResult } from '../api/work'
@@ -44,7 +45,7 @@ export default function WorkspaceSearch({ workspaceId, icon }: { workspaceId: nu
       onChange={(event) => { setValue(event.currentTarget.value); setActive(true) }} />
     <kbd>⌘ K</kbd>
     {active && query && workspaceId && <div className="workspace-search-results">
-      {!matching ? <p role="status">Searching…</p> : matching.error ? <p role="alert">{matching.error}</p> :
+      {!matching ? <p role="status">Searching…</p> : matching.error ? <Feedback>{matching.error}</Feedback> :
         matching.results.length ? <ul aria-label="Search results">{matching.results.map((result) => (
           <li key={`${result.project_id}:${result.task_id}`}><Link onClick={() => { setValue(''); setActive(false); setResponse(null) }}
             to={result.task_id !== null ? taskLink(result.task_id, result.project_id) : `/projects/${result.project_id}`}>

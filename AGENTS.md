@@ -406,6 +406,13 @@ a three-person engineering diploma project.
 - Use the shared DatePicker for date selection and the global select styles for native selects. Keep native select semantics and the dark fallback for browsers without customizable select support.
 - Reuse existing UI primitives and design tokens. Preserve the dark theme, branding and styling system.
 
+### Form validation and notifications
+
+- Use `ValidatedForm` for submit-driven forms. Keep native constraints such as `required`, `type`, `pattern`, and numeric ranges for accessibility and custom validation.
+- Use `showFieldFeedback` for custom rules such as chronological ranges and password confirmation. Give controls API field names, and use `showApiFieldFeedback` when handling FastAPI validation errors. Keep unmatched errors visible as a form-level `Feedback` message.
+- Use `useNotify` from the root notification provider for completed actions and operation-level errors that need a toast. Use `Feedback` for persistent errors, warnings, and information in context. Present the same failure once.
+- Use the shared `ConfirmDialog` for new destructive prompts. Preserve an existing suitable application confirmation. Do not use JavaScript alert, confirm, or prompt dialogs.
+
 ### Task UI
 
 - Order task fields as Name, Status, Priority, Deadline, Assignees, Tester when supported, and Description. Use shared pill controls and action buttons, with the shared multiline radius for Description and comments.
