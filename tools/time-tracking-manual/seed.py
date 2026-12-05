@@ -42,7 +42,7 @@ def verify_database(require_revision: bool) -> None:
         )).one()
         if destination[0] != DATABASE or destination[1] != "ochiva_test" or not destination[2].startswith("16."):
             raise RuntimeError("Unexpected PostgreSQL identity.")
-        if require_revision and connection.scalar(text("select version_num from alembic_version")) != "f1b83ea27d64":
+        if require_revision and connection.scalar(text("select version_num from alembic_version")) != "e94f3a7c2d10":
             raise RuntimeError("Time tracking migration is missing.")
         print(f"Verified {DATABASE} on PostgreSQL {destination[2].split()[0]}.")
 
@@ -105,9 +105,10 @@ def seed() -> None:
 
         actors = {}
         for role, (username, last_name) in USERS.items():
+            # Local QA accounts bypass onboarding without claiming a completion timestamp.
             actors[role] = User(
                 username=username, email=f"{username}@example.com", first_name="QA", last_name=last_name,
-                password_hash=hash_password(TEST_PASSWORD), email_verification_required=True,
+                password_hash=hash_password(TEST_PASSWORD), email_verification_required=True, onboarding_required=False,
                 email_verified_at=datetime.now(timezone.utc).replace(tzinfo=None),
             )
         db.add_all(actors.values())

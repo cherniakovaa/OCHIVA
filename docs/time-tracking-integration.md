@@ -2,7 +2,7 @@
 
 ## Database review
 
-This feature starts at integration commit `ca67d08`. Revision `f1b83ea27d64` follows `d27e6a914c31`, which already includes personal tasks (`a7c9e1f2b4d6`) and project-head designation. The onboarding persistence revision `d610be3c2a94` was absent from the fetched graph. Review parallel heads and coordinate their integration before applying shared migrations.
+Time Tracking revision `f1b83ea27d64` and onboarding revision `d610be3c2a94` share parent `d27e6a914c31`; `c8b1e6a94f23` extends onboarding with legacy-account eligibility. Merge revision `e94f3a7c2d10` joins the two compatible branches without schema operations and is the single integrated Alembic head.
 
 | Table | Data and integrity |
 | --- | --- |
@@ -46,7 +46,7 @@ Earlier browser timer values have no verified timestamps or attribution and rema
 
 ## Review and verification
 
-Review the parent revision and migration graph before shared integration. On a disposable PostgreSQL 16 instance, first verify the database host, name, server version and current revision. Upgrade to the known baseline and then to `f1b83ea27d64`. Review the partial indexes and checks and run the test suites. Run downgrade only in a disposable environment. It removes the three new tables and all time and audit records in them.
+On a disposable PostgreSQL 16 instance, verify the host, database name, server version and current revision. Validate upgrades from `d27e6a914c31`, `c8b1e6a94f23` and `f1b83ea27d64` to `e94f3a7c2d10`; the merge revision has no schema operations. Review the partial indexes and checks and run the test suites. Run downgrade only in a disposable environment: downgrading through the Time Tracking branch removes its three tables and their time and audit records.
 
 With the disposable database configured and verified, run:
 

@@ -5,7 +5,7 @@ import ValidatedForm from '../components/feedback/ValidatedForm'
 import { type FormEvent, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import ochivaLogo from '../assets/ochiva-logo.png'
-import { acceptInvitation, resendAccountVerification } from '../api/users'
+import { acceptInvitation, getCurrentUser, resendAccountVerification, validateInvitation } from '../api/users'
 
 type LoginField = 'identifier' | 'password'
 type FieldErrors = Partial<Record<LoginField, string>>
@@ -58,10 +58,17 @@ export default function LoginPage() {
       const data = await response.json()
       localStorage.setItem('access_token', data.access_token)
       const invitationToken = new URLSearchParams(window.location.search).get('invitationToken')
+      let invitationWorkspaceId: number | undefined
       if (invitationToken) {
+        const invitation = await validateInvitation(invitationToken)
         await acceptInvitation(invitationToken, data.access_token)
+        invitationWorkspaceId = invitation.workspace_id
       }
-      navigate('/dashboard', { replace: true })
+      const user = await getCurrentUser(data.access_token)
+      navigate(user.onboarding_required && !user.onboarding_completed ? '/onboarding' : '/dashboard', {
+        replace: true,
+        state: invitationWorkspaceId ? { workspaceId: invitationWorkspaceId } : undefined,
+      })
     } catch (requestError) {
       if (showApiFieldFeedback(form, requestError)) return
       setError(requestError instanceof Error ? requestError.message : 'Something went wrong. Please try again.')

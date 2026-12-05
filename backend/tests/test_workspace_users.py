@@ -152,6 +152,7 @@ class WorkspaceUsersTest(unittest.TestCase):
         self.assertIsNone(self.db.scalar(select(ProjectMember.id).where(ProjectMember.user_id == user.id)))
         self.assertEqual(user.first_name, "New")
         self.assertEqual(user.last_name, "Person")
+        self.assertFalse(user.onboarding_completed)
         self.assertEqual(user.token_type, "bearer")
         self.assertTrue(user.access_token)
         self.assertIsNotNone(user.last_login_at)

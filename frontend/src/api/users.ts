@@ -11,6 +11,10 @@ export interface ApiUser {
   updated_at: string
   last_login_at?: string | null
   avatar_url?: string | null
+  about_me?: string | null
+  onboarding_purposes?: string[] | null
+  onboarding_completed?: boolean
+  onboarding_required: boolean
 }
 
 export interface ApiWorkspace {
@@ -19,6 +23,43 @@ export interface ApiWorkspace {
   created_by: number
   created_at: string
   updated_at: string
+  team_type?: string | null
+  team_size?: string | null
+  workspace_type?: string | null
+  description?: string | null
+}
+
+export interface ApiOnboardingWorkspace {
+  id: number
+  name: string
+  team_type: string | null
+  team_size: string | null
+  workspace_type: string | null
+  description: string | null
+}
+
+export interface ApiOnboarding {
+  first_name: string
+  last_name: string
+  about_me: string | null
+  purposes: string[]
+  avatar_url: string | null
+  onboarding_completed: boolean
+  onboarding_required: boolean
+  workspace: ApiOnboardingWorkspace
+}
+
+export interface OnboardingUpdate {
+  first_name: string
+  last_name: string
+  about_me: string | null
+  purposes: string[]
+  team_type: string | null
+  team_size: string | null
+  workspace_name: string
+  workspace_type: string | null
+  workspace_description: string | null
+  complete: boolean
 }
 
 export interface ApiWorkspaceMembership {
@@ -113,6 +154,16 @@ export function getCurrentUser(token: string, signal?: AbortSignal) {
   return request<ApiUser>('/api/users/me', token, { signal })
 }
 
+export function getMyOnboarding(token: string, signal?: AbortSignal) {
+  return request<ApiOnboarding>('/api/users/me/onboarding', token, { signal })
+}
+
+export function saveMyOnboarding(payload: OnboardingUpdate, token: string) {
+  return request<ApiOnboarding>('/api/users/me/onboarding', token, {
+    method: 'PUT', body: JSON.stringify(payload),
+  })
+}
+
 export function registerAccount(payload: { first_name: string; last_name: string; username: string; email: string; password: string }) {
   return request<{ email: string; verification_required: boolean; email_sent: boolean; resend_after_seconds: number }>('/api/auth/register', undefined, {
     method: 'POST', body: JSON.stringify(payload),
@@ -199,7 +250,7 @@ export function createWorkspace(name: string, token: string) {
   })
 }
 
-export function updateCurrentUser(payload: Pick<ApiUser, 'first_name' | 'last_name'>, token: string) {
+export function updateCurrentUser(payload: { first_name: string; last_name: string; about_me?: string | null }, token: string) {
   return request<ApiUser>('/api/users/me', token, { method: 'PATCH', body: JSON.stringify(payload) })
 }
 

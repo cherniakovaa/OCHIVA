@@ -29,7 +29,7 @@ switch ($Action) {
     'start' {
         Invoke-ManualCompose up -d --wait db
         Invoke-ManualCompose run --rm --no-deps backend python /manual/seed.py --verify
-        Invoke-ManualCompose run --rm --no-deps backend python -m alembic upgrade f1b83ea27d64
+        Invoke-ManualCompose run --rm --no-deps backend python -m alembic upgrade e94f3a7c2d10
         Invoke-ManualCompose run --rm --no-deps backend python /manual/seed.py
         Invoke-ManualCompose up -d backend frontend
         Invoke-ManualCompose ps

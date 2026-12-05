@@ -51,14 +51,15 @@ def actors():
     with engine.connect() as connection:
         assert connection.scalar(text("select current_database()")) == url.database
         assert connection.scalar(text("select version()")).startswith("PostgreSQL 16.")
-        assert connection.scalar(text("select version_num from alembic_version")) == "f1b83ea27d64"
+        assert connection.scalar(text("select version_num from alembic_version")) == "e94f3a7c2d10"
 
     with SessionLocal.begin() as db:
         marker = uuid4().hex[:12]
         users = {}
         for role in ("Admin", "PM", "Employee", "Tester", "Outsider"):
             username = f"{role.lower()}_{marker}"
-            user = User(username=username, email=f"{username}@example.com", password_hash="synthetic")
+            # These synthetic actors are legacy-exempt so this suite isolates Time Tracking behavior.
+            user = User(username=username, email=f"{username}@example.com", password_hash="synthetic", onboarding_required=False)
             db.add(user)
             users[role] = user
         db.flush()

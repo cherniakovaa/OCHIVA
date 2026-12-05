@@ -2,7 +2,7 @@ import ValidatedForm from '../components/feedback/ValidatedForm'
 import { useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import ochivaLogo from '../assets/ochiva-logo.png'
-import { resendAccountVerification, verifyAccountEmail } from '../api/users'
+import { getCurrentUser, resendAccountVerification, verifyAccountEmail } from '../api/users'
 import ResendCodeControl from '../components/ResendCodeControl'
 import { Feedback, useNotify } from '../components/feedback/Notifications'
 import { showApiFieldFeedback, showFieldFeedback } from '../components/feedback/formValidation'
@@ -32,7 +32,8 @@ export default function EmailVerificationPage({ legacyChange = false }: { legacy
       const { access_token } = await verifyAccountEmail(email, code)
       localStorage.setItem('access_token', access_token)
       notify({ variant: 'success', title: 'Email verified' })
-      navigate('/onboarding', { replace: true })
+      const user = await getCurrentUser(access_token)
+      navigate(user.onboarding_required && !user.onboarding_completed ? '/onboarding' : '/dashboard', { replace: true })
     } catch (reason) {
       if (showApiFieldFeedback(form, reason)) return
       if (reason instanceof ApiError && reason.status === 400 && showFieldFeedback(form, 'code', reason.message)) return

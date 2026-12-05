@@ -69,9 +69,9 @@ def test_registration_verifies_a_six_digit_code_once(
     me = client.get("/api/users/me", headers=headers)
     assert me.status_code == 200
     assert me.json()["id"] == user.id
+    assert me.json()["onboarding_required"] is True
     workspaces = client.get("/api/users/me/workspaces", headers=headers)
-    assert workspaces.status_code == 200
-    assert workspaces.json()[0]["workspace"]["created_by"] == user.id
+    assert workspaces.status_code == 403
     repeated = client.post("/api/auth/verify-email-code", json={"email": user.email, "code": "024681"})
     assert repeated.status_code == 400
     assert "access_token" not in repeated.json()

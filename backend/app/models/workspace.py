@@ -16,6 +16,11 @@ class Workspace(Base):
         nullable=False,
     )
 
+    team_type: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    team_size: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    workspace_type: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    description: Mapped[str | None] = mapped_column(String(300), nullable=True)
+
     created_by: Mapped[int] = mapped_column(
         ForeignKey("users.id"),
         nullable=False,

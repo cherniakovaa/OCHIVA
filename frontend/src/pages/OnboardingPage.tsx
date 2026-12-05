@@ -1,10 +1,12 @@
 import { Feedback } from '../components/feedback/Notifications'
+import { showApiFieldFeedback } from '../components/feedback/formValidation'
 import ValidatedForm from '../components/feedback/ValidatedForm'
 import { type ChangeEvent, type FormEvent, useEffect, useState } from 'react'
-import { Link, Navigate, useNavigate } from 'react-router'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router'
+import { deleteCurrentAvatar, getMyOnboarding, saveMyOnboarding, uploadCurrentAvatar } from '../api/users'
 import ochivaLogo from '../assets/ochiva-logo.png'
-import { getCurrentUser } from '../api/users'
-import { ABOUT_ME_MAX_LENGTH, saveAboutMe } from '../features/profile/aboutMe'
+import UserAvatar from '../components/UserAvatar'
+import { ABOUT_ME_MAX_LENGTH } from '../features/profile/aboutMe'
 
 type StepId =
   | 'identity'
@@ -131,17 +133,22 @@ const initialAnswers: Answers = {
 }
 
 export default function OnboardingPage() {
+  const location = useLocation()
   const navigate = useNavigate()
   const token = localStorage.getItem('access_token')
+  const invitationWorkspaceId = (location.state as { workspaceId?: number } | null)?.workspaceId
   const [answers, setAnswers] = useState<Answers>(initialAnswers)
   const [stepIndex, setStepIndex] = useState(0)
   const [photoPreview, setPhotoPreview] = useState('')
-  const [profileStatus, setProfileStatus] = useState<'loading' | 'loaded' | 'error'>('loading')
-  const [userId, setUserId] = useState<number | null>(null)
-  const [finishError, setFinishError] = useState('')
+  const [savedAvatarUrl, setSavedAvatarUrl] = useState<string | null>(null)
+  const [avatarCacheVersion, setAvatarCacheVersion] = useState(0)
+  const [removeSavedPhoto, setRemoveSavedPhoto] = useState(false)
+  const [isLoading, setIsLoading] = useState(true)
+  const [isSaving, setIsSaving] = useState(false)
+  const [error, setError] = useState('')
 
   const currentStep = steps[stepIndex]
-  const answered = hasAnswer(currentStep.id, answers)
+  const answered = hasAnswer(currentStep.id, answers, Boolean(savedAvatarUrl && !removeSavedPhoto))
   const isRequired = currentStep.id === 'identity' || currentStep.id === 'workspaceName'
   const isLastStep = stepIndex === steps.length - 1
   const progress = ((stepIndex + 1) / steps.length) * 100
@@ -154,21 +161,38 @@ export default function OnboardingPage() {
     if (!token) return
     const controller = new AbortController()
 
-    getCurrentUser(token, controller.signal).then((user) => {
+    getMyOnboarding(token, controller.signal).then((data) => {
       if (controller.signal.aborted) return
-      setUserId(user.id)
-      setAnswers((current) => ({
-        ...current,
-        firstName: user.first_name ?? '',
-        lastName: user.last_name ?? '',
-      }))
-      setProfileStatus('loaded')
-    }).catch(() => {
-      if (!controller.signal.aborted) setProfileStatus('error')
+      if (!data.onboarding_required || data.onboarding_completed) {
+        navigate('/dashboard', {
+          replace: true,
+          state: invitationWorkspaceId ? { workspaceId: invitationWorkspaceId } : undefined,
+        })
+        return
+      }
+      setAnswers({
+        firstName: data.first_name,
+        lastName: data.last_name,
+        photo: null,
+        about: data.about_me ?? '',
+        purposes: data.purposes,
+        teamType: data.workspace.team_type ?? '',
+        teamSize: data.workspace.team_size ?? '',
+        workspaceName: data.workspace.name,
+        workspaceType: data.workspace.workspace_type ?? '',
+        workspaceDescription: data.workspace.description ?? '',
+      })
+      setSavedAvatarUrl(data.avatar_url)
+    }).catch((reason: unknown) => {
+      if (!controller.signal.aborted) {
+        setError(reason instanceof Error ? reason.message : 'Could not load your onboarding details.')
+      }
+    }).finally(() => {
+      if (!controller.signal.aborted) setIsLoading(false)
     })
 
     return () => controller.abort()
-  }, [token])
+  }, [invitationWorkspaceId, navigate, token])
 
   useEffect(() => {
     if (!answers.photo) {
@@ -196,22 +220,80 @@ export default function OnboardingPage() {
 
   function handlePhotoChange(event: ChangeEvent<HTMLInputElement>) {
     updateAnswer('photo', event.currentTarget.files?.[0] ?? null)
+    setRemoveSavedPhoto(false)
   }
 
-  function handleContinue(event: FormEvent<HTMLFormElement>) {
+  async function handleContinue(event: FormEvent<HTMLFormElement>) {
+    const form = event.currentTarget
     event.preventDefault()
-    if (!canContinue) return
+    if (!canContinue || isSaving) return
 
-    if (isLastStep) {
-      if (userId !== null && answers.about.trim()) {
-        try { saveAboutMe(userId, answers.about) }
-        catch { setFinishError('Could not save your description in this browser. Go back and clear it to finish without it.'); return }
-      }
-      navigate('/dashboard', { replace: true, state: { workspaceName: answers.workspaceName.trim() } })
+    if (!token) {
+      setError('Your session has expired. Please sign in again to continue.')
       return
     }
 
-    setStepIndex((current) => current + 1)
+    setError('')
+    setIsSaving(true)
+    try {
+      if (answers.photo) {
+        const updatedUser = await uploadCurrentAvatar(answers.photo, token)
+        setSavedAvatarUrl(updatedUser.avatar_url ?? null)
+        setAvatarCacheVersion((version) => version + 1)
+        updateAnswer('photo', null)
+      } else if (removeSavedPhoto) {
+        const updatedUser = await deleteCurrentAvatar(token)
+        setSavedAvatarUrl(updatedUser.avatar_url ?? null)
+        setRemoveSavedPhoto(false)
+      }
+
+      const saved = await saveMyOnboarding({
+        first_name: answers.firstName.trim(),
+        last_name: answers.lastName.trim(),
+        about_me: answers.about.trim() || null,
+        purposes: answers.purposes,
+        team_type: answers.teamType || null,
+        team_size: answers.teamSize || null,
+        workspace_name: answers.workspaceName.trim(),
+        workspace_type: answers.workspaceType || null,
+        workspace_description: answers.workspaceDescription.trim() || null,
+        complete: isLastStep,
+      }, token)
+
+      setAnswers((current) => ({
+        ...current,
+        firstName: saved.first_name,
+        lastName: saved.last_name,
+        photo: null,
+        about: saved.about_me ?? '',
+        purposes: saved.purposes,
+        teamType: saved.workspace.team_type ?? '',
+        teamSize: saved.workspace.team_size ?? '',
+        workspaceName: saved.workspace.name,
+        workspaceType: saved.workspace.workspace_type ?? '',
+        workspaceDescription: saved.workspace.description ?? '',
+      }))
+      setSavedAvatarUrl(saved.avatar_url)
+
+      if (isLastStep) {
+        if (!saved.onboarding_completed) throw new Error('Your details were saved, but onboarding could not be completed. Please try again.')
+        navigate('/dashboard', {
+          replace: true,
+          state: {
+            workspaceName: saved.workspace.name,
+            ...(invitationWorkspaceId ? { workspaceId: invitationWorkspaceId } : {}),
+          },
+        })
+      } else {
+        setStepIndex((current) => current + 1)
+      }
+    } catch (reason) {
+      if (!showApiFieldFeedback(form, reason)) {
+        setError(reason instanceof Error ? reason.message : 'Could not save your onboarding details.')
+      }
+    } finally {
+      setIsSaving(false)
+    }
   }
 
   if (!token) return <Navigate to="/login" replace />
@@ -224,6 +306,16 @@ export default function OnboardingPage() {
         </Link>
       </div>
 
+      {isLoading ? (
+        <section className="auth-card onboarding-card" role="status">Loading your onboarding details...</section>
+      ) : error && !answers.workspaceName ? (
+        <section className="auth-card onboarding-card" aria-labelledby="onboarding-error-title">
+          <span className="eyebrow">ACCOUNT SETUP</span>
+          <h1 id="onboarding-error-title">Sign in to continue</h1>
+          <p className="auth-error" role="alert">{error}</p>
+          <p className="auth-switch"><Link to="/login">Go to login</Link></p>
+        </section>
+      ) : (
       <section className="auth-card onboarding-card" aria-labelledby="onboarding-question">
         <div className="onboarding-progress-labels">
           <span className="eyebrow">ACCOUNT SETUP</span>
@@ -245,19 +337,17 @@ export default function OnboardingPage() {
         <p className="auth-intro">{currentStep.help}</p>
 
         <ValidatedForm className="auth-form onboarding-form" onSubmit={handleContinue}>
-          {currentStep.id === 'identity' && profileStatus === 'loading' && <p role="status">Loading your profile…</p>}
-          {currentStep.id === 'identity' && profileStatus === 'error' && <Feedback>Could not load your profile. Enter your name to continue.</Feedback>}
           {currentStep.id === 'identity' && (
             <div className="onboarding-name-fields">
               <div className="onboarding-field">
                 <label htmlFor="profile-first-name">First name</label>
                 <input
                   id="profile-first-name"
+                  name="first_name"
                   autoComplete="given-name"
                   value={answers.firstName}
                   onChange={(event) => updateAnswer('firstName', event.currentTarget.value)}
                   placeholder="Your first name"
-                  disabled={profileStatus === 'loading'}
                   required
                 />
               </div>
@@ -265,11 +355,11 @@ export default function OnboardingPage() {
                 <label htmlFor="profile-last-name">Last name</label>
                 <input
                   id="profile-last-name"
+                  name="last_name"
                   autoComplete="family-name"
                   value={answers.lastName}
                   onChange={(event) => updateAnswer('lastName', event.currentTarget.value)}
                   placeholder="Your last name"
-                  disabled={profileStatus === 'loading'}
                   required
                 />
               </div>
@@ -280,15 +370,20 @@ export default function OnboardingPage() {
             <div className="onboarding-photo-field">
               {photoPreview ? (
                 <img className="onboarding-avatar-preview" src={photoPreview} alt="Profile photo preview" />
+              ) : savedAvatarUrl && !removeSavedPhoto ? (
+                <UserAvatar className="onboarding-avatar-preview" avatarUrl={savedAvatarUrl} cacheKey={`${savedAvatarUrl}:${avatarCacheVersion}`} initials="O" alt="Current profile photo" />
               ) : (
                 <span className="onboarding-avatar-placeholder" aria-hidden="true">O</span>
               )}
               <label className="button button-outline onboarding-upload">
                 Choose a photo
-                <input type="file" accept="image/*" onChange={handlePhotoChange} />
+                <input name="file" type="file" accept="image/*" onChange={handlePhotoChange} />
               </label>
-              {answers.photo && (
-                <button className="onboarding-clear-photo" type="button" onClick={() => updateAnswer('photo', null)}>
+              {(answers.photo || (savedAvatarUrl && !removeSavedPhoto)) && (
+                <button className="onboarding-clear-photo" type="button" onClick={() => {
+                  updateAnswer('photo', null)
+                  setRemoveSavedPhoto(Boolean(savedAvatarUrl))
+                }}>
                   Remove photo
                 </button>
               )}
@@ -300,6 +395,7 @@ export default function OnboardingPage() {
               <label htmlFor="profile-about">About you</label>
               <textarea
                 id="profile-about"
+                name="about_me"
                 rows={5}
                 maxLength={ABOUT_ME_MAX_LENGTH}
                 value={answers.about}
@@ -311,7 +407,7 @@ export default function OnboardingPage() {
           )}
 
           {currentStep.id === 'purposes' && (
-            <div className="onboarding-options onboarding-options-multiple">
+            <div className="onboarding-options onboarding-options-multiple" data-field="purposes" tabIndex={-1}>
               {purposes.map((purpose) => (
                 <button
                   className={`onboarding-option${answers.purposes.includes(purpose) ? ' is-selected' : ''}`}
@@ -330,7 +426,7 @@ export default function OnboardingPage() {
           )}
 
           {currentStep.id === 'teamType' && (
-            <div className="onboarding-options">
+            <div className="onboarding-options" data-field="team_type" tabIndex={-1}>
               {teamTypes.map((teamType) => (
                 <ChoiceButton
                   key={teamType}
@@ -343,7 +439,7 @@ export default function OnboardingPage() {
           )}
 
           {currentStep.id === 'teamSize' && (
-            <div className="onboarding-options onboarding-options-compact">
+            <div className="onboarding-options onboarding-options-compact" data-field="team_size" tabIndex={-1}>
               {teamSizes.map((teamSize) => (
                 <ChoiceButton
                   key={teamSize}
@@ -360,6 +456,7 @@ export default function OnboardingPage() {
               <label htmlFor="workspace-name">Workspace name</label>
               <input
                 id="workspace-name"
+                name="workspace_name"
                 value={answers.workspaceName}
                 onChange={(event) => updateAnswer('workspaceName', event.currentTarget.value)}
                 placeholder="For example, OCHIVA Team"
@@ -369,7 +466,7 @@ export default function OnboardingPage() {
           )}
 
           {currentStep.id === 'workspaceType' && (
-            <div className="onboarding-options">
+            <div className="onboarding-options" data-field="workspace_type" tabIndex={-1}>
               {workspaceTypes.map((workspaceType) => (
                 <ChoiceButton
                   key={workspaceType}
@@ -386,6 +483,7 @@ export default function OnboardingPage() {
               <label htmlFor="workspace-description">Description</label>
               <textarea
                 id="workspace-description"
+                name="workspace_description"
                 rows={4}
                 maxLength={300}
                 value={answers.workspaceDescription}
@@ -396,19 +494,20 @@ export default function OnboardingPage() {
             </div>
           )}
 
-          {isLastStep && finishError && <Feedback>{finishError}</Feedback>}
+          {error && <Feedback>{error}</Feedback>}
           <div className="onboarding-actions">
             {stepIndex > 0 && (
               <button className="button button-outline onboarding-back" type="button" onClick={() => setStepIndex((current) => current - 1)}>
                 Back
               </button>
             )}
-            <button className="button button-primary onboarding-next" type="submit" disabled={!canContinue}>
-              {actionLabel}
+            <button className="button button-primary onboarding-next" type="submit" disabled={!canContinue || isSaving}>
+              {isSaving ? 'Saving...' : actionLabel}
             </button>
           </div>
         </ValidatedForm>
       </section>
+      )}
     </main>
   )
 }
@@ -427,12 +526,12 @@ function ChoiceButton({ label, selected, onClick }: { label: string; selected: b
   )
 }
 
-function hasAnswer(stepId: StepId, answers: Answers) {
+function hasAnswer(stepId: StepId, answers: Answers, persistedPhoto = false) {
   switch (stepId) {
     case 'identity':
       return Boolean(answers.firstName.trim() && answers.lastName.trim())
     case 'photo':
-      return Boolean(answers.photo)
+      return Boolean(answers.photo || persistedPhoto)
     case 'about':
       return Boolean(answers.about.trim())
     case 'purposes':
