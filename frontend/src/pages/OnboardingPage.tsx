@@ -1,3 +1,6 @@
+import { Feedback } from '../components/feedback/Notifications'
+import { showApiFieldFeedback } from '../components/feedback/formValidation'
+import ValidatedForm from '../components/feedback/ValidatedForm'
 import { type ChangeEvent, type FormEvent, useEffect, useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router'
 import { deleteCurrentAvatar, getMyOnboarding, saveMyOnboarding, uploadCurrentAvatar } from '../api/users'
@@ -221,6 +224,7 @@ export default function OnboardingPage() {
   }
 
   async function handleContinue(event: FormEvent<HTMLFormElement>) {
+    const form = event.currentTarget
     event.preventDefault()
     if (!canContinue || isSaving) return
 
@@ -284,7 +288,9 @@ export default function OnboardingPage() {
         setStepIndex((current) => current + 1)
       }
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not save your onboarding details.')
+      if (!showApiFieldFeedback(form, reason)) {
+        setError(reason instanceof Error ? reason.message : 'Could not save your onboarding details.')
+      }
     } finally {
       setIsSaving(false)
     }
@@ -330,13 +336,14 @@ export default function OnboardingPage() {
         <h1 id="onboarding-question">{currentStep.question}</h1>
         <p className="auth-intro">{currentStep.help}</p>
 
-        <form className="auth-form onboarding-form" onSubmit={handleContinue}>
+        <ValidatedForm className="auth-form onboarding-form" onSubmit={handleContinue}>
           {currentStep.id === 'identity' && (
             <div className="onboarding-name-fields">
               <div className="onboarding-field">
                 <label htmlFor="profile-first-name">First name</label>
                 <input
                   id="profile-first-name"
+                  name="first_name"
                   autoComplete="given-name"
                   value={answers.firstName}
                   onChange={(event) => updateAnswer('firstName', event.currentTarget.value)}
@@ -348,6 +355,7 @@ export default function OnboardingPage() {
                 <label htmlFor="profile-last-name">Last name</label>
                 <input
                   id="profile-last-name"
+                  name="last_name"
                   autoComplete="family-name"
                   value={answers.lastName}
                   onChange={(event) => updateAnswer('lastName', event.currentTarget.value)}
@@ -369,7 +377,7 @@ export default function OnboardingPage() {
               )}
               <label className="button button-outline onboarding-upload">
                 Choose a photo
-                <input type="file" accept="image/*" onChange={handlePhotoChange} />
+                <input name="file" type="file" accept="image/*" onChange={handlePhotoChange} />
               </label>
               {(answers.photo || (savedAvatarUrl && !removeSavedPhoto)) && (
                 <button className="onboarding-clear-photo" type="button" onClick={() => {
@@ -387,6 +395,7 @@ export default function OnboardingPage() {
               <label htmlFor="profile-about">About you</label>
               <textarea
                 id="profile-about"
+                name="about_me"
                 rows={5}
                 maxLength={ABOUT_ME_MAX_LENGTH}
                 value={answers.about}
@@ -398,7 +407,7 @@ export default function OnboardingPage() {
           )}
 
           {currentStep.id === 'purposes' && (
-            <div className="onboarding-options onboarding-options-multiple">
+            <div className="onboarding-options onboarding-options-multiple" data-field="purposes" tabIndex={-1}>
               {purposes.map((purpose) => (
                 <button
                   className={`onboarding-option${answers.purposes.includes(purpose) ? ' is-selected' : ''}`}
@@ -417,7 +426,7 @@ export default function OnboardingPage() {
           )}
 
           {currentStep.id === 'teamType' && (
-            <div className="onboarding-options">
+            <div className="onboarding-options" data-field="team_type" tabIndex={-1}>
               {teamTypes.map((teamType) => (
                 <ChoiceButton
                   key={teamType}
@@ -430,7 +439,7 @@ export default function OnboardingPage() {
           )}
 
           {currentStep.id === 'teamSize' && (
-            <div className="onboarding-options onboarding-options-compact">
+            <div className="onboarding-options onboarding-options-compact" data-field="team_size" tabIndex={-1}>
               {teamSizes.map((teamSize) => (
                 <ChoiceButton
                   key={teamSize}
@@ -447,6 +456,7 @@ export default function OnboardingPage() {
               <label htmlFor="workspace-name">Workspace name</label>
               <input
                 id="workspace-name"
+                name="workspace_name"
                 value={answers.workspaceName}
                 onChange={(event) => updateAnswer('workspaceName', event.currentTarget.value)}
                 placeholder="For example, OCHIVA Team"
@@ -456,7 +466,7 @@ export default function OnboardingPage() {
           )}
 
           {currentStep.id === 'workspaceType' && (
-            <div className="onboarding-options">
+            <div className="onboarding-options" data-field="workspace_type" tabIndex={-1}>
               {workspaceTypes.map((workspaceType) => (
                 <ChoiceButton
                   key={workspaceType}
@@ -473,6 +483,7 @@ export default function OnboardingPage() {
               <label htmlFor="workspace-description">Description</label>
               <textarea
                 id="workspace-description"
+                name="workspace_description"
                 rows={4}
                 maxLength={300}
                 value={answers.workspaceDescription}
@@ -483,7 +494,7 @@ export default function OnboardingPage() {
             </div>
           )}
 
-          {error && <p className="auth-error" role="alert">{error}</p>}
+          {error && <Feedback>{error}</Feedback>}
           <div className="onboarding-actions">
             {stepIndex > 0 && (
               <button className="button button-outline onboarding-back" type="button" onClick={() => setStepIndex((current) => current - 1)}>
@@ -494,7 +505,7 @@ export default function OnboardingPage() {
               {isSaving ? 'Saving...' : actionLabel}
             </button>
           </div>
-        </form>
+        </ValidatedForm>
       </section>
       )}
     </main>

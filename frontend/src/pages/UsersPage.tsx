@@ -1,4 +1,8 @@
-import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
+import ConfirmDialog from '../components/feedback/ConfirmDialog'
+import { Feedback, useNotify } from '../components/feedback/Notifications'
+import { showApiFieldFeedback } from '../components/feedback/formValidation'
+import ValidatedForm from '../components/feedback/ValidatedForm'
+import { type FormEvent, useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import WorkspacePositionFields, { hasWorkspaceQualification } from '../components/WorkspacePositionFields'
 import UserAvatar from '../components/UserAvatar'
@@ -72,13 +76,8 @@ export default function UsersPage({ workspaceName, workspaceId, currentUserId, o
   const [inviteFeedback, setInviteFeedback] = useState('')
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
-  const [confirmation, setConfirmation] = useState<{ title: string; message?: string } | null>(null)
-  const confirmationDialog = useRef<HTMLDialogElement>(null)
-
-  useEffect(() => {
-    const dialog = confirmationDialog.current
-    if (confirmation && dialog && !dialog.open) dialog.showModal()
-  }, [confirmation])
+  const [memberToRemove, setMemberToRemove] = useState<ApiWorkspaceMember | null>(null)
+  const notify = useNotify()
 
   useEffect(() => {
     setQuery('')
@@ -168,42 +167,45 @@ export default function UsersPage({ workspaceName, workspaceId, currentUserId, o
 
   async function submitInvite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const form = event.currentTarget
     if (!workspaceId || !invitePosition || (hasWorkspaceQualification(invitePosition.role) && !invitePosition.qualification)) return
     setBusy(true); setInviteFeedback('')
     try {
       const created = await createWorkspaceInvitation(workspaceId, inviteEmail, invitePosition, localStorage.getItem('access_token') ?? '')
       setInviteOpen(false)
-      setConfirmation({ title: 'Invitation sent', message: `An invitation email was sent to ${created.email}.` })
+      notify({ variant: 'success', title: 'Invitation sent', message: `An invitation email was sent to ${created.email}.` })
       refresh()
     } catch (requestError) {
-      if (handleUnauthorized(requestError)) return
+      if (handleUnauthorized(requestError) || showApiFieldFeedback(form, requestError)) return
       setInviteFeedback(requestError instanceof Error ? requestError.message : 'Could not create the invitation.')
     } finally { setBusy(false) }
   }
 
   async function changeRole(event: FormEvent<HTMLFormElement>, member: ApiWorkspaceMember) {
     event.preventDefault()
+    const form = event.currentTarget
     if (!workspaceId || !memberPosition || (hasWorkspaceQualification(memberPosition.role) && !memberPosition.qualification)) return
     setBusy(true); setActionError('')
     try {
       const updated = await updateWorkspaceMemberRole(workspaceId, member.id, memberPosition, localStorage.getItem('access_token') ?? '')
       if (member.user_id === currentUserId) onCurrentUserRoleChanged?.(workspaceId, updated)
       setSelectedMember(null)
-      setConfirmation({ title: 'Role updated', message: `${getDisplayName(updated)} · ${workspacePositionLabel(updated)}` })
+      notify({ variant: 'success', title: 'Role updated', message: `${getDisplayName(updated)} · ${workspacePositionLabel(updated)}` })
       refresh()
     } catch (requestError) {
-      if (handleUnauthorized(requestError)) return
+      if (handleUnauthorized(requestError) || showApiFieldFeedback(form, requestError)) return
       setActionError(requestError instanceof Error ? requestError.message : 'Could not update role.')
     }
     finally { setBusy(false) }
   }
 
   async function removeMember(member: ApiWorkspaceMember) {
-    if (!workspaceId || !window.confirm(`Remove ${member.username} from ${workspaceName}? Their account will remain active.`)) return
+    if (!workspaceId || busy) return
+    setMemberToRemove(null)
     setBusy(true); setActionError('')
     try {
       await removeWorkspaceMember(workspaceId, member.id, localStorage.getItem('access_token') ?? '')
-      setConfirmation({ title: 'Member removed' }); setSelectedMember(null); refresh()
+      notify({ variant: 'success', title: 'Member removed' }); setSelectedMember(null); refresh()
     } catch (requestError) {
       if (handleUnauthorized(requestError)) return
       setActionError(requestError instanceof Error ? requestError.message : 'Could not remove this member.')
@@ -216,7 +218,7 @@ export default function UsersPage({ workspaceName, workspaceId, currentUserId, o
     setBusy(true); setActionError('')
     try {
       await revokeWorkspaceInvitation(workspaceId, invitation.id, localStorage.getItem('access_token') ?? '')
-      setConfirmation({ title: 'Invitation revoked' }); refresh()
+      notify({ variant: 'success', title: 'Invitation revoked' }); refresh()
     } catch (requestError) {
       if (handleUnauthorized(requestError)) return
       setActionError(requestError instanceof Error ? requestError.message : 'Could not revoke this invitation.')
@@ -256,7 +258,7 @@ export default function UsersPage({ workspaceName, workspaceId, currentUserId, o
       <section className="panel users-table-panel" aria-label={`Members of ${workspaceName}`}>
         <div className="users-management-heading"><h2>Manage Users</h2></div>
         <div className="users-tabs" role="group" aria-label="Workspace users and invitations"><button type="button" aria-pressed={!showInvitations} className={!showInvitations ? 'is-active' : ''} onClick={() => setActiveTab('members')}>Members</button>{workspaceRole === 'Admin' && <button type="button" aria-pressed={showInvitations} className={showInvitations ? 'is-active' : ''} onClick={() => setActiveTab('invitations')}>Pending Invitations</button>}</div>
-        {actionError && !selectedMember && <p className="users-invite-error" role="alert">{actionError}</p>}
+        {actionError && !selectedMember && <Feedback>{actionError}</Feedback>}
         {!showInvitations ? <>
           <div className="users-toolbar">
             <label className="project-search users-search"><span className="visually-hidden">Search workspace members</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.7" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3" /><path d="m15.5 15.5 4.2 4.2" /></svg><input aria-label="Search members by name or email" placeholder="Search name or email..." value={query} onChange={(event) => setQuery(event.currentTarget.value)} /></label>
@@ -288,19 +290,19 @@ export default function UsersPage({ workspaceName, workspaceId, currentUserId, o
           <button className="icon-button dialog-close" type="button" aria-label="Close invitation dialog" disabled={busy} onClick={() => setInviteOpen(false)}>×</button>
           <span className="panel-kicker">{workspaceName}</span>
           <h2 id="invite-user-title">Invite New User</h2>
-          <form onSubmit={(event) => void submitInvite(event)}>
+          <ValidatedForm onSubmit={(event) => void submitInvite(event)}>
             <WorkspacePositionFields workspaceId={workspaceId} roles={inviteRoles} value={invitePosition} onChange={setInvitePosition} disabled={busy} />
             <label className="users-invite-label" htmlFor="invite-email">Email Address</label>
-            <input id="invite-email" type="email" autoComplete="email" placeholder="name@example.com" required value={inviteEmail}
+            <input id="invite-email" name="email" type="email" autoComplete="email" placeholder="name@example.com" required value={inviteEmail}
               disabled={busy} onChange={(event) => setInviteEmail(event.currentTarget.value)} />
-            {inviteFeedback && <p className="users-invite-error" role="alert">{inviteFeedback}</p>}
+            {inviteFeedback && <Feedback>{inviteFeedback}</Feedback>}
             <div className="dialog-actions">
               <button className="button button-outline" type="button" disabled={busy} onClick={() => setInviteOpen(false)}>Cancel</button>
-              <button className="button button-primary" type="submit" disabled={busy || !invitePosition || (hasWorkspaceQualification(invitePosition.role) && !invitePosition.qualification)}>
+              <button className="button button-primary" type="submit" disabled={busy}>
                 {busy ? 'Sending…' : 'Send Invitation'}
               </button>
             </div>
-          </form>
+          </ValidatedForm>
         </section>
       </div>}
 
@@ -314,14 +316,14 @@ export default function UsersPage({ workspaceName, workspaceId, currentUserId, o
           <h2 id="user-details-title">{editingMember ? 'Edit position' : getDisplayName(selectedMember)}</h2>
           {editingMember && workspaceRole === 'Admin' && workspaceId !== null ? <>
             <p>{getDisplayName(selectedMember)}</p>
-            <form onSubmit={(event) => void changeRole(event, selectedMember)}>
+            <ValidatedForm onSubmit={(event) => void changeRole(event, selectedMember)}>
               <WorkspacePositionFields workspaceId={workspaceId} roles={workspaceRoles} value={memberPosition} onChange={setMemberPosition} disabled={busy} autoFocus />
-              {actionError && <p className="project-error" role="alert">{actionError}</p>}
+              {actionError && <Feedback>{actionError}</Feedback>}
               <div className="dialog-actions">
-                <button className="button button-danger" type="button" disabled={busy} onClick={() => void removeMember(selectedMember)}>Remove from Workspace</button>
-                <button className="button button-primary" type="submit" disabled={busy || !memberPosition || (hasWorkspaceQualification(memberPosition.role) && !memberPosition.qualification)}>Save position</button>
+                <button className="button button-danger" type="button" disabled={busy} onClick={() => setMemberToRemove(selectedMember)}>Remove from Workspace</button>
+                <button className="button button-primary" type="submit" disabled={busy}>Save position</button>
               </div>
-            </form>
+            </ValidatedForm>
           </> : <>
             <dl className="users-details-list">
               <div><dt>Username</dt><dd>{selectedMember.username}</dd></div>
@@ -337,15 +339,13 @@ export default function UsersPage({ workspaceName, workspaceId, currentUserId, o
         </section>
       </div>}
 
-      {confirmation && <dialog ref={confirmationDialog} className="project-dialog project-member-dialog project-confirmation users-confirmation"
-        aria-labelledby="users-confirmation-title" aria-describedby={confirmation.message ? 'users-confirmation-message' : undefined}
-        onClose={() => setConfirmation(null)}>
-        <h2 id="users-confirmation-title">{confirmation.title}</h2>
-        {confirmation.message && <p id="users-confirmation-message">{confirmation.message}</p>}
-        <div className="dialog-actions">
-          <button className="button button-primary button-small" type="button" autoFocus onClick={() => confirmationDialog.current?.close()}>OK</button>
-        </div>
-      </dialog>}
+      {memberToRemove && <ConfirmDialog
+        title="Remove from Workspace?"
+        description={`Remove ${memberToRemove.username} from ${workspaceName}? Their account will remain active.`}
+        confirmLabel="Remove member"
+        onCancel={() => setMemberToRemove(null)}
+        onConfirm={() => void removeMember(memberToRemove)}
+      />}
     </div>
   )
 }

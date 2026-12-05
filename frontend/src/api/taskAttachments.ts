@@ -1,3 +1,5 @@
+import { fetchApi, readApiError } from './errors'
+
 export interface TaskAttachment {
   id: number
   task_id: number
@@ -27,43 +29,12 @@ async function authorizedRequest(
     throw new Error('Please sign in to manage attachments.')
   }
 
-  let response: Response
-
-  try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
-      ...init,
-      cache: 'no-store',
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    })
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') {
-      throw error
-    }
-
-    throw new Error('Could not connect to the server.')
-  }
-
-  if (!response.ok) {
-    if (response.status === 401) {
-      throw new Error('Your session has expired. Please sign in again.')
-    }
-
-    let message = `Attachment request failed (${response.status}).`
-
-    if (response.status < 500) {
-      const data = await response.json().catch(() => null) as {
-        detail?: unknown
-      } | null
-
-      if (typeof data?.detail === 'string') {
-        message = data.detail
-      }
-    }
-
-    throw new Error(message)
-  }
+  const response = await fetchApi(`${API_BASE_URL}${path}`, {
+    ...init,
+    cache: 'no-store',
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  if (!response.ok) throw await readApiError(response)
 
   return response
 }

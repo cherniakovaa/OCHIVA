@@ -1,3 +1,6 @@
+import ValidatedForm from '../components/feedback/ValidatedForm'
+import { Feedback, useNotify } from '../components/feedback/Notifications'
+import { showApiFieldFeedback, showFieldFeedback } from '../components/feedback/formValidation'
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import ochivaLogo from '../assets/ochiva-logo.png'
@@ -20,6 +23,7 @@ import PMWorkPage from '../features/work/PMWorkPage'
 import EmployeeOverview from './EmployeeOverview'
 import WorkspaceSearch from '../components/WorkspaceSearch'
 import WorkspacePageHeading from '../components/WorkspacePageHeading'
+import WorkTimer from '../features/time-tracking/WorkTimer'
 
 type View = 'dashboard' | 'my-work' | 'pm-work' | 'projects' | 'users' | 'reports' | 'settings' | 'notifications' | 'chat' | 'calendar'
 type Workspace = { id: number; name: string }
@@ -78,8 +82,10 @@ function getUserInitials(user: CurrentUser) {
 }
 
 export default function DashboardPage() {
+  const notify = useNotify()
   const location = useLocation()
   const navigate = useNavigate()
+  const accessToken = localStorage.getItem('access_token')
   const projectId = location.pathname.match(/^\/projects\/([^/]+)$/)?.[1]
   const locationState = location.state as WorkspaceState | null
   const onboardingWorkspace = locationState?.workspaceName?.trim() ?? ''
@@ -95,8 +101,6 @@ export default function DashboardPage() {
   const [newWorkspaceName, setNewWorkspaceName] = useState('')
   const [workspaceCreationError, setWorkspaceCreationError] = useState('')
   const activeView = projectId ? 'projects' : location.pathname.startsWith('/settings') ? 'settings' : routeViews[location.pathname] ?? 'dashboard'
-  const [timerRunning, setTimerRunning] = useState(false)
-  const [timerSeconds, setTimerSeconds] = useState(0)
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null)
   const [workspacePositions, setWorkspacePositions] = useState<Record<number, WorkspacePosition>>({})
   const [profileMenuOpen, setProfileMenuOpen] = useState(false)
@@ -124,16 +128,6 @@ export default function DashboardPage() {
         if (controller.signal.aborted) return
         const memberships = await getMyWorkspaces(authToken, controller.signal)
         if (controller.signal.aborted) return
-        const storedTimer = localStorage.getItem(`ochiva_work_timer_${user.id}`)
-        if (storedTimer) {
-          try {
-            const timer = JSON.parse(storedTimer) as { seconds?: number; running?: boolean }
-            setTimerSeconds(Number.isFinite(timer.seconds) ? timer.seconds! : 0)
-            setTimerRunning(Boolean(timer.running))
-          } catch {
-            localStorage.removeItem(`ochiva_work_timer_${user.id}`)
-          }
-        }
         setCurrentUser(user)
         const actualWorkspaces = memberships.map(({ workspace }) => ({ id: workspace.id, name: workspace.name }))
         setWorkspacePositions(Object.fromEntries(memberships.map(({ workspace, role, qualification }) => [workspace.id, { role, qualification }])))
@@ -196,10 +190,6 @@ export default function DashboardPage() {
   }, [projectWorkspaceId])
 
   useEffect(() => {
-    if (currentUser) localStorage.setItem(`ochiva_work_timer_${currentUser.id}`, JSON.stringify({ seconds: timerSeconds, running: timerRunning }))
-  }, [currentUser, timerRunning, timerSeconds])
-
-  useEffect(() => {
     if (!workspaceMenuOpen) return
     function closeOnOutsidePointer(event: PointerEvent) {
       if (event.target instanceof Node && !workspaceMenuRef.current?.contains(event.target)) setWorkspaceMenuOpen(false)
@@ -217,16 +207,14 @@ export default function DashboardPage() {
     return () => document.removeEventListener('pointerdown', closeOnOutsidePointer)
   }, [profileMenuOpen])
 
-  useEffect(() => {
-    if (!timerRunning) return
-    const intervalId = window.setInterval(() => setTimerSeconds((seconds) => seconds + 1), 1000)
-    return () => window.clearInterval(intervalId)
-  }, [timerRunning])
-
   async function addWorkspace(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const form = event.currentTarget
     const name = newWorkspaceName.trim()
-    if (!name) return
+    if (!name) {
+      showFieldFeedback(form, 'name', 'Enter a Workspace name.')
+      return
+    }
     const token = localStorage.getItem('access_token')
     if (!token) {
       navigate('/login', { replace: true })
@@ -243,7 +231,9 @@ export default function DashboardPage() {
       setNewWorkspaceName('')
       setCreatingWorkspace(false)
       setWorkspaceMenuOpen(false)
+      notify({ variant: 'success', title: 'Workspace created', message: workspace.name })
     } catch (requestError) {
+      if (showApiFieldFeedback(form, requestError)) return
       setWorkspaceCreationError(requestError instanceof Error ? requestError.message : 'Could not create workspace.')
     }
   }
@@ -258,8 +248,6 @@ export default function DashboardPage() {
     setWorkspaceName('')
     setProjectWorkspaceId(null)
     setStatisticsProjects([])
-    setTimerRunning(false)
-    setTimerSeconds(0)
     setProfileMenuOpen(false)
     navigate('/login', { replace: true })
   }
@@ -283,10 +271,6 @@ export default function DashboardPage() {
     const destination = view === 'dashboard' ? '/dashboard' : `/${view}`
     if (location.pathname !== destination) navigate(destination)
   }
-
-  const formattedTime = [Math.floor(timerSeconds / 3600), Math.floor((timerSeconds % 3600) / 60), timerSeconds % 60]
-    .map((value) => String(value).padStart(2, '0'))
-    .join(':')
 
   if (authLoading) {
     return <main className="admin-shell" role="status">Checking your session…</main>
@@ -326,6 +310,9 @@ export default function DashboardPage() {
                   key={workspace.id}
                   type="button"
                   onClick={() => {
+                    if (workspace.id !== projectWorkspaceId) {
+                      notify({ variant: 'info', title: 'Workspace switched', message: workspace.name })
+                    }
                     setWorkspaceName(workspace.name)
                     setProjectWorkspaceId(workspace.id)
                     setWorkspaceMenuOpen(false)
@@ -337,17 +324,21 @@ export default function DashboardPage() {
                 </button>
               ))}
               {creatingWorkspace ? (
-                <form className="new-workspace-form" onSubmit={addWorkspace}>
+                <ValidatedForm className="new-workspace-form" onSubmit={addWorkspace}>
                   <input
                     autoFocus
+                    name="name"
+                    required
+                    maxLength={100}
+                    data-required-message="Enter a Workspace name."
                     aria-label="New workspace name"
                     placeholder="Workspace name"
                     value={newWorkspaceName}
                     onChange={(event) => setNewWorkspaceName(event.currentTarget.value)}
                   />
                   <button className="icon-button compact-icon-button" type="submit" aria-label="Create workspace"><Icon name="check" /></button>
-                  {workspaceCreationError && <span className="workspace-create-error" role="alert">{workspaceCreationError}</span>}
-                </form>
+                  {workspaceCreationError && <Feedback>{workspaceCreationError}</Feedback>}
+                </ValidatedForm>
               ) : (
                 <button className="workspace-create-button" type="button" onClick={() => setCreatingWorkspace(true)}>
                   <Icon name="plus" /> Create a workspace
@@ -359,20 +350,7 @@ export default function DashboardPage() {
 
         <WorkspaceSearch key={projectWorkspaceId} workspaceId={projectWorkspaceId} icon={<Icon name="search" />} />
 
-        <div className="work-timer" aria-live="polite">
-          <Icon name="clock" />
-          <span className="timer-label">Work time</span>
-          <strong>{formattedTime}</strong>
-          <button
-            className={`timer-toggle${timerRunning ? ' is-running' : ''}`}
-            type="button"
-            aria-label={timerRunning ? 'Stop work timer' : 'Start work timer'}
-            title={timerRunning ? 'Stop timer' : 'Start timer'}
-            onClick={() => setTimerRunning((running) => !running)}
-          >
-            <Icon name={timerRunning ? 'pause' : 'play'} />
-          </button>
-        </div>
+        {currentUser && accessToken && <WorkTimer key={currentUser.id} token={accessToken} workspaces={workspaces} />}
 
         <div className="topbar-tools" aria-label="Workspace tools">
           <button className={`icon-button topbar-icon${activeView === 'notifications' ? ' is-active' : ''}`} type="button" aria-label="Notifications" onClick={() => navigateToView('notifications')}>

@@ -1,6 +1,9 @@
+import { Feedback, useNotify } from '../components/feedback/Notifications'
+import { showApiFieldFeedback, showFieldFeedback } from '../components/feedback/formValidation'
+import ValidatedForm from '../components/feedback/ValidatedForm'
 import { api } from '../api/client'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
-import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
+import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { workspacePositionLabel, type ApiWorkspaceMember, type WorkspaceRole } from '../api/users'
 import UserAvatar from '../components/UserAvatar'
 import DatePicker from '../components/DatePicker'
@@ -10,6 +13,7 @@ import TaskAssigneePicker from '../components/TaskAssigneePicker'
 import TaskVisibilityFields, { visibilityLabels } from '../components/TaskVisibilityFields'
 import { assignedTaskTransition } from '../components/taskWorkflow'
 import TaskAttachments from '../components/TaskAttachments'
+import { openTimerFor, unassigned } from '../features/time-tracking/api'
 import '../components/TaskAttachments.css'
 import ProjectTaskBoard, { canMoveTaskTo, formatTaskDate, type ProjectTask, TaskPriorityBadge, taskPriorities, taskStatuses, taskStatusOptions } from '../components/ProjectTaskBoard'
 import { getMemberDisplayName, getMemberInitials } from '../components/memberProfile'
@@ -51,8 +55,7 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
   const navigate = useNavigate()
   const [query, setQuery] = useSearchParams()
   const selectedTaskId = query.get('task')
-  const { state } = useLocation()
-  const [notice, setNotice] = useState(() => (state as { projectNotice?: string } | null)?.projectNotice ?? '')
+  const notify = useNotify()
   const [projects, setProjects] = useState<Project[]>([])
   const [tasks, setTasks] = useState<ProjectTask[] | null>(null)
   const [members, setMembers] = useState<Member[]>([])
@@ -181,6 +184,10 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
   async function createProject(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
+    if (!String(form.get('name') ?? '').trim()) {
+      showFieldFeedback(event.currentTarget, 'name', 'Enter a project name.')
+      return
+    }
     const owner = form.get('owner_user_id')
     const payload = { name: String(form.get('name')).trim(), description: String(form.get('description') ?? '').trim() || null,
       status: String(form.get('status')), deadline: String(form.get('deadline') ?? '') || null,
@@ -188,7 +195,8 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
     await mutate(async () => {
       await api('/projects', { method: 'POST', body: JSON.stringify(payload) })
       setProjectDialog(false); await refresh()
-    })
+      notify({ variant: 'success', title: 'Project created' })
+    }, setError, event.currentTarget)
   }
 
   async function saveTask(event: FormEvent<HTMLFormElement>) {
@@ -197,12 +205,12 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
     const form = new FormData(event.currentTarget)
     const title = String(form.get('title')).trim()
     if (!title) {
-      setTaskError('Enter a task name.')
+      showFieldFeedback(event.currentTarget, 'title', 'Enter a task name.')
       return
     }
     const status = String(form.get('status'))
     if (!availableTaskStatuses.some((option) => option === status)) {
-      setTaskError('Choose an available status.')
+      showFieldFeedback(event.currentTarget, 'status', 'Choose an available status.')
       return
     }
     const assigneeIds = form.getAll('assignee_ids').map(Number).sort((a, b) => a - b)
@@ -230,7 +238,8 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
         taskDialogRef.current?.close()
       }
       setTasks((rows) => rows && (editingTask ? rows.map((task) => task.id === saved.id ? saved : task) : [...rows, saved]))
-    }, setTaskError)
+      notify({ variant: 'success', title: editingTask ? 'Task updated' : 'Task created' })
+    }, setTaskError, event.currentTarget)
   }
 
   function openTask(task: ProjectTask | null, status: ProjectTask['status'] = 'New') {
@@ -252,7 +261,7 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
       taskDeleteDialogRef.current?.close()
       taskDialogRef.current?.close()
       setTasks((rows) => rows?.filter((task) => task.id !== taskId) ?? null)
-      setNotice(`Task "${editingTask.title}" deleted.`)
+      notify({ variant: 'success', title: 'Task deleted', message: editingTask.title })
       requestAnimationFrame(() => tasksHeadingRef.current?.focus())
     }, setTaskDeleteError)
   }
@@ -277,9 +286,11 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
     }, editingTask ? setTaskError : setTaskMoveError)
   }
 
-  async function mutate(operation: () => Promise<void>, reportError = setError) {
+  async function mutate(operation: () => Promise<void>, reportError = setError, form?: HTMLFormElement) {
     setSaving(true); reportError('')
-    try { await operation() } catch (reason) { reportError(reason instanceof Error ? reason.message : 'Request failed') }
+    try { await operation() } catch (reason) {
+      if (!form || !showApiFieldFeedback(form, reason)) reportError(reason instanceof Error ? reason.message : 'Request failed')
+    }
     finally { setSaving(false) }
   }
 
@@ -300,8 +311,7 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
         {canCreateProject && <button className="button button-primary" type="button" onClick={() => setProjectDialog(true)}>Create a project</button>}
       </div>
     </WorkspacePageHeading>
-    {error && <p role="alert" className="project-error">{error}</p>}
-    {notice && <p role="status" className="project-notice">{notice}</p>}
+    {error && <Feedback>{error}</Feedback>}
     {visibleProjects.length ? <div className="project-card-grid">{visibleProjects.map((item) => <article className="panel project-card" key={item.id}>
       <button className="project-card-overlay" type="button" aria-label={`Open project ${item.name}`} onClick={() => navigate(`/projects/${item.id}`)} />
       <div className="project-card-heading"><div className="project-open-link"><h2>{item.name}</h2><span>Open project</span></div>
@@ -310,16 +320,16 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
       <div className="project-card-footer"><div><span>Deadline</span><strong>{item.deadline || 'Not set'}</strong></div>
       </div></article>)}</div> : <section className="panel project-empty-state"><h2>{showArchived ? 'No archived projects' : 'No projects yet'}</h2><p>{canCreateProject && !showArchived ? 'Create a project to start tracking its work.' : 'Projects appear here once you have access.'}</p></section>}
     {canCreateProject && projectDialog && <div className="dialog-backdrop"><section className="project-dialog" role="dialog" aria-modal="true"><h2>Create a project</h2>
-      <form onSubmit={(event) => void createProject(event)}><label>Project name</label><input name="name" required maxLength={100} />
+      <ValidatedForm onSubmit={(event) => void createProject(event)}><label htmlFor="new-project-name">Project name</label><input id="new-project-name" name="name" required maxLength={100} data-required-message="Enter a project name." />
         <label htmlFor="new-project-owner">Head of project</label>
-        <select className="project-select" id="new-project-owner" name="owner_user_id" required={!isWorkspaceAdmin} defaultValue="">
+        <select className="project-select" id="new-project-owner" name="owner_user_id" required={!isWorkspaceAdmin} defaultValue="" data-required-message="Select a project head.">
           {isWorkspaceAdmin ? <option value="">Assign to me by default</option> : <option value="" disabled>Select head of project</option>}
           {eligibleHeads.map((user) => <option key={user.user_id} value={user.user_id}>{getMemberDisplayName(user)} · {workspacePositionLabel(user)}{user.user_id === currentUserId ? ' (you)' : ''}</option>)}
         </select>
         <label>Status</label><select className="project-select status-control" name="status" defaultValue={projectStatuses[0]}>{projectStatuses.map((status) => <option key={status} value={status}>{status}</option>)}</select>
         <DatePicker name="deadline" disabled={saving} />
         <label htmlFor="new-project-description">Description</label><textarea id="new-project-description" name="description" />
-        <div className="dialog-actions"><button type="button" className="button button-outline" onClick={() => setProjectDialog(false)}>Cancel</button><button className="button button-primary" disabled={saving}>{saving ? 'Saving…' : 'Save'}</button></div></form></section></div>}
+        <div className="dialog-actions"><button type="button" className="button button-outline" onClick={() => setProjectDialog(false)}>Cancel</button><button className="button button-primary" disabled={saving}>{saving ? 'Saving…' : 'Save'}</button></div></ValidatedForm></section></div>}
   </div>
 
   if (!project) return <section className="panel project-empty-state"><h1>Project not found</h1><p>{error || 'This project is unavailable.'}</p><button className="button button-primary" onClick={() => navigate('/projects')}>Back to projects</button></section>
@@ -391,7 +401,8 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
       })
       headsDialog.current?.close()
       setMembers(updated)
-    }, setHeadsError)
+      notify({ variant: 'success', title: 'Project heads updated' })
+    }, setHeadsError, event.currentTarget)
   }
 
   async function addMember(event: FormEvent<HTMLFormElement>) {
@@ -405,7 +416,8 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
       })
       addMemberDialog.current?.close()
       await refresh()
-    }, setMemberError)
+      notify({ variant: 'success', title: 'Project member added' })
+    }, setMemberError, event.currentTarget)
   }
 
   async function removeMember() {
@@ -415,6 +427,7 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
       removeMemberDialog.current?.close()
       setMemberToRemove(null)
       await refresh()
+      notify({ variant: 'success', title: 'Project member removed' })
     }, setMemberError)
   }
 
@@ -430,7 +443,6 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
 
   function changeProject(changes: ProjectChanges) {
     if (!canManageProject || saving) return
-    setNotice('')
     void mutate(() => patchProject(changes), setProjectError)
   }
 
@@ -445,15 +457,15 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
     if (!canManageProject || saving) return
     const value = String(new FormData(event.currentTarget).get(field) ?? '')
     if (field === 'name' && !value.trim()) {
-      setProjectError('Enter a project name.')
+      showFieldFeedback(event.currentTarget, 'name', 'Enter a project name.')
       return
     }
     const changes = field === 'name' ? { name: value.trim() } : { description: value.trim() ? value : null }
-    setNotice('')
     void mutate(async () => {
       await patchProject(changes)
       projectEditRef.current?.close()
-    }, setProjectError)
+      notify({ variant: 'success', title: 'Project updated' })
+    }, setProjectError, event.currentTarget)
   }
 
   function confirmProjectAction() {
@@ -463,10 +475,11 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
       if (action === 'delete') {
         await api(`/projects/${currentProject.id}`, { method: 'DELETE' })
         confirmationRef.current?.close()
-        navigate('/projects', { replace: true, state: { projectNotice: `Project "${currentProject.name}" deleted.` } })
+        notify({ variant: 'success', title: 'Project deleted', message: currentProject.name })
+        navigate('/projects', { replace: true })
       } else {
         await patchProject({ archived: action === 'archive' })
-        setNotice(action === 'archive' ? 'Project archived.' : 'Project restored.')
+        notify({ variant: 'success', title: action === 'archive' ? 'Project archived' : 'Project restored' })
         confirmationRef.current?.close()
       }
     }, setProjectError)
@@ -483,9 +496,8 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
   }
 
   return <div className="project-detail-page"><button className="project-back-button" onClick={() => navigate('/projects')}>← All projects</button>
-    {error && <p role="alert" className="project-error">{error}</p>}
-    {projectError && !projectAction && !projectEdit && <p role="alert" className="project-error">{projectError}</p>}
-    {notice && <p role="status" className="project-notice">{notice}</p>}
+    {error && <Feedback>{error}</Feedback>}
+    {projectError && !projectAction && !projectEdit && <Feedback>{projectError}</Feedback>}
     <header className="project-detail-heading">
       <div className="project-title">
         <h1>{project.name}</h1>
@@ -529,16 +541,16 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
       onCancel={(event) => { if (saving) event.preventDefault() }}
       onClose={() => closeProjectEdit(projectEdit)}>
       <h2 id="project-edit-title">{projectEdit === 'name' ? 'Edit project name' : 'Edit project description'}</h2>
-      <form onSubmit={(event) => saveProjectEdit(event, projectEdit)}>
+      <ValidatedForm onSubmit={(event) => saveProjectEdit(event, projectEdit)}>
         {projectEdit === 'name'
           ? <input name="name" aria-label="Project name" required maxLength={100} defaultValue={project.name} autoFocus readOnly={saving} />
           : <textarea name="description" aria-label="Project description" maxLength={2000} rows={4} defaultValue={project.description ?? ''} autoFocus readOnly={saving} />}
-        {projectError && <p role="alert" className="project-error">{projectError}</p>}
+        {projectError && <Feedback>{projectError}</Feedback>}
         <div className="dialog-actions">
           <button type="button" className="button button-outline button-small" disabled={saving} onClick={() => projectEditRef.current?.close()}>Cancel</button>
           <button type="submit" className="button button-primary button-small" disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
         </div>
-      </form>
+      </ValidatedForm>
     </dialog>}
     {projectAction && <dialog ref={confirmationRef} className="project-dialog project-member-dialog project-confirmation"
       aria-labelledby="project-confirmation-title" aria-describedby="project-confirmation-copy"
@@ -550,7 +562,7 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
         : projectAction === 'archive'
           ? `Archive "${project.name}"? It will move to Archived and no longer appear in the active project list.`
           : `Restore "${project.name}" to the active project list?`}</p>
-      {projectError && <p role="alert" className="project-error">{projectError}</p>}
+      {projectError && <Feedback>{projectError}</Feedback>}
       <div className="dialog-actions">
         <button type="button" className="button button-outline button-small" autoFocus disabled={saving} onClick={() => confirmationRef.current?.close()}>Cancel</button>
         <button type="button" className={`button button-small ${projectAction === 'delete' ? 'button-danger' : 'button-primary'}`}
@@ -563,7 +575,7 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
       <header className="project-tasks-heading">
         <h2 ref={tasksHeadingRef} id="project-tasks-title" tabIndex={-1}>Tasks</h2>
       </header>
-      {taskMoveError && <p className="project-error" role="alert">{taskMoveError}</p>}
+      {taskMoveError && <Feedback>{taskMoveError}</Feedback>}
       {tasks !== null && <ProjectTaskBoard tasks={tasks} assignees={assignees} onOpenTask={openTask}
         onAddTask={canCreateTask ? (status) => openTask(null, status) : undefined}
         canMove={mayDrag} onMoveTask={saving ? undefined : moveTask} />}
@@ -637,7 +649,7 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
         onCancel={(event) => { if (saving) event.preventDefault() }}>
         <h2 id="project-heads-title">Edit project heads</h2>
         <p id="project-heads-copy">Select at least one Workspace Admin or Project Manager. A head's existing project role is preserved. Choose a continuing role when removing a legacy Owner head.</p>
-        <form onSubmit={(event) => void saveHeads(event)}>
+        <ValidatedForm onSubmit={(event) => void saveHeads(event)}>
           <div className="project-head-options" role="group" aria-label="Workspace members">
             {eligibleHeads.map((member) => (
               <label key={member.user_id} className="project-head-option">
@@ -667,12 +679,12 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
               </select>
             </label>
           ))}
-          {headsError && <p className="project-error" role="alert">{headsError}</p>}
+          {headsError && <Feedback>{headsError}</Feedback>}
           <div className="dialog-actions">
             <button className="button button-outline" type="button" disabled={saving} onClick={() => headsDialog.current?.close()}>Cancel</button>
             <button className="button button-primary" type="submit" disabled={saving || selectedHeadIds.length === 0}>{saving ? 'Saving…' : 'Save project heads'}</button>
           </div>
-        </form>
+        </ValidatedForm>
       </dialog>
     )}
     {canAddMembers && availableMembers.length > 0 && (
@@ -687,8 +699,8 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
         }}
       >
         <h2 id="add-project-member-title">Add project member</h2>
-        {memberError && <p className="project-error" role="alert">{memberError}</p>}
-        <form onSubmit={(event) => void addMember(event)}>
+        {memberError && <Feedback>{memberError}</Feedback>}
+        <ValidatedForm onSubmit={(event) => void addMember(event)}>
           <label htmlFor="project-member-user">Workspace member</label>
           <select
             className="project-select"
@@ -715,7 +727,7 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
               Add member
             </button>
           </div>
-        </form>
+        </ValidatedForm>
       </dialog>
     )}
     {memberToRemove && (
@@ -731,7 +743,7 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
         <p id="remove-project-member-description">
           Are you sure you want to remove <strong>{getMemberDisplayName(workspaceProfiles.get(memberToRemove.user_id) ?? memberToRemove)}</strong> from this project?
         </p>
-        {memberError && <p className="project-error" role="alert">{memberError}</p>}
+        {memberError && <Feedback>{memberError}</Feedback>}
         <div className="dialog-actions">
           <button className="button button-outline" type="button" onClick={() => removeMemberDialog.current?.close()} disabled={saving}>
             Cancel
@@ -772,7 +784,7 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
             </button>
           )}
         </header>
-        {taskError && <p className="project-error" role="alert">{taskError}</p>}
+        {taskError && <Feedback>{taskError}</Feedback>}
         {editingTask && !taskEditing ? (
           <>
             <dl className="task-preview-details">
@@ -785,6 +797,11 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
               </div>
             </dl>
             {editingTask.description && <p className="task-preview-description">{editingTask.description}</p>}
+            <div className="dialog-actions">
+              <button type="button" className="button button-outline" onClick={() => openTimerFor({
+                ...unassigned, workspace_id: workspaceId, project_id: project.id, task_id: editingTask.id,
+              })}>Track time</button>
+            </div>
             <dl className="task-preview-assignees">
               <div>
                 <dt>Assignees</dt>
@@ -819,18 +836,18 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
                 <> {'· Updated '}<time dateTime={editingTask.updated_at}>{formatTaskDate(editingTask.updated_at)}</time></>
               )}
             </p>
-            {canReturnForFixes && <form onSubmit={(event) => { event.preventDefault(); if (returnReason.trim()) moveTask(editingTask.id, 'Needs Fixes', returnReason.trim()) }}>
+            {canReturnForFixes && <ValidatedForm onSubmit={(event) => { event.preventDefault(); if (returnReason.trim()) moveTask(editingTask.id, 'Needs Fixes', returnReason.trim()) }}>
               <label htmlFor="task-review-reason">Reason for returning the task</label>
               <textarea id="task-review-reason" value={returnReason} onChange={(event) => setReturnReason(event.currentTarget.value)} required maxLength={2000} disabled={saving} />
               <button type="submit" className="button button-outline button-small" disabled={saving || !returnReason.trim()}>Return for fixes</button>
-            </form>}
+            </ValidatedForm>}
             <div className="dialog-actions">
               {canManageProject && <button type="button" className="button button-danger" aria-haspopup="dialog" disabled={saving} onClick={() => setConfirmTaskDelete(true)}>Delete Task</button>}
               {nextAssignedStatus && <button type="button" className="button button-primary" disabled={saving} onClick={() => moveTask(editingTask.id, nextAssignedStatus)}>{nextAssignedStatus === 'In Testing' ? 'Submit for testing' : nextAssignedStatus === 'Done' ? 'Mark as done' : 'Start work'}</button>}
               <button type="button" className="button button-outline" onClick={() => taskDialogRef.current?.close()}>Close</button>
             </div>
           </>
-        ) : <form onSubmit={(event) => void saveTask(event)}>
+        ) : <ValidatedForm onSubmit={(event) => void saveTask(event)}>
           <label htmlFor="task-title">Task name</label>
           <input id="task-title" name="title" required maxLength={120} defaultValue={editingTask?.title ?? ''} disabled={saving} />
           <label htmlFor="task-status">Status</label>
@@ -863,7 +880,7 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
             }}>Cancel</button>
             <button className="button button-primary" disabled={saving}>Save task</button>
           </div>
-        </form>}
+        </ValidatedForm>}
       </dialog>
     )}
     {taskDialog && confirmTaskDelete && editingTask && (
@@ -873,7 +890,7 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
         onClose={() => { setConfirmTaskDelete(false); setTaskDeleteError('') }}>
         <h2 id="task-delete-title">Delete Task?</h2>
         <p id="task-delete-copy">Are you sure you want to delete "{editingTask.title}"? This cannot be undone.</p>
-        {taskDeleteError && <p role="alert" className="project-error">{taskDeleteError}</p>}
+        {taskDeleteError && <Feedback>{taskDeleteError}</Feedback>}
         <div className="dialog-actions">
           <button type="button" className="button button-outline button-small" autoFocus disabled={saving} onClick={() => taskDeleteDialogRef.current?.close()}>Cancel</button>
           <button type="button" className="button button-danger button-small" disabled={saving} onClick={() => void deleteTask()}>
