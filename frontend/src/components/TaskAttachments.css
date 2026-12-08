@@ -110,18 +110,11 @@
 
 .task-attachments__actions {
   display: flex;
-  flex-wrap: wrap;
   gap: 8px;
   flex-shrink: 0;
 }
 
-@media (max-width: 600px) {
-  .task-attachments__item {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .task-attachments__actions {
-    flex-shrink: 1;
-  }
+.task-attachments__actions .icon-button:disabled {
+  opacity: .55;
+  cursor: default;
 }

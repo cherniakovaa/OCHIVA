@@ -325,27 +325,34 @@ export default function TaskAttachments({
 
                   <div className="task-attachments__actions">
                     <button
-                      className="button button-outline button-small"
+                      className="icon-button button-outline"
                       type="button"
                       disabled={busy}
+                      aria-label={`Download ${attachment.original_filename}`}
+                      aria-busy={activeAction === `download:${attachment.id}`}
+                      title="Download"
                       onClick={() => void handleDownload(attachment)}
                     >
-                      {activeAction === `download:${attachment.id}`
-                        ? 'Downloading...'
-                        : 'Download'}
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"
+                        strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" />
+                      </svg>
                     </button>
 
                     {!readOnly && canDelete && (
                       <button
-                        className="button button-danger button-small"
+                        className="icon-button button-danger"
                         type="button"
                         disabled={busy}
                         onClick={() => setAttachmentToDelete(attachment)}
                         aria-label={`Delete ${attachment.original_filename}`}
+                        aria-busy={activeAction === `delete:${attachment.id}`}
+                        title="Delete"
                       >
-                        {activeAction === `delete:${attachment.id}`
-                          ? 'Deleting...'
-                          : 'Delete'}
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"
+                          strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5" />
+                        </svg>
                       </button>
                     )}
                   </div>

@@ -200,6 +200,23 @@
   color: #ffb1b5;
 }
 
+.task-board-meta-with-tester > time {
+  flex-basis: 100%;
+}
+
+.task-board-tester {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+}
+
+.task-board-tester .users-avatar {
+  width: 23px;
+  height: 23px;
+  font-size: 9px;
+}
+
 .task-board-avatars {
   display: flex;
   align-items: center;
@@ -372,6 +389,10 @@
 
 .task-preview-assignees dt {
   margin-bottom: 6px;
+}
+
+.task-preview-assignees > div + div {
+  margin-top: 14px;
 }
 
 .task-preview-assignees ul {

@@ -1,0 +1,73 @@
+.test-history { container-type: inline-size; display: grid; gap: 16px; padding: 16px; margin-top: 12px; }
+.test-history h2, .test-history h3, .test-history p { margin: 0; }
+.test-history header p, .test-history-footer { color: var(--muted); font-size: 13px; }
+.test-history-stats { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 14px; }
+.test-history-stat {
+  display: flex; align-items: center; gap: 12px; padding: 10px 12px; min-height: 60px;
+  background: var(--surface-raised); border: 1px solid var(--card-border); border-radius: 14px; font-size: 13px;
+}
+.test-history-stat strong { display: block; font-size: 22px; }
+.test-history-symbol, .test-history-percent {
+  --history-tone: var(--accent);
+  display: inline-grid; place-items: center; flex: none; border-radius: var(--control-radius);
+  background: color-mix(in srgb, var(--history-tone) 17%, transparent); color: var(--history-tone); font-weight: 700;
+}
+.test-history-symbol[data-result="Passed"], .test-history-stat[data-result="Passed"] .test-history-percent { --history-tone: #91d69f; }
+.test-history-symbol[data-result="Failed"], .test-history-stat[data-result="Failed"] .test-history-percent { --history-tone: #f99696; }
+.test-history-symbol[data-result="Not tested"], .test-history-symbol[data-result="Not applicable"] { --history-tone: var(--muted); }
+.test-history-stat .test-history-symbol { width: 38px; height: 38px; font-size: 21px; }
+.test-history-percent { margin-left: auto; padding: 3px 8px; font-size: 11px; }
+.test-history-filters { display: grid; grid-template-columns: 1.3fr 1fr 1fr 1.3fr; gap: 10px; }
+.test-history-filters > :is(input, select), .test-history-date > summary {
+  width: 100%; min-width: 0; height: var(--field-height, 36px); padding-inline: 12px;
+  border: 1px solid var(--card-border); border-radius: var(--control-radius);
+  color: var(--ink); background: var(--surface-raised); font: inherit; font-size: 13px;
+}
+.test-history-date { position: relative; min-width: 0; }
+.test-history-date > summary { display: flex; align-items: center; justify-content: space-between; gap: 6px; cursor: pointer; }
+.test-history-date > summary::after { content: '⌄'; color: var(--accent); }
+.test-history-date > .panel { position: absolute; z-index: 4; right: 0; top: calc(100% + 6px); min-width: 230px; padding: 12px; display: grid; gap: 10px; }
+.test-history-table-scroll { overflow-x: auto; }
+.test-history-table { width: 100%; min-width: 720px; border-spacing: 0; text-align: left; font-size: 13px; }
+.test-history-table :is(th, td) { padding: 7px 10px; }
+.test-history-table thead th { background: var(--surface-raised); color: var(--muted); font-size: 12px; font-weight: 600; }
+.test-history-table tbody th { font-weight: 600; }
+.test-history-table tr[data-expanded="true"] { background: var(--surface-raised); }
+.test-history-table tr[data-expanded="true"][data-result="Failed"] { background: color-mix(in srgb, #f99696 16%, var(--surface)); }
+.test-history-table time, .test-history-progress { white-space: nowrap; }
+.test-history-task { display: flex; align-items: baseline; gap: 9px; border: 0; padding: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.test-history-task > span { min-width: 10px; color: var(--muted); font-size: 16px; }
+.test-history-table .testing-result-badge { display: inline-block; font-weight: 650; }
+.test-history-table .testing-result-badge[data-result="Passed"] { background: #91d69f25; }
+.test-history-table .testing-result-badge[data-result="Failed"] { background: #f9969625; }
+.test-history-progress { display: flex; align-items: center; gap: 8px; }
+.test-history-progress progress { width: 48px; height: 6px; accent-color: #91d69f; }
+.test-history-table tr[data-result="Failed"] progress { accent-color: #f99696; }
+.test-history-view.icon-button { width: 30px; height: 30px; background: var(--surface-raised); }
+.test-history-view span { width: 12px; height: 9px; border: 1px solid currentColor; border-radius: 70%; display: grid; place-items: center; }
+.test-history-view span::after { content: ''; width: 4px; height: 4px; background: currentColor; border-radius: 50%; }
+.test-history-expanded td { padding: 14px; border: 1px solid var(--card-border); border-radius: 0 0 12px 12px; }
+.test-history-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; overflow-wrap: anywhere; }
+.test-history-details[data-has-return="true"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.test-history-details > section + section { border-left: 1px solid var(--line); padding-left: 16px; }
+.test-history-details section { display: grid; align-content: start; gap: 8px; }
+.test-history-details h3 { font-size: 14px; }
+.test-history-details dl { display: grid; gap: 6px; margin: 0; }
+.test-history-details dt { display: inline; color: var(--muted); margin-right: 6px; }
+.test-history-details dd { display: inline; margin: 0; white-space: pre-wrap; }
+.test-history-details a { color: var(--accent); justify-self: start; }
+.test-history-checklist { list-style: none; display: grid; gap: 5px; padding: 0; margin: 0; }
+.test-history-checklist .test-history-symbol { width: 17px; height: 17px; }
+.test-history-check, .test-history-checklist summary { display: flex; align-items: baseline; gap: 7px; }
+.test-history-checklist summary { cursor: pointer; text-decoration: underline dotted; }
+.test-history-checklist details dl { padding: 6px 0 5px 24px; }
+.test-history-reason { border-radius: 12px; padding: 10px; background: #f9969622; white-space: pre-wrap; }
+.test-history-attachment { height: auto; min-height: var(--field-height, 36px); white-space: normal; overflow-wrap: anywhere; justify-self: start; }
+.test-history-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 10px; }
+.test-history-footer nav { display: flex; gap: 5px; }
+.test-history-footer button { min-width: 34px; padding-inline: 8px; }
+@container (max-width: 650px) {
+  .test-history-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .test-history-stats { grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 8px; }
+  .test-history-table { min-width: 620px; }
+}

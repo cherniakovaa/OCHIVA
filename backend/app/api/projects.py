@@ -4,7 +4,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.attachment_deletion import stage_project_deletion
+from app.core.attachment_deletion import commit_protected_deletion, stage_project_deletion
 from app.api.dependencies import get_current_user
 from app.db.session import get_db
 from app.models.project import Project
@@ -168,7 +168,7 @@ def delete_project(project_id: int, current_user: User = Depends(get_current_use
     if not can_delete_project(project, current_user, db):
         raise HTTPException(status_code=403, detail="Only a project head or a Workspace Admin in the project can delete it")
     stage_project_deletion(db, project)
-    db.commit()
+    commit_protected_deletion(db)
 
 
 @router.get("/{project_id}/members", response_model=list[ProjectMemberDetailResponse])

@@ -17,6 +17,7 @@ class Task(Base):
     status: Mapped[str] = mapped_column(String(20), default="New", server_default="New", nullable=False)
     priority: Mapped[str] = mapped_column(String(20), default="Medium", server_default="Medium", nullable=False)
     due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    tester_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)

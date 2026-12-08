@@ -1,0 +1,120 @@
+.testing-hub-panel { padding: clamp(16px, 3vw, 28px); margin-top: 16px; }
+.testing-hub-actions, .testing-hub-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.testing-hub-filters > label { flex: 1 1 155px; }
+.testing-hub label { display: grid; gap: 6px; min-width: 0; }
+.testing-hub label > :is(input, select, textarea) {
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--card-border);
+  color: var(--ink);
+  background: var(--surface);
+  font: inherit;
+}
+.testing-hub textarea { resize: vertical; }
+.testing-hub-preview p { margin: 4px 0; overflow-wrap: anywhere; }
+.testing-hub-preview { overflow-wrap: anywhere; }
+.testing-hub-preview p { min-height: 34px; display: flex; align-items: baseline; gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.testing-hub-preview input { flex: 0 0 auto; margin: 0; }
+.testing-checklist-screen { container-type: inline-size; display: grid; gap: 14px; margin-top: 20px; }
+.testing-checklist-screen-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.testing-checklist-screen-heading h2 { margin: 0; flex: 1 1 150px; font-size: 20px; overflow-wrap: anywhere; }
+.testing-checklist-screen-heading > .testing-checklist-card-actions { margin-top: 0; padding-top: 0; }
+.testing-checklist-editor-grid, .testing-checklist-detail-grid { display: grid; gap: 14px; align-items: start; }
+.testing-checklist-editor-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.testing-checklist-detail-grid { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.testing-checklist-section { display: grid; gap: 10px; padding: 16px; font-size: 13px; }
+.testing-checklist-section h3 { margin: 0; font-size: 14px; }
+.testing-checklist-section > button { justify-self: start; }
+.testing-checklist-section .testing-checklist-card-actions { margin: 0; padding: 0; }
+.testing-checklist-tags { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.testing-checklist-tags > span { max-width: 100%; overflow-wrap: anywhere; }
+.testing-checklist-description { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.testing-checklist-facts { margin: 0; display: grid; gap: 10px; }
+.testing-checklist-facts dt { color: var(--muted); font-size: 12px; }
+.testing-checklist-facts dd { margin: 4px 0 0; }
+.testing-checklist-item-editor { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.testing-checklist-item-editor > li { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.testing-checklist-item-editor input { min-width: 0; flex: 1; padding: 6px 10px; border: 1px solid var(--card-border); background: var(--surface); color: var(--ink); font: inherit; }
+.testing-checklist-item-editor .icon-button { flex: 0 0 auto; }
+
+@container (max-width: 830px) {
+  .testing-checklist-editor-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .testing-checklist-editor-grid > :last-child { grid-column: 1 / -1; }
+}
+@container (max-width: 520px) {
+  .testing-checklist-editor-grid, .testing-checklist-detail-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+.testing-checklists { container-type: inline-size; margin-top: 20px; }
+.testing-checklists-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.testing-checklists-heading h2 { margin: 0; font-size: 19px; }
+.testing-checklist-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.testing-checklist-card { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 16px; }
+.testing-checklist-card h3 { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
+.testing-checklist-card p { margin: 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.testing-checklist-card > .testing-queue-status { color: var(--accent); overflow-wrap: anywhere; max-width: 100%; }
+.testing-checklist-card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 4px; }
+
+@container (max-width: 760px) {
+  .testing-checklist-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 460px) {
+  .testing-checklist-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+.testing-queue { container-type: inline-size; }
+.testing-queue-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+.testing-queue-heading h2 { margin: 0; font-size: 17px; }
+.testing-queue-heading > span, .testing-queue-project { color: var(--muted); font-size: 12px; }
+.testing-queue-filters { margin: 14px 0 16px; }
+.testing-queue-filters > label { flex: 0 1 152px; font-size: 12px; }
+.testing-queue-filters > label:first-child { flex-basis: 210px; }
+.testing-queue-columns, .testing-queue-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(85px, 1fr) minmax(58px, .7fr) minmax(85px, 1fr) auto;
+  gap: 8px 14px;
+  align-items: center;
+  padding: 10px 12px;
+}
+.testing-queue-columns { color: var(--muted); font-size: 11px; }
+.testing-queue-list { margin: 0; padding: 0; list-style: none; }
+.testing-queue-list > li { border-top: 1px solid var(--line); }
+.testing-queue-row {
+  width: 100%;
+  min-height: 60px;
+  border: 0;
+  border-radius: var(--radius-navigation);
+  color: var(--ink);
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  font-size: 12px;
+}
+.testing-queue-row:hover { background: var(--surface-raised); }
+.testing-queue-task { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.testing-queue-task strong { font-size: 13px; }
+.testing-queue-row > .task-board-priority { justify-self: start; }
+.testing-queue-status {
+  width: fit-content;
+  padding: 4px 8px;
+  border-radius: var(--control-radius);
+  background: var(--surface-raised);
+  font-size: 11px;
+  font-weight: 600;
+}
+.testing-queue-status[data-status="In Testing"] { color: var(--accent); }
+.testing-queue-status[data-status="Needs Fixes"] { color: #ffb1b5; }
+.testing-queue-open { white-space: nowrap; justify-self: end; }
+
+@container (max-width: 560px) {
+  .testing-queue-columns { display: none; }
+  .testing-queue-row { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-inline: 8px; }
+  .testing-queue-task { grid-column: 1 / -1; }
+}
