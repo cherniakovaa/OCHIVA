@@ -101,7 +101,7 @@ export default function ReturnToFixes({ taskId, taskPath, sessionId, failedCheck
       await api(sessionId ? `/testing-sessions/${sessionId}/return-to-fixes` : `/tasks/${taskId}/return-to-fixes`, {
         method: 'POST',
         body: JSON.stringify({
-          reason: description || null, attachment_id: selectedId,
+          reason: description ? reason.trim() : null, attachment_id: selectedId,
           failed_result_ids: selectedChecks.map((check) => check.id),
         }),
       })

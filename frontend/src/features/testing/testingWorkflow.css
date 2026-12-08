@@ -1,5 +1,5 @@
-.task-testing-form, .task-testing-history { display: grid; gap: 10px; padding-block: 12px; }
-.task-testing-form h3, .task-testing-history h3 { margin: 0; font-size: 15px; }
+.task-testing-form { display: grid; gap: 10px; padding-block: 12px; }
+.task-testing-form h3 { margin: 0; font-size: 15px; }
 .task-testing-form label, .testing-result-form label { display: grid; gap: 5px; font-size: 12px; }
 .task-testing-form label > :is(select, textarea), .testing-result-form label > :is(select, textarea) {
   width: 100%; padding: 8px 12px; border: 1px solid var(--card-border);
@@ -13,9 +13,6 @@
 .testing-return-checks label > span { display: grid; gap: 3px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .testing-return-checks label > span > span { color: var(--muted); }
 .task-testing-file { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; overflow-wrap: anywhere; }
-.task-testing-history ol { padding: 0; margin: 0; list-style: none; }
-.task-testing-history li { padding: 9px 0; border-top: 1px solid var(--line); font-size: 12px; }
-.task-testing-history li p { margin: 5px 0; }
 .task-testing-reason { white-space: pre-wrap; overflow-wrap: anywhere; }
 .testing-session-title { flex: 1 1 150px; min-width: 0; overflow-wrap: anywhere; }
 .testing-session-title p, .testing-session-date { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
