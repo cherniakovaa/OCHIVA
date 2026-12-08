@@ -1,0 +1,65 @@
+.time-tracking-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+}
+.time-tracking-trigger svg { width: 15px; height: 15px; color: var(--accent); }
+
+.time-tracking-dialog:modal {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  width: min(calc(100% - 32px), 540px);
+  height: fit-content;
+  max-height: min(85dvh, calc(100dvh - 24px));
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  color: var(--ink);
+  background: var(--surface);
+}
+
+.time-tracking-dialog::backdrop { background: rgb(0 0 0 / 38%); }
+.time-tracking-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: 0 0 auto;
+  gap: 12px;
+  padding: 12px clamp(14px, 4vw, 22px);
+  border-bottom: 1px solid var(--line);
+}
+.time-tracking-header h2 { margin: 0; }
+.time-tracking-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px clamp(14px, 4vw, 22px) 20px;
+}
+.time-tracking-content > .settings-actions { margin: 0 0 16px; }
+.time-tracking-dialog button[aria-pressed="true"] { border-color: var(--accent); }
+.time-tracking-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.time-entry-datetime {
+  min-width: 0;
+  margin: 0;
+  padding: 10px 12px 12px;
+  display: grid;
+  gap: 7px;
+  border: 1px solid var(--card-border);
+  border-radius: var(--control-radius-multiline);
+}
+.time-entry-datetime legend { padding-inline: 5px; font-size: 12px; font-weight: 600; }
+.time-entry-datetime .date-picker-trigger { justify-self: stretch; min-width: 0; }
+.time-entry-clock { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.time-entry-list { display: grid; gap: 12px; padding: 0; list-style: none; }
+.time-entry-list > li, .time-revision { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--card-border); border-radius: var(--control-radius-multiline); }
+.time-entry-list li > span, .time-revision span { color: var(--muted); overflow-wrap: anywhere; }
+.time-revision { margin-top: 6px; }

@@ -15,11 +15,12 @@ type Props = {
   assignees: TaskPeople
   currentUserId: number | null
   canManageProject: boolean
+  onTrackTime?: () => void
   testing?: TaskTestingActions
 }
 
 export default function ProjectTaskPreview({
-  task, projectId, assignees, currentUserId, canManageProject, testing,
+  task, projectId, assignees, currentUserId, canManageProject, onTrackTime, testing,
 }: Props) {
   const [attachmentVersion, setAttachmentVersion] = useState(0)
   const taskPath = `/projects/${projectId}/tasks/${task.id}`
@@ -39,6 +40,9 @@ export default function ProjectTaskPreview({
         </div>
       </dl>
       {task.description && <p className="task-preview-description">{task.description}</p>}
+      {onTrackTime && <div className="dialog-actions">
+        <button type="button" className="button button-outline" onClick={onTrackTime}>Track time</button>
+      </div>}
       <dl className="task-preview-assignees">
         <div>
           <dt>Assignees</dt>

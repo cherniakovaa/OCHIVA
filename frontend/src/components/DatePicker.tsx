@@ -1,5 +1,6 @@
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react'
 import { formatMonth, getDateKey, getMonthDays } from '../features/calendar/calendarUtils'
+import { clearFieldFeedback } from './feedback/formValidation'
 
 const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
@@ -13,10 +14,12 @@ type Props = {
   value?: string | null
   defaultValue?: string | null
   disabled?: boolean
+  required?: boolean
+  validationKey?: string
   onChange?: (value: string | null) => void
 }
 
-export default function DatePicker({ label = 'Deadline', name, value, defaultValue = null, disabled, onChange }: Props) {
+export default function DatePicker({ label = 'Deadline', name, value, defaultValue = null, disabled, required, validationKey, onChange }: Props) {
   const id = useId()
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
@@ -74,6 +77,7 @@ export default function DatePicker({ label = 'Deadline', name, value, defaultVal
   function select(next: string | null) {
     panel.current?.hidePopover()
     if (next === selectedDate) return
+    if (trigger.current && next) clearFieldFeedback(trigger.current)
     if (value === undefined) setFormValue(next)
     onChange?.(next)
   }
@@ -81,7 +85,8 @@ export default function DatePicker({ label = 'Deadline', name, value, defaultVal
   return <>
     <label id={id + '-label'} htmlFor={id + '-trigger'}>{label}</label>
     {name && <input type="hidden" name={name} value={selectedDate ?? ''} disabled={disabled} />}
-    <button id={id + '-trigger'} ref={trigger} type="button" className="date-picker-trigger" disabled={disabled}
+    <button id={id + '-trigger'} ref={trigger} type="button" className="date-picker-trigger" disabled={disabled} data-field={validationKey ?? name}
+      data-required={required || undefined} data-value={selectedDate ?? ''} data-required-message={`Choose a ${label.toLowerCase()}.`}
       popoverTarget={id} aria-haspopup="dialog" aria-labelledby={id + '-label ' + id + '-value'}
       onClick={() => {
         if (!open) {

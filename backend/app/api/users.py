@@ -8,7 +8,7 @@ from datetime import datetime
 import logging
 import smtplib
 
-from app.api.dependencies import get_current_user
+from app.api.dependencies import get_authenticated_user, get_current_user
 from app.core.avatar_storage import MAX_AVATAR_BYTES, InvalidAvatar, delete_avatar_file, resolve_avatar_file, save_avatar
 from app.core.config import settings
 from app.core.email import EmailNotConfiguredError, send_email_change_confirmation
@@ -32,6 +32,8 @@ from app.schemas.user import (
     EmailChangeRequest,
     EmailCodeOnlyRequest,
     PendingEmailChangeResponse,
+    UserOnboardingResponse,
+    UserOnboardingUpdate,
     UserProfileUpdate,
     UserResponse,
 )
@@ -206,13 +208,85 @@ def confirm_email_change(
 
 @router.get("/me", response_model=UserResponse)
 def get_me(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_authenticated_user),
 ):
     return current_user
 
 
+def _get_personal_workspace(db: Session, user_id: int) -> Workspace:
+    workspace = db.scalar(
+        select(Workspace)
+        .join(WorkspaceMember, WorkspaceMember.workspace_id == Workspace.id)
+        .where(
+            Workspace.created_by == user_id,
+            WorkspaceMember.user_id == user_id,
+            WorkspaceMember.role == "Admin",
+        )
+        .order_by(Workspace.id)
+        .limit(1)
+    )
+    if workspace is None:
+        raise HTTPException(status_code=404, detail="Personal Workspace not found")
+    return workspace
+
+
+def _onboarding_response(user: User, workspace: Workspace) -> UserOnboardingResponse:
+    return UserOnboardingResponse(
+        first_name=user.first_name or "",
+        last_name=user.last_name or "",
+        about_me=user.about_me,
+        purposes=user.onboarding_purposes or [],
+        avatar_url=user.avatar_url,
+        onboarding_completed=user.onboarding_completed,
+        onboarding_required=user.onboarding_required,
+        workspace=workspace,
+    )
+
+
+@router.get("/me/onboarding", response_model=UserOnboardingResponse)
+def get_my_onboarding(
+    current_user: User = Depends(get_authenticated_user),
+    db: Session = Depends(get_db),
+):
+    workspace = _get_personal_workspace(db, current_user.id)
+    return _onboarding_response(current_user, workspace)
+
+
+@router.put("/me/onboarding", response_model=UserOnboardingResponse)
+def save_my_onboarding(
+    payload: UserOnboardingUpdate,
+    current_user: User = Depends(get_authenticated_user),
+    db: Session = Depends(get_db),
+):
+    workspace = _get_personal_workspace(db, current_user.id)
+    current_user.first_name = payload.first_name
+    current_user.last_name = payload.last_name
+    current_user.about_me = payload.about_me
+    current_user.onboarding_purposes = payload.purposes
+    workspace.name = payload.workspace_name
+    workspace.team_type = payload.team_type
+    workspace.team_size = payload.team_size
+    workspace.workspace_type = payload.workspace_type
+    workspace.description = payload.workspace_description
+    if payload.complete:
+        if current_user.onboarding_completed_at is None:
+            current_user.onboarding_completed_at = datetime.utcnow()
+        current_user.onboarding_required = False
+
+    try:
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        logger.exception("Onboarding update failed for user_id=%s", current_user.id)
+        raise HTTPException(status_code=500, detail="Onboarding data could not be saved") from exc
+
+    db.refresh(current_user)
+    db.refresh(workspace)
+    return _onboarding_response(current_user, workspace)
+
+
 @router.get("/me/avatar")
-def get_my_avatar(current_user: User = Depends(get_current_user)):
+def get_my_avatar(current_user: User = Depends(get_authenticated_user)):
     return avatar_file_response(current_user.avatar_path)
 
 
@@ -235,7 +309,7 @@ def avatar_file_response(avatar_path: str | None) -> FileResponse:
 @router.post("/me/avatar", response_model=UserResponse)
 async def upload_my_avatar(
     file: UploadFile = File(...),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_authenticated_user),
     db: Session = Depends(get_db),
 ):
     if file.size is not None and file.size > MAX_AVATAR_BYTES:
@@ -265,7 +339,7 @@ async def upload_my_avatar(
 
 @router.delete("/me/avatar", response_model=UserResponse)
 def delete_my_avatar(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_authenticated_user),
     db: Session = Depends(get_db),
 ):
     old_path = current_user.avatar_path
@@ -286,6 +360,8 @@ def update_me(
 ):
     current_user.first_name = payload.first_name
     current_user.last_name = payload.last_name
+    if "about_me" in payload.model_fields_set:
+        current_user.about_me = payload.about_me
     db.commit()
     db.refresh(current_user)
     return current_user

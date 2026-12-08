@@ -1,3 +1,4 @@
+import { Feedback } from '../../components/feedback/Notifications'
 import { Link } from 'react-router'
 import DashboardSummaryCard from '../../components/DashboardSummaryCard'
 import { formatCalendarDate, getCalendarEventClass, getDateKey } from './calendarUtils'
@@ -19,7 +20,7 @@ export default function DashboardCalendarPreview({ workspaceId }: { workspaceId:
     >
       {loading && <p className="dashboard-summary-status" role="status">Loading deadlines…</p>}
       {error && <div className="calendar-detail-actions">
-        <p className="dashboard-summary-status" role="alert">{error}</p>
+        <Feedback>{error}</Feedback>
         <button type="button" className="button button-outline button-small" onClick={retry}>Try again</button>
       </div>}
       {!loading && !error && !upcoming.length && (

@@ -14,7 +14,7 @@ import jwt
 security = HTTPBearer()
 
 
-def get_current_user(
+def get_authenticated_user(
     credentials: HTTPAuthorizationCredentials = Depends(security),
     db: Session = Depends(get_db),
 ) -> User:
@@ -58,3 +58,14 @@ def get_current_user(
         )
 
     return user
+
+
+def get_current_user(
+    current_user: User = Depends(get_authenticated_user),
+) -> User:
+    if current_user.onboarding_required and not current_user.onboarding_completed:
+        raise HTTPException(
+            status_code=403,
+            detail="Complete onboarding before using the application",
+        )
+    return current_user

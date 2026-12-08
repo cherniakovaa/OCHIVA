@@ -26,6 +26,7 @@ from app.models.email_token import EmailToken
 from app.models.personal_task import PersonalTask
 from app.models.tester_checklist import TesterChecklist
 from app.models.testing_session import TaskStatusHistory, TestingResult, TestingSession
+from app.models.time_tracking import WorkSession, TimeEntry, TimeEntryRevision
 
 
 target_metadata = Base.metadata

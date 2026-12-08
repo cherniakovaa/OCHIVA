@@ -34,6 +34,53 @@ def test_profile_update_returns_only_authenticated_users_public_data(
     assert registered_user["user"].first_name == "Alicia"
 
 
+def test_about_me_stays_in_sync_between_onboarding_and_account_settings(
+    client: TestClient, registered_user: dict
+):
+    token = access_token(client, registered_user["payload"])
+    headers = {"Authorization": f"Bearer {token}"}
+    onboarding = client.put(
+        "/api/users/me/onboarding",
+        headers=headers,
+        json={
+            "first_name": "Alicia",
+            "last_name": "Example",
+            "about_me": "Added during onboarding",
+            "purposes": ["Project management"],
+            "team_type": "Student team",
+            "team_size": "2–5",
+            "workspace_name": "Diploma Team",
+            "workspace_type": "Student project",
+            "workspace_description": "Planning a student project.",
+        },
+    )
+    assert onboarding.status_code == 200
+
+    updated = client.patch(
+        "/api/users/me",
+        headers=headers,
+        json={
+            "first_name": "Alicia",
+            "last_name": "Example",
+            "about_me": "Updated in account settings",
+        },
+    )
+    assert updated.status_code == 200
+    assert updated.json()["about_me"] == "Updated in account settings"
+
+    restored = client.get("/api/users/me/onboarding", headers=headers)
+    assert restored.status_code == 200
+    assert restored.json()["about_me"] == "Updated in account settings"
+
+    legacy_update = client.patch(
+        "/api/users/me",
+        headers=headers,
+        json={"first_name": "Alicia", "last_name": "Example"},
+    )
+    assert legacy_update.status_code == 200
+    assert legacy_update.json()["about_me"] == "Updated in account settings"
+
+
 def test_password_change_checks_current_password_and_rehashes(
     client: TestClient, registered_user: dict, db_session: Session
 ):

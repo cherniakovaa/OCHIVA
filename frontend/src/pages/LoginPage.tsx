@@ -1,24 +1,29 @@
+import { fetchApi, readApiError } from '../api/errors'
+import { Feedback, useNotify } from '../components/feedback/Notifications'
+import { showApiFieldFeedback } from '../components/feedback/formValidation'
+import ValidatedForm from '../components/feedback/ValidatedForm'
 import { type FormEvent, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import ochivaLogo from '../assets/ochiva-logo.png'
-import { acceptInvitation, resendAccountVerification } from '../api/users'
+import { acceptInvitation, getCurrentUser, resendAccountVerification, validateInvitation } from '../api/users'
 
 type LoginField = 'identifier' | 'password'
 type FieldErrors = Partial<Record<LoginField, string>>
 
 export default function LoginPage() {
   const navigate = useNavigate()
+  const notify = useNotify()
   const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [error, setError] = useState('')
   const [isLoading, setIsLoading] = useState(false)
   const [resendBusy, setResendBusy] = useState(false)
-  const [resendMessage, setResendMessage] = useState('')
   const [resendUntil, setResendUntil] = useState(0)
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const form = event.currentTarget
     setError('')
 
     const nextErrors: FieldErrors = {
@@ -31,15 +36,15 @@ export default function LoginPage() {
     setIsLoading(true)
     try {
       const apiBaseUrl = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
-      const response = await fetch(`${apiBaseUrl}/api/auth/login`, {
+      const response = await fetchApi(`${apiBaseUrl}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifier, password }),
       })
 
       if (!response.ok) {
-        let detail = ''
-        try { detail = (await response.json() as { detail?: string }).detail ?? '' } catch { /* Keep the generic sign-in message. */ }
+        const failure = await readApiError(response)
+        const detail = failure.message
         if (response.status === 403 && detail.toLowerCase().includes('verification')) {
           setError(detail)
           setFieldErrors({})
@@ -53,11 +58,19 @@ export default function LoginPage() {
       const data = await response.json()
       localStorage.setItem('access_token', data.access_token)
       const invitationToken = new URLSearchParams(window.location.search).get('invitationToken')
+      let invitationWorkspaceId: number | undefined
       if (invitationToken) {
+        const invitation = await validateInvitation(invitationToken)
         await acceptInvitation(invitationToken, data.access_token)
+        invitationWorkspaceId = invitation.workspace_id
       }
-      navigate('/dashboard', { replace: true })
+      const user = await getCurrentUser(data.access_token)
+      navigate(user.onboarding_required && !user.onboarding_completed ? '/onboarding' : '/dashboard', {
+        replace: true,
+        state: invitationWorkspaceId ? { workspaceId: invitationWorkspaceId } : undefined,
+      })
     } catch (requestError) {
+      if (showApiFieldFeedback(form, requestError)) return
       setError(requestError instanceof Error ? requestError.message : 'Something went wrong. Please try again.')
     } finally {
       setIsLoading(false)
@@ -65,13 +78,13 @@ export default function LoginPage() {
   }
 
   async function resendVerification() {
-    setResendBusy(true); setResendMessage('')
+    setResendBusy(true)
     try {
       const result = await resendAccountVerification(identifier.trim())
-      setResendMessage(result.message)
+      notify({ variant: 'info', title: 'Verification email', message: result.message })
       setResendUntil(Date.now() + result.resend_after_seconds * 1000)
     } catch (reason) {
-      setResendMessage(reason instanceof Error ? reason.message : 'Could not resend the verification email.')
+      notify({ variant: 'error', title: 'Could not resend the verification email', message: reason instanceof Error ? reason.message : undefined })
     } finally { setResendBusy(false) }
   }
 
@@ -88,13 +101,12 @@ export default function LoginPage() {
         <h1 id="login-title">Log in to OCHIVA</h1>
         <p className="auth-intro">Enter your details to get back to your account.</p>
 
-        <form className="auth-form" onSubmit={handleSubmit} noValidate>
-          {error && <p className="auth-error" data-testid="login-error" role="alert">{error}</p>}
+        <ValidatedForm className="auth-form" onSubmit={handleSubmit}>
+          {error && <div data-testid="login-error"><Feedback>{error}</Feedback></div>}
           {error.toLowerCase().includes('verification') && <>
             <button className="button button-outline auth-submit" type="button" disabled={resendBusy || !identifier.includes('@')} onClick={() => void resendVerification()}>{resendBusy ? 'Sending…' : 'Resend verification code'}</button>
             {identifier.includes('@') && <Link className="auth-switch" to={`/verify-email?email=${encodeURIComponent(identifier.trim())}&resendUntil=${resendUntil}`}>Enter verification code</Link>}
           </>}
-          {resendMessage && <p className="auth-success" role="status">{resendMessage}</p>}
 
           <div className="auth-field">
             <label htmlFor="login-identifier">Email or username</label>
@@ -102,6 +114,7 @@ export default function LoginPage() {
               id="login-identifier"
               data-testid="login-email"
               name="identifier"
+              data-required-message="Enter your email or username."
               type="text"
               autoComplete="username"
               placeholder="Email or username"
@@ -147,7 +160,7 @@ export default function LoginPage() {
           <button className="button button-primary auth-submit" type="submit" disabled={isLoading} data-testid="login-submit">
             {isLoading ? 'Logging in...' : 'Log in'}
           </button>
-        </form>
+        </ValidatedForm>
 
         <p className="auth-switch">
           New here? <Link to="/register" data-testid="login-register-link">Create an account</Link>

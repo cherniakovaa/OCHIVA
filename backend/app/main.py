@@ -20,6 +20,7 @@ from app.api.task_attachments import router as task_attachments_router
 from app.api.personal_tasks import router as personal_tasks_router
 from app.api.pm_work import router as pm_work_router
 from app.api.workspaces import router as workspaces_router
+from app.api.time_tracking import router as time_tracking_router
 
 
 @asynccontextmanager
@@ -59,6 +60,7 @@ app.include_router(task_attachments_router)
 app.include_router(personal_tasks_router)
 app.include_router(pm_work_router)
 app.include_router(workspaces_router)
+app.include_router(time_tracking_router)
 
 
 @app.get("/health")

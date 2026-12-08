@@ -6,6 +6,7 @@ import OnboardingPage from './pages/OnboardingPage'
 import DashboardPage from './pages/DashboardPage'
 import InvitationPage from './pages/InvitationPage'
 import EmailVerificationPage from './pages/EmailVerificationPage'
+import OnboardingAccessGate from './components/OnboardingAccessGate'
 
 export default function App() {
   return (
@@ -17,19 +18,21 @@ export default function App() {
       <Route path="/verify-email" element={<EmailVerificationPage />} />
       <Route path="/email-confirmation" element={<EmailVerificationPage legacyChange />} />
       <Route path="/onboarding" element={<OnboardingPage />} />
-      <Route path="/dashboard" element={<DashboardPage />} />
-      <Route path="/my-work" element={<DashboardPage />} />
-      <Route path="/pm-work" element={<DashboardPage />} />
-      <Route path="/testing-hub" element={<DashboardPage />} />
-      <Route path="/projects" element={<DashboardPage />} />
-      <Route path="/projects/:projectId" element={<DashboardPage />} />
-      <Route path="/users" element={<DashboardPage />} />
-      <Route path="/reports" element={<DashboardPage />} />
-      <Route path="/settings" element={<DashboardPage />} />
-      <Route path="/settings/*" element={<DashboardPage />} />
-      <Route path="/notifications" element={<DashboardPage />} />
-      <Route path="/chat" element={<DashboardPage />} />
-      <Route path="/calendar" element={<DashboardPage />} />
+      <Route element={<OnboardingAccessGate />}>
+        <Route path="/dashboard" element={<DashboardPage />} />
+        <Route path="/my-work" element={<DashboardPage />} />
+        <Route path="/pm-work" element={<DashboardPage />} />
+        <Route path="/testing-hub" element={<DashboardPage />} />
+        <Route path="/projects" element={<DashboardPage />} />
+        <Route path="/projects/:projectId" element={<DashboardPage />} />
+        <Route path="/users" element={<DashboardPage />} />
+        <Route path="/reports" element={<DashboardPage />} />
+        <Route path="/settings" element={<DashboardPage />} />
+        <Route path="/settings/*" element={<DashboardPage />} />
+        <Route path="/notifications" element={<DashboardPage />} />
+        <Route path="/chat" element={<DashboardPage />} />
+        <Route path="/calendar" element={<DashboardPage />} />
+      </Route>
       <Route path="*" element={<PreLoginPage />} />
     </Routes>
   )

@@ -1,3 +1,4 @@
+import { Feedback } from './feedback/Notifications'
 import { useEffect, useId, useRef, useState } from 'react'
 import { createWorkspaceQualification, deleteWorkspaceQualification, getWorkspaceQualifications, workspacePositionLabel, type QualificationCatalog, type QualifiedRole, type WorkspacePosition, type WorkspaceRole } from '../api/users'
 
@@ -90,7 +91,7 @@ export default function WorkspacePositionFields<T extends WorkspaceRole>({ works
 
   return <>
     <label htmlFor={id + '-role'}>Workspace role</label>
-    <select id={id + '-role'} required autoFocus={autoFocus} value={role ?? ''} disabled={disabled || saving} onChange={(event) => {
+    <select id={id + '-role'} name="role" required data-required-message="Select a Workspace role." autoFocus={autoFocus} value={role ?? ''} disabled={disabled || saving} onChange={(event) => {
       const next = roles.find((item) => item === event.currentTarget.value)
       if (!next) return
       onChange({ role: next, qualification: null })
@@ -103,13 +104,13 @@ export default function WorkspacePositionFields<T extends WorkspaceRole>({ works
     </select>
     {role && qualifiedRole && <>
       <label htmlFor={id + '-qualification'}>Qualification</label>
-      <select id={id + '-qualification'} required disabled={disabled || saving || !catalog}
+      <select id={id + '-qualification'} name="qualification" required data-required-message="Select a qualification." disabled={disabled || saving || !catalog}
         value={selectedQualification && qualifications?.includes(selectedQualification) ? selectedQualification : ''}
         onChange={(event) => onChange({ role, qualification: event.currentTarget.value })}>
         <option value="" disabled>{catalog ? 'Choose a qualification' : 'Loading qualifications…'}</option>
         {qualifications?.map((item) => <option key={item} value={item}>{item}</option>)}
       </select>
-      {error && <p className="project-error" role="alert">{error}</p>}
+      {error && <Feedback>{error}</Feedback>}
       {custom ? <>
         <label htmlFor={id + '-custom'}>New qualification</label>
         <input id={id + '-custom'} maxLength={80} value={name} disabled={disabled || saving} onChange={(event) => setName(event.currentTarget.value)} onKeyDown={(event) => {
@@ -135,7 +136,7 @@ export default function WorkspacePositionFields<T extends WorkspaceRole>({ works
       onClose={() => { setConfirmDelete(false); setDeleteError('') }}>
       <h2 id={id + '-delete-title'}>Delete qualification?</h2>
       <p id={id + '-delete-copy'}>Remove “{selectedQualification}” from this Workspace? This cannot be undone.</p>
-      {deleteError && <p className="project-error" role="alert">{deleteError}</p>}
+      {deleteError && <Feedback>{deleteError}</Feedback>}
       <div className="dialog-actions">
         <button className="button button-outline button-small" type="button" autoFocus disabled={saving} onClick={() => deleteDialog.current?.close()}>Cancel</button>
         <button className="button button-danger button-small" type="button" disabled={saving} onClick={() => void removeQualification()}>

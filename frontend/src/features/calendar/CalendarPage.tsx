@@ -1,3 +1,4 @@
+import { Feedback } from '../../components/feedback/Notifications'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { formatCalendarDate, formatMonth, getCalendarEventClass, getDateKey, getMonthDays } from './calendarUtils'
@@ -98,7 +99,7 @@ export default function CalendarPage({ workspaceId, workspaceName, personalView,
         </div>
         {workspaceId === null && <p role="status">Select a workspace to see deadlines.</p>}
         {loading && <p role="status">Loading deadlines…</p>}
-        {error && <div className="calendar-detail-actions"><p role="alert">{error}</p><button className="button button-outline button-small" type="button" onClick={retry}>Try again</button></div>}
+        {error && <div className="calendar-detail-actions"><Feedback>{error}</Feedback><button className="button button-outline button-small" type="button" onClick={retry}>Try again</button></div>}
         {workspaceId !== null && !loading && !error && visibleEvents.length === 0 && <p role="status">No deadlines in this calendar view.</p>}
         <div className="calendar-layout">
           <section className="panel calendar-grid-panel" aria-label={formatMonth(month)} aria-busy={loading}>

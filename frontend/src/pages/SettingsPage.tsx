@@ -1,3 +1,6 @@
+import { Feedback, useNotify } from '../components/feedback/Notifications'
+import { showApiFieldFeedback, showFieldFeedback } from '../components/feedback/formValidation'
+import ValidatedForm from '../components/feedback/ValidatedForm'
 import { type ChangeEvent, type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import {
@@ -23,7 +26,7 @@ import {
 import UserAvatar from '../components/UserAvatar'
 import WorkspacePageHeading from '../components/WorkspacePageHeading'
 import ResendCodeControl from '../components/ResendCodeControl'
-import { ABOUT_ME_MAX_LENGTH, getAboutMe, saveAboutMe } from '../features/profile/aboutMe'
+import { ABOUT_ME_MAX_LENGTH } from '../features/profile/aboutMe'
 
 type Section = 'general' | 'members' | 'roles' | 'profile' | 'security' | 'notifications'
 type Props = {
@@ -114,12 +117,12 @@ export default function SettingsPage({ canManageWorkspace, personalView, workspa
 }
 
 function WorkspaceGeneral({ workspaceId, workspaceName, onWorkspaceUpdated }: Pick<Props, 'workspaceId' | 'workspaceName' | 'onWorkspaceUpdated'>) {
+  const notify = useNotify()
   const [workspace, setWorkspace] = useState<ApiWorkspaceSettings | null>(null)
   const [name, setName] = useState(workspaceName)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [success, setSuccess] = useState('')
 
   useEffect(() => {
     if (!workspaceId) { setError('Select a Workspace to view its settings.'); setLoading(false); return }
@@ -139,14 +142,15 @@ function WorkspaceGeneral({ workspaceId, workspaceName, onWorkspaceUpdated }: Pi
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const form = event.currentTarget
     if (!workspaceId) return
     const token = localStorage.getItem('access_token')
     if (!token) { setError('Your session has expired. Please sign in again.'); return }
-    setBusy(true); setError(''); setSuccess('')
+    setBusy(true); setError('')
     try {
       const updated = await updateWorkspaceSettings(workspaceId, name.trim(), token)
-      setWorkspace(updated); setName(updated.name); onWorkspaceUpdated(updated); setSuccess('Workspace settings saved.')
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not save Workspace settings.') }
+      setWorkspace(updated); setName(updated.name); onWorkspaceUpdated(updated); notify({ variant: 'success', title: 'Workspace settings saved' })
+    } catch (reason) { if (showApiFieldFeedback(form, reason)) return; setError(reason instanceof Error ? reason.message : 'Could not save Workspace settings.') }
     finally { setBusy(false) }
   }
 
@@ -155,9 +159,9 @@ function WorkspaceGeneral({ workspaceId, workspaceName, onWorkspaceUpdated }: Pi
   const isAdmin = workspace.current_user_role === 'Admin'
   return <>
     <SettingsSectionHeading title="General" description="View the current Workspace details and manage its name." />
-    {error && <p className="settings-feedback is-error" role="alert">{error}</p>}{success && <p className="settings-feedback is-success" role="status">{success}</p>}
-    <form className="settings-form" onSubmit={(event) => void save(event)}>
-      <label className="settings-field"><span>Workspace name</span><input value={name} maxLength={100} required disabled={!isAdmin || busy} onChange={(event) => setName(event.currentTarget.value)} /></label>
+    {error && <Feedback>{error}</Feedback>}
+    <ValidatedForm className="settings-form" onSubmit={(event) => void save(event)}>
+      <label className="settings-field"><span>Workspace name</span><input name="name" value={name} maxLength={100} required disabled={!isAdmin || busy} onChange={(event) => setName(event.currentTarget.value)} /></label>
       <section className="settings-metadata">
         <h3>Workspace information</h3>
         <dl>
@@ -166,7 +170,7 @@ function WorkspaceGeneral({ workspaceId, workspaceName, onWorkspaceUpdated }: Pi
         </dl>
       </section>
       {isAdmin && <div className="settings-actions"><button className="button button-primary" type="submit" disabled={busy || name.trim() === workspace.name}>{busy ? 'Saving…' : 'Save changes'}</button></div>}
-    </form>
+    </ValidatedForm>
     {!isAdmin && <p className="settings-note">Workspace Admins can change Workspace settings.</p>}
   </>
 }
@@ -204,13 +208,12 @@ function WorkspaceRoles() {
 }
 
 function PersonalInformation({ user, onUserUpdated }: { user: ApiUser; onUserUpdated: (user: ApiUser) => void }) {
+  const notify = useNotify()
   const [firstName, setFirstName] = useState(user.first_name ?? '')
   const [lastName, setLastName] = useState(user.last_name ?? '')
-  const [savedAbout, setSavedAbout] = useState(() => getAboutMe(user.id))
-  const [about, setAbout] = useState(savedAbout)
+  const [aboutMe, setAboutMe] = useState(user.about_me ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [success, setSuccess] = useState('')
   const [emailModalOpen, setEmailModalOpen] = useState(false)
   const [emailCodeStep, setEmailCodeStep] = useState(false)
   const [newEmail, setNewEmail] = useState('')
@@ -219,17 +222,19 @@ function PersonalInformation({ user, onUserUpdated }: { user: ApiUser; onUserUpd
   const [emailBusy, setEmailBusy] = useState(false)
   const [emailCooldownSeconds, setEmailCooldownSeconds] = useState(0)
   const [emailError, setEmailError] = useState('')
-  const [emailSuccess, setEmailSuccess] = useState('')
   const [selectedPhoto, setSelectedPhoto] = useState<File | null>(null)
   const [photoPreview, setPhotoPreview] = useState<string | null>(null)
   const [photoBusy, setPhotoBusy] = useState(false)
   const [photoError, setPhotoError] = useState('')
-  const [photoSuccess, setPhotoSuccess] = useState('')
   const [photoPreviewError, setPhotoPreviewError] = useState('')
   const photoInputRef = useRef<HTMLInputElement>(null)
   const namesChanged = firstName.trim() !== (user.first_name ?? '') || lastName.trim() !== (user.last_name ?? '')
-  const aboutChanged = about.trim() !== savedAbout
-  useEffect(() => { setFirstName(user.first_name ?? ''); setLastName(user.last_name ?? '') }, [user])
+  const aboutChanged = aboutMe.trim() !== (user.about_me ?? '')
+  useEffect(() => {
+    setFirstName(user.first_name ?? '')
+    setLastName(user.last_name ?? '')
+    setAboutMe(user.about_me ?? '')
+  }, [user])
   useEffect(() => {
     const token = localStorage.getItem('access_token')
     if (!token) return
@@ -262,15 +267,17 @@ function PersonalInformation({ user, onUserUpdated }: { user: ApiUser; onUserUpd
 
   async function sendEmailChange(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const form = event.currentTarget
     const token = localStorage.getItem('access_token')
     if (!token) { setEmailError('Your session has expired. Please sign in again.'); return }
     setEmailBusy(true); setEmailError('')
     try {
       const result = await requestEmailChange({ email: newEmail.trim(), current_password: emailPassword }, token)
       setNewEmail(newEmail.trim()); setEmailPassword(''); setEmailCode(''); setEmailCodeStep(true)
-      setEmailSuccess('A verification code was sent. Resending it will invalidate this code.')
+      notify({ variant: 'success', title: 'Verification code sent', message: 'Resending will invalidate this code.' })
       setEmailCooldownSeconds(result.resend_after_seconds)
     } catch (reason) {
+      if (showApiFieldFeedback(form, reason)) return
       if (reason instanceof ApiError && (reason.status === 502 || reason.status === 429)) {
         try {
           const pending = await getPendingEmailChange(token)
@@ -290,6 +297,7 @@ function PersonalInformation({ user, onUserUpdated }: { user: ApiUser; onUserUpd
 
   async function confirmEmail(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const form = event.currentTarget
     const token = localStorage.getItem('access_token')
     if (!token) { setEmailError('Your session expired. Sign in using your current email, then resume this change.'); return }
     setEmailBusy(true); setEmailError('')
@@ -298,8 +306,8 @@ function PersonalInformation({ user, onUserUpdated }: { user: ApiUser; onUserUpd
       onUserUpdated(updated)
       setEmailModalOpen(false); setEmailCodeStep(false); setEmailCode(''); setNewEmail('')
       setEmailCooldownSeconds(0)
-      setEmailSuccess('Email address changed successfully.')
-    } catch (reason) { setEmailError(reason instanceof Error ? reason.message : 'Could not confirm the email change.') }
+      notify({ variant: 'success', title: 'Email address changed' })
+    } catch (reason) { if (showApiFieldFeedback(form, reason)) return; setEmailError(reason instanceof Error ? reason.message : 'Could not confirm the email change.') }
     finally { setEmailBusy(false) }
   }
 
@@ -310,7 +318,7 @@ function PersonalInformation({ user, onUserUpdated }: { user: ApiUser; onUserUpd
     try {
       const result = await resendEmailChangeCode(token)
       setEmailCode('')
-      setEmailSuccess(result.message)
+      notify({ variant: 'success', title: 'Verification code sent', message: result.message })
       return result.resend_after_seconds
     } catch (reason) {
       if (reason instanceof ApiError && (reason.status === 429 || reason.status === 502)) {
@@ -341,7 +349,7 @@ function PersonalInformation({ user, onUserUpdated }: { user: ApiUser; onUserUpd
   function selectPhoto(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0]
     if (!file) return
-    setPhotoError(''); setPhotoSuccess('')
+    setPhotoError('')
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
       setSelectedPhoto(null)
       setPhotoPreviewError('')
@@ -358,7 +366,7 @@ function PersonalInformation({ user, onUserUpdated }: { user: ApiUser; onUserUpd
   }
 
   function cancelPhoto() {
-    setSelectedPhoto(null); setPhotoError(''); setPhotoSuccess(''); setPhotoPreviewError('')
+    setSelectedPhoto(null); setPhotoError(''); setPhotoPreviewError('')
     if (photoInputRef.current) photoInputRef.current.value = ''
   }
 
@@ -366,12 +374,12 @@ function PersonalInformation({ user, onUserUpdated }: { user: ApiUser; onUserUpd
     if (!selectedPhoto) return
     const token = localStorage.getItem('access_token')
     if (!token) { setPhotoError('Your session has expired. Please sign in again.'); return }
-    setPhotoBusy(true); setPhotoError(''); setPhotoSuccess('')
+    setPhotoBusy(true); setPhotoError('')
     try {
       const updated = await uploadCurrentAvatar(selectedPhoto, token)
       onUserUpdated(updated)
       setSelectedPhoto(null)
-      setPhotoSuccess('Profile photo updated.')
+      notify({ variant: 'success', title: 'Profile photo updated' })
     } catch (reason) {
       setPhotoError(reason instanceof Error ? reason.message : 'Could not upload your profile photo.')
     } finally { setPhotoBusy(false) }
@@ -380,11 +388,11 @@ function PersonalInformation({ user, onUserUpdated }: { user: ApiUser; onUserUpd
   async function removePhoto() {
     const token = localStorage.getItem('access_token')
     if (!token) { setPhotoError('Your session has expired. Please sign in again.'); return }
-    setPhotoBusy(true); setPhotoError(''); setPhotoSuccess('')
+    setPhotoBusy(true); setPhotoError('')
     try {
       const updated = await deleteCurrentAvatar(token)
       onUserUpdated(updated)
-      setPhotoSuccess('Profile photo removed.')
+      notify({ variant: 'success', title: 'Profile photo removed' })
     } catch (reason) {
       setPhotoError(reason instanceof Error ? reason.message : 'Could not remove your profile photo.')
     } finally { setPhotoBusy(false) }
@@ -392,24 +400,24 @@ function PersonalInformation({ user, onUserUpdated }: { user: ApiUser; onUserUpd
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const form = event.currentTarget
     if (!namesChanged && !aboutChanged) return
     const token = localStorage.getItem('access_token')
     if (!token) { setError('Your session has expired. Please sign in again.'); return }
-    setBusy(true); setError(''); setSuccess('')
+    setBusy(true); setError('')
     try {
-      if (namesChanged) {
-        const updated = await updateCurrentUser({ first_name: firstName.trim(), last_name: lastName.trim() }, token)
-        onUserUpdated(updated)
-      }
-      if (aboutChanged) {
-        const description = about.trim()
-        try { saveAboutMe(user.id, description) }
-        catch { setError('Could not save your description in this browser.'); return }
-        setSavedAbout(description)
-        setAbout(description)
-      }
-      setSuccess('Personal information saved.')
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not save profile changes.') }
+      const updated = await updateCurrentUser({
+        first_name: firstName.trim(),
+        last_name: lastName.trim(),
+        about_me: aboutMe.trim() || null,
+      }, token)
+      onUserUpdated(updated)
+      setAboutMe(updated.about_me ?? '')
+      notify({ variant: 'success', title: 'Personal information saved' })
+    } catch (reason) {
+      if (showApiFieldFeedback(form, reason)) return
+      setError(reason instanceof Error ? reason.message : 'Could not save profile changes.')
+    }
     finally { setBusy(false) }
   }
 
@@ -426,12 +434,11 @@ function PersonalInformation({ user, onUserUpdated }: { user: ApiUser; onUserUpd
           : <div className="settings-photo-actions"><button className="button button-outline button-small" type="button" disabled={photoBusy} onClick={() => photoInputRef.current?.click()}>{user.avatar_url ? 'Change Photo' : 'Upload Photo'}</button>{user.avatar_url && <button className="button button-danger button-small" type="button" disabled={photoBusy} onClick={() => void removePhoto()}>{photoBusy ? 'Removing…' : 'Remove Photo'}</button>}</div>}
       </div>
     </section>
-    {(photoError || photoPreviewError) && <p className="settings-feedback is-error" role="alert">{photoError || photoPreviewError}</p>}{photoSuccess && <p className="settings-feedback is-success" role="status">{photoSuccess}</p>}
+    {(photoError || photoPreviewError) && <Feedback>{photoError || photoPreviewError}</Feedback>}
     <div className="settings-profile-summary"><div><strong>{displayName(user)}</strong><span>{user.email}</span></div></div>
-    {emailSuccess && <p className="settings-feedback is-success" role="status">{emailSuccess}</p>}
-    {error && <p className="settings-feedback is-error" role="alert">{error}</p>}{success && <p className="settings-feedback is-success" role="status">{success}</p>}
-    <form className="settings-form" onSubmit={(event) => void save(event)}>
-      <div className="settings-two-columns"><label className="settings-field"><span>First name</span><input autoComplete="given-name" value={firstName} maxLength={80} required={namesChanged} disabled={busy} onChange={(event) => setFirstName(event.currentTarget.value)} /></label><label className="settings-field"><span>Last name</span><input autoComplete="family-name" value={lastName} maxLength={80} required={namesChanged} disabled={busy} onChange={(event) => setLastName(event.currentTarget.value)} /></label></div>
+    {error && <Feedback>{error}</Feedback>}
+    <ValidatedForm className="settings-form" onSubmit={(event) => void save(event)}>
+      <div className="settings-two-columns"><label className="settings-field"><span>First name</span><input name="first_name" autoComplete="given-name" value={firstName} maxLength={80} required={namesChanged} disabled={busy} onChange={(event) => setFirstName(event.currentTarget.value)} /></label><label className="settings-field"><span>Last name</span><input name="last_name" autoComplete="family-name" value={lastName} maxLength={80} required={namesChanged} disabled={busy} onChange={(event) => setLastName(event.currentTarget.value)} /></label></div>
       <div className="settings-field settings-email-field"><span>Email address</span><div className="settings-email-value"><span>{user.email}</span><button className="button button-outline" type="button" onClick={() => { setEmailError(''); setEmailCodeStep(false); setEmailModalOpen(true) }}>Change Email</button></div></div>
       <section className="settings-metadata">
         <h3>Account information</h3>
@@ -441,29 +448,28 @@ function PersonalInformation({ user, onUserUpdated }: { user: ApiUser; onUserUpd
         </dl>
       </section>
       <label className="settings-field">
-        <span>About me</span>
-        <textarea value={about} rows={4} maxLength={ABOUT_ME_MAX_LENGTH} disabled={busy} onChange={(event) => setAbout(event.currentTarget.value)} />
-        <small>Saved in this browser · {about.length} / {ABOUT_ME_MAX_LENGTH}</small>
+        <span>About Me</span>
+        <textarea name="about_me" value={aboutMe} rows={4} maxLength={ABOUT_ME_MAX_LENGTH} disabled={busy} onChange={(event) => setAboutMe(event.currentTarget.value)} />
       </label>
+      <span className="settings-character-count">Saved to your account · {aboutMe.length} / {ABOUT_ME_MAX_LENGTH}</span>
       <div className="settings-actions"><button className="button button-primary" type="submit" disabled={busy || (!namesChanged && !aboutChanged)}>{busy ? 'Saving…' : 'Save changes'}</button></div>
-    </form>
+    </ValidatedForm>
     {emailModalOpen && <div className="settings-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) void cancelEmailCode() }}><section className="settings-email-modal" role="dialog" aria-modal="true" aria-labelledby="email-change-title"><button className="settings-modal-close" type="button" aria-label="Close dialog" onClick={() => void cancelEmailCode()}>×</button><span className="eyebrow">Account security</span>
       {!emailCodeStep ? <>
         <h2 id="email-change-title">Change Email</h2><p>Your current email remains the login address until you confirm the new one.</p>
-        {emailError && <p className="settings-feedback is-error" role="alert">{emailError}</p>}
-        <form className="settings-form" onSubmit={(event) => void sendEmailChange(event)}>
-          <label className="settings-field"><span>New Email Address</span><input type="email" autoComplete="email" value={newEmail} required onChange={(event) => setNewEmail(event.currentTarget.value)} /></label>
-          <label className="settings-field"><span>Current Password</span><input type="password" autoComplete="current-password" value={emailPassword} required onChange={(event) => setEmailPassword(event.currentTarget.value)} /></label>
+        {emailError && <Feedback>{emailError}</Feedback>}
+        <ValidatedForm className="settings-form" onSubmit={(event) => void sendEmailChange(event)}>
+          <label className="settings-field"><span>New Email Address</span><input name="email" type="email" autoComplete="email" value={newEmail} required onChange={(event) => setNewEmail(event.currentTarget.value)} /></label>
+          <label className="settings-field"><span>Current Password</span><input name="current_password" type="password" autoComplete="current-password" value={emailPassword} required onChange={(event) => setEmailPassword(event.currentTarget.value)} /></label>
           <div className="settings-actions"><button className="button button-outline" type="button" disabled={emailBusy} onClick={() => void cancelEmailCode()}>Cancel</button><button className="button button-primary" type="submit" disabled={emailBusy}>{emailBusy ? 'Sending…' : 'Send Verification Code'}</button></div>
-        </form>
+        </ValidatedForm>
       </> : <>
         <h2 id="email-change-title">Verify New Email</h2><p>Enter the 6-digit code sent to <strong>{newEmail}</strong>. Requesting a new code invalidates this one.</p>
-        {emailSuccess && <p className="settings-feedback is-success" role="status">{emailSuccess}</p>}
-        {emailError && <p className="settings-feedback is-error" role="alert">{emailError}</p>}
-        <form className="settings-form" onSubmit={(event) => void confirmEmail(event)}>
-          <label className="settings-field"><span>Verification Code</span><input className="verification-code-input" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={emailCode} onChange={(event) => setEmailCode(event.currentTarget.value.replace(/\D/g, '').slice(0, 6))} required /></label>
-          <div className="settings-actions"><button className="button button-primary" type="submit" disabled={emailBusy || emailCode.length !== 6}>{emailBusy ? 'Confirming…' : 'Confirm Email Change'}</button></div>
-        </form>
+        {emailError && <Feedback>{emailError}</Feedback>}
+        <ValidatedForm className="settings-form" onSubmit={(event) => void confirmEmail(event)}>
+          <label className="settings-field"><span>Verification Code</span><input name="code" data-pattern-message="Enter a six-digit code." className="verification-code-input" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={emailCode} onChange={(event) => setEmailCode(event.currentTarget.value.replace(/\D/g, '').slice(0, 6))} required /></label>
+          <div className="settings-actions"><button className="button button-primary" type="submit" disabled={emailBusy}>{emailBusy ? 'Confirming…' : 'Confirm Email Change'}</button></div>
+        </ValidatedForm>
         <div className="settings-actions"><ResendCodeControl initialCooldownSeconds={emailCooldownSeconds} onResend={resendEmailCode} /><button className="button button-outline" type="button" disabled={emailBusy} onClick={() => void cancelEmailCode()}>Cancel</button></div>
       </>}
     </section></div>}
@@ -471,24 +477,29 @@ function PersonalInformation({ user, onUserUpdated }: { user: ApiUser; onUserUpd
 }
 
 function Security({ user }: { user: ApiUser }) {
+  const notify = useNotify()
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [success, setSuccess] = useState('')
   async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setError(''); setSuccess('')
+    event.preventDefault()
+    const form = event.currentTarget
+    setError('')
     const complexityError = passwordError(newPassword)
-    if (complexityError) { setError(complexityError); return }
-    if (newPassword !== confirmPassword) { setError('New password and confirmation do not match.'); return }
+    if (complexityError) { showFieldFeedback(event.currentTarget, 'new_password', complexityError); return }
+    if (newPassword !== confirmPassword) {
+      showFieldFeedback(event.currentTarget, 'confirm_password', 'Passwords do not match.')
+      return
+    }
     const token = localStorage.getItem('access_token')
     if (!token) { setError('Your session has expired. Please sign in again.'); return }
     setBusy(true)
     try {
       await changeCurrentUserPassword({ current_password: currentPassword, new_password: newPassword }, token)
-      setCurrentPassword(''); setNewPassword(''); setConfirmPassword(''); setSuccess('Password updated successfully.')
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not update your password.') }
+      setCurrentPassword(''); setNewPassword(''); setConfirmPassword(''); notify({ variant: 'success', title: 'Password updated' })
+    } catch (reason) { if (showApiFieldFeedback(form, reason)) return; setError(reason instanceof Error ? reason.message : 'Could not update your password.') }
     finally { setBusy(false) }
   }
   return <>
@@ -500,22 +511,22 @@ function Security({ user }: { user: ApiUser }) {
         {user.last_login_at && <MetadataRow label="Last successful login" value={new Date(user.last_login_at).toLocaleString()} />}
       </dl>
     </section>
-    {error && <p className="settings-feedback is-error" role="alert">{error}</p>}{success && <p className="settings-feedback is-success" role="status">{success}</p>}
-    <form className="settings-form" onSubmit={(event) => void save(event)}>
-      <label className="settings-field"><span>Current password</span><input type="password" autoComplete="current-password" value={currentPassword} required onChange={(event) => setCurrentPassword(event.currentTarget.value)} /></label>
-      <label className="settings-field"><span>New password</span><input type="password" autoComplete="new-password" value={newPassword} required onChange={(event) => setNewPassword(event.currentTarget.value)} /><small>At least 8 characters, with uppercase and lowercase letters, a number, and a special character.</small></label>
-      <label className="settings-field"><span>Confirm new password</span><input type="password" autoComplete="new-password" value={confirmPassword} required onChange={(event) => setConfirmPassword(event.currentTarget.value)} /></label>
-      <div className="settings-actions"><button className="button button-outline" type="button" disabled={busy} onClick={() => { setCurrentPassword(''); setNewPassword(''); setConfirmPassword(''); setError(''); setSuccess('') }}>Cancel</button><button className="button button-primary" type="submit" disabled={busy}>{busy ? 'Updating…' : 'Update password'}</button></div>
-    </form>
+    {error && <Feedback>{error}</Feedback>}
+    <ValidatedForm className="settings-form" onSubmit={(event) => void save(event)}>
+      <label className="settings-field"><span>Current password</span><input name="current_password" type="password" autoComplete="current-password" value={currentPassword} required onChange={(event) => setCurrentPassword(event.currentTarget.value)} /></label>
+      <label className="settings-field"><span>New password</span><input name="new_password" type="password" autoComplete="new-password" value={newPassword} required onChange={(event) => setNewPassword(event.currentTarget.value)} /><small>At least 8 characters, with uppercase and lowercase letters, a number, and a special character.</small></label>
+      <label className="settings-field"><span>Confirm new password</span><input name="confirm_password" type="password" autoComplete="new-password" value={confirmPassword} required onChange={(event) => setConfirmPassword(event.currentTarget.value)} /></label>
+      <div className="settings-actions"><button className="button button-outline" type="button" disabled={busy} onClick={() => { setCurrentPassword(''); setNewPassword(''); setConfirmPassword(''); setError('') }}>Cancel</button><button className="button button-primary" type="submit" disabled={busy}>{busy ? 'Updating…' : 'Update password'}</button></div>
+    </ValidatedForm>
     <p className="settings-note">Changing your password does not revoke existing access tokens. Sign out from other sessions manually if needed.</p>
   </>
 }
 
 function Notifications() {
+  const notify = useNotify()
   const [values, setValues] = useState<ApiNotificationPreferences | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [success, setSuccess] = useState('')
   useEffect(() => {
     const token = localStorage.getItem('access_token')
     if (!token) { setError('Your session has expired. Please sign in again.'); return }
@@ -529,14 +540,14 @@ function Notifications() {
     if (!values) return
     const token = localStorage.getItem('access_token')
     if (!token) { setError('Your session has expired. Please sign in again.'); return }
-    setBusy(true); setError(''); setSuccess('')
-    try { const result = await updateUserPreferences({ notifications: values }, token); setValues(result.notifications); setSuccess('Notification preferences saved.') }
+    setBusy(true); setError('')
+    try { const result = await updateUserPreferences({ notifications: values }, token); setValues(result.notifications); notify({ variant: 'success', title: 'Notification preferences saved' }) }
     catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not save notification preferences.') }
     finally { setBusy(false) }
   }
   return <>
     <SettingsSectionHeading kicker="My account" title="Notifications" description="Choose which optional in-app updates you want to receive." />
-    {error && <p className="settings-feedback is-error" role="alert">{error}</p>}{success && <p className="settings-feedback is-success" role="status">{success}</p>}
+    {error && <Feedback>{error}</Feedback>}
     {!values ? <p role="status">Loading notification preferences…</p> : <div className="settings-preference-list">{notificationLabels.map(([key, label]) => <label className="settings-toggle-row" key={key}><span>{label}</span><input type="checkbox" checked={values[key]} onChange={(event) => setValues((current) => current ? { ...current, [key]: event.currentTarget.checked } : current)} /></label>)}</div>}
     <p className="settings-note">Preferences are stored per account. In-app notification delivery is not yet implemented; security-related messages are not controlled here.</p>
     <div className="settings-actions"><button className="button button-primary" type="button" disabled={!values || busy} onClick={() => void save()}>{busy ? 'Saving…' : 'Save preferences'}</button></div>
@@ -546,7 +557,7 @@ function Notifications() {
 function SettingsSectionHeading({ kicker, title, description }: { kicker?: string; title: string; description: string }) {
   return <header className="settings-section-heading">{kicker && <span className="eyebrow">{kicker}</span>}<h2>{title}</h2><p>{description}</p></header>
 }
-function SettingsMessage({ error }: { error: string }) { return <div className="settings-feedback is-error" role="alert">{error}</div> }
+function SettingsMessage({ error }: { error: string }) { return <Feedback>{error}</Feedback> }
 function MetadataRow({ label, value }: { label: string; value: string }) {
   return <div><dt>{label}</dt><dd>{value}</dd></div>
 }

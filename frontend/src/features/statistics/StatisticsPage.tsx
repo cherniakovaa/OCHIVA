@@ -1,3 +1,4 @@
+import { Feedback } from '../../components/feedback/Notifications'
 import { useEffect, useMemo, useState } from 'react'
 import WorkspacePageHeading from '../../components/WorkspacePageHeading'
 import { getStatisticsAccess } from './access'
@@ -38,7 +39,7 @@ function PersonalStatistics({ data, tester = false }: { data: NonNullable<Statis
 }
 
 function LoadingState() { return <section className="panel statistics-empty"><h2>Loading statistics...</h2><p>Preparing the selected workspace view.</p></section> }
-function ErrorState({ onRetry }: { onRetry: () => void }) { return <section className="panel statistics-empty"><h2>Unable to load statistics</h2><p>Try again when the data source is available.</p><button className="button button-primary" type="button" onClick={onRetry}>Try again</button></section> }
+function ErrorState({ onRetry }: { onRetry: () => void }) { return <section className="panel statistics-empty"><Feedback><strong>Unable to load statistics</strong><p>Try again when the data source is available.</p></Feedback><button className="button button-primary" type="button" onClick={onRetry}>Try again</button></section> }
 function EmptyState({ text }: { text: string }) { return <section className="panel statistics-empty"><h2>No statistics available</h2><p>{text}</p></section> }
 
 export default function StatisticsPage({ workspaceName, projects }: { workspaceName: string; projects: StatisticsProject[] }) {

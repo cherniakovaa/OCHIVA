@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from app.api.dependencies import get_current_user
+from app.api.dependencies import get_authenticated_user, get_current_user
 from app.api.users import avatar_file_response
 from app.core.config import settings
 from app.core.email import EmailNotConfiguredError, send_workspace_invitation
@@ -423,7 +423,7 @@ def validate_invitation(token: str, db: Session = Depends(get_db)):
 @router.post("/api/invitations/{token}/accept", response_model=InvitationAcceptance)
 def accept_invitation(
     token: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_authenticated_user),
     db: Session = Depends(get_db),
 ):
     invitation = _get_invitation(db, token, require_pending=False, lock_workspace=True)
