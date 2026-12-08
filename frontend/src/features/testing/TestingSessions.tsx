@@ -7,8 +7,14 @@ import { errorMessage, usePage } from './testingRequests'
 import './testingWorkflow.css'
 
 const PAGE_SIZE = 25
-const outcomes = ['Not tested', 'Passed', 'Failed', 'Blocked', 'Not applicable'] as const
-type Outcome = typeof outcomes[number]
+const resultOptions = [
+  { value: 'Passed', label: 'Passed', icon: '✓' },
+  { value: 'Failed', label: 'Failed', icon: '×' },
+  { value: 'Blocked', label: 'Blocked', icon: '⊘' },
+  { value: 'Not applicable', label: 'N/A', icon: '⊖' },
+] as const
+const untestedOption = { value: 'Not tested', label: 'Not tested', icon: '○' } as const
+type Outcome = typeof resultOptions[number]['value'] | typeof untestedOption.value
 type Result = {
   id: number
   item_position: number
@@ -110,24 +116,24 @@ function SessionStarter({ workspaceId, projectId, taskId, onStarted, onCancel }:
   </form>
 }
 
-function ResultEditor({ result, sessionId, readOnly, onSaved }: {
-  result: Result; sessionId: number; readOnly: boolean; onSaved: (result: Result) => void
+function ResultEditor({ result, total, sessionId, readOnly, onSaved }: {
+  result: Result; total: number; sessionId: number; readOnly: boolean; onSaved: (result: Result) => void
 }) {
+  const [selectedOutcome, setSelectedOutcome] = useState<Outcome>(result.result)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (saving || readOnly) return
-    const fields = new FormData(event.currentTarget)
+    if (saving || readOnly || selectedOutcome === result.result) return
     setSaving(true)
     setError('')
     setNotice('')
     try {
       onSaved(await api<Result>(`/testing-sessions/${sessionId}/results/${result.id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ result: fields.get('result') }),
+        body: JSON.stringify({ result: selectedOutcome }),
       }))
       setNotice('Result saved.')
     } catch (failure) {
@@ -148,14 +154,27 @@ function ResultEditor({ result, sessionId, readOnly, onSaved }: {
   </div>
 
   return <form className="testing-result-form" onSubmit={(event) => void save(event)}>
-    <ResultBadge result={result.result} />
-    <h3>{result.item_text}</h3>
-    <label>Result <select name="result" defaultValue={result.result} disabled={saving}>
-      {outcomes.map((outcome) => <option key={outcome}>{outcome}</option>)}
-    </select></label>
+    <div className="testing-result-heading">
+      <div className="testing-result-position">
+        <span>Check {String(result.item_position).padStart(2, '0')} / {String(total).padStart(2, '0')}</span>
+        <ResultBadge result={result.result} />
+      </div>
+      <h3>{result.item_text}</h3>
+    </div>
+    <fieldset className="testing-result-options" disabled={saving}>
+      <legend>Result</legend>
+      {(result.result === 'Not tested' ? resultOptions : [...resultOptions, untestedOption]).map(({ value, label, icon }) =>
+        <label key={value} className="testing-result-option" data-result={value}>
+          <input type="radio" name="result" value={value} checked={selectedOutcome === value}
+            aria-label={value} onChange={() => { setSelectedOutcome(value); setError(''); setNotice('') }} />
+          <span><span aria-hidden="true">{icon}</span>{label}</span>
+        </label>)}
+    </fieldset>
     {error && <p role="alert" className="project-error">{error}</p>}
     {notice && <p role="status">{notice}</p>}
-    <button type="submit" className="button button-primary button-small" disabled={saving}>{saving ? 'Saving…' : 'Save result'}</button>
+    <button type="submit" className="button button-primary" disabled={saving || selectedOutcome === result.result}>
+      {saving ? 'Saving…' : 'Save result'}
+    </button>
   </form>
 }
 
@@ -227,7 +246,7 @@ function SessionView({ session, onBack, onCompleted }: {
       </section>
       {selected && <section className="panel testing-checklist-section testing-session-details">
         <h3>Check details</h3>
-        <ResultEditor key={selected.id} result={selected} sessionId={session.id} readOnly={!active}
+        <ResultEditor key={selected.id} result={selected} total={results.length} sessionId={session.id} readOnly={!active}
           onSaved={(updated) => setResults((current) => current.map((result) => result.id === updated.id ? updated : result))} />
       </section>}
     </div>

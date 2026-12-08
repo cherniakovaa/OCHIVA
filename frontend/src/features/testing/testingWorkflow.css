@@ -1,7 +1,7 @@
 .task-testing-form { display: grid; gap: 10px; padding-block: 12px; }
 .task-testing-form h3 { margin: 0; font-size: 15px; }
-.task-testing-form label, .testing-result-form label { display: grid; gap: 5px; font-size: 12px; }
-.task-testing-form label > :is(select, textarea), .testing-result-form label > select {
+.task-testing-form label { display: grid; gap: 5px; font-size: 12px; }
+.task-testing-form label > :is(select, textarea) {
   width: 100%; padding: 8px 12px; border: 1px solid var(--card-border);
   color: var(--ink); background: var(--surface); font: inherit;
 }
@@ -18,7 +18,7 @@
 .testing-session-layout { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 14px; align-items: start; }
 .testing-session-checklist, .testing-session-details { padding: clamp(14px, 2vw, 22px); }
 .testing-session-checklist > h3 { font-size: 17px; }
-.testing-session-details { margin-top: 32px; }
+.testing-session-details { align-content: start; }
 .testing-session-badges, .testing-session-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .testing-session-actions > form { flex-basis: 100%; }
 .testing-session-progress { display: grid; gap: 6px; font-size: 12px; margin-block: 4px; }
@@ -35,6 +35,11 @@
   border: 0; border-bottom: 1px solid var(--line); cursor: pointer; overflow-wrap: anywhere;
 }
 .testing-session-results button[aria-pressed="true"], .testing-session-results button:hover { background: var(--surface-raised); }
+.testing-session-checklist .testing-session-results button[aria-pressed="true"] {
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.testing-session-results button[aria-pressed="true"] .testing-session-item-number { color: var(--accent); }
 .testing-session-results button span:last-child { flex-shrink: 0; font-size: 11px; }
 .testing-session-checklist .testing-session-results button {
   display: grid;
@@ -43,9 +48,41 @@
   padding: 10px 8px;
 }
 .testing-session-item-number { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.testing-result-form { display: grid; gap: 10px; }
+.testing-result-form { display: grid; align-content: start; gap: 12px; }
+.testing-result-heading { display: grid; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.testing-result-heading h3 { font-size: 16px; overflow-wrap: anywhere; }
+.testing-result-position { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); font-size: 11px; }
+.testing-result-options {
+  display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; min-width: 0;
+  margin: 0; padding: 0; border: 0;
+}
+.testing-result-options legend { margin-bottom: 6px; padding: 0; font-size: 12px; font-weight: 600; }
+.testing-result-option {
+  --result-tone: var(--muted);
+  position: relative;
+}
+.testing-result-option[data-result="Passed"] { --result-tone: #a9dec1; }
+.testing-result-option[data-result="Failed"] { --result-tone: #ffb1b5; }
+.testing-result-option[data-result="Blocked"] { --result-tone: var(--accent); }
+.testing-hub .testing-result-option > input {
+  position: absolute; width: 1px; height: 1px; padding: 0; border: 0; clip-path: inset(50%);
+}
+.testing-result-option > span {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: var(--control-height-sm); padding-inline: 10px;
+  border: 1px solid color-mix(in srgb, var(--result-tone) 30%, var(--card-border));
+  border-radius: var(--control-radius);
+  background: color-mix(in srgb, var(--result-tone) 7%, var(--surface));
+  color: var(--result-tone); font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.testing-result-option:hover > span, .testing-result-option input:checked + span {
+  border-color: var(--result-tone);
+  background: color-mix(in srgb, var(--result-tone) 20%, var(--surface));
+}
+.testing-result-option input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.testing-result-option input:disabled + span { opacity: .6; cursor: default; }
+.testing-result-form > button { width: 100%; height: var(--control-height-md); }
 .testing-session-footer { margin-top: 14px; }
 @container (max-width: 650px) {
   .testing-session-layout { grid-template-columns: minmax(0, 1fr); }
-  .testing-session-details { margin-top: 0; }
 }
