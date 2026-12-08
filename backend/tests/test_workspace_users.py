@@ -128,7 +128,7 @@ class WorkspaceUsersTest(unittest.TestCase):
         invitation_info = validate_invitation(token, self.db)
         self.assertEqual(invitation_info["workspace_name"], self.workspace.name)
 
-        user = register_with_invitation(
+        registration = register_with_invitation(
             UserCreateWithInvitation(
                 username="newperson",
                 email="new@example.com",
@@ -139,6 +139,10 @@ class WorkspaceUsersTest(unittest.TestCase):
             ),
             self.db,
         )
+        user = self.db.scalar(select(User).where(User.email == "new@example.com"))
+        self.assertEqual(registration.email, "new@example.com")
+        self.assertTrue(registration.verification_required)
+        self.assertIsNotNone(user)
 
         membership = self.db.scalar(select(WorkspaceMember).where(
             WorkspaceMember.workspace_id == self.workspace.id,
@@ -147,22 +151,58 @@ class WorkspaceUsersTest(unittest.TestCase):
         invitation = self.db.scalar(select(WorkspaceInvitation).where(
             WorkspaceInvitation.email == "new@example.com"
         ))
+        self.assertIsNone(membership)
+        self.assertTrue(user.email_verification_required)
+        self.assertEqual(invitation.status, "Pending")
+        user.email_verified_at = datetime.utcnow()
+        self.db.commit()
+        self.assertEqual(accept_invitation(token, user, self.db)["message"], "Invitation accepted")
+        membership = self.db.scalar(select(WorkspaceMember).where(
+            WorkspaceMember.workspace_id == self.workspace.id,
+            WorkspaceMember.user_id == user.id,
+        ))
         self.assertIsNotNone(membership)
         self.assertEqual((membership.role, membership.qualification), ("Tester", "Manual QA Tester"))
         self.assertIsNone(self.db.scalar(select(ProjectMember.id).where(ProjectMember.user_id == user.id)))
         self.assertEqual(user.first_name, "New")
         self.assertEqual(user.last_name, "Person")
+        self.assertTrue(user.onboarding_required)
         self.assertFalse(user.onboarding_completed)
-        self.assertEqual(user.token_type, "bearer")
-        self.assertTrue(user.access_token)
-        self.assertIsNotNone(user.last_login_at)
         self.assertEqual(invitation.status, "Accepted")
         self.assertEqual(self.db.scalar(select(WorkspaceMember).where(
             WorkspaceMember.user_id == user.id, WorkspaceMember.role == "Admin"
         )).role, "Admin")
 
+    def test_invitation_registration_rejects_a_different_submitted_email(self):
+        _, token = self.create_invite("invited@example.com")
+        with self.assertRaises(HTTPException) as raised:
+            register_with_invitation(
+                UserCreateWithInvitation(
+                    username="wrongemail",
+                    email="attacker@example.com",
+                    password="ValidPass1!",
+                    token=token,
+                    first_name="Wrong",
+                    last_name="Email",
+                ),
+                self.db,
+            )
+        self.assertEqual(raised.exception.status_code, 400)
+        self.assertIsNone(self.db.scalar(select(User.id).where(User.email == "attacker@example.com")))
+
+    def test_invitation_acceptance_rejects_a_different_verified_account(self):
+        different_user = self.make_user("different", "different@example.com")
+        different_user.email_verified_at = datetime.utcnow()
+        self.db.commit()
+        _, token = self.create_invite("invited@example.com")
+        with self.assertRaises(HTTPException) as raised:
+            accept_invitation(token, different_user, self.db)
+        self.assertEqual(raised.exception.status_code, 403)
+
     def test_existing_invited_user_can_accept_and_repeat_safely(self):
         existing_user = self.make_user("existing", "existing@example.com")
+        existing_user.email_verified_at = datetime.utcnow()
+        self.db.commit()
         _, token = self.create_invite("existing@example.com")
         self.assertEqual(accept_invitation(token, existing_user, self.db)["message"], "Invitation accepted")
         self.assertEqual(accept_invitation(token, existing_user, self.db)["message"], "Invitation already accepted")

@@ -344,7 +344,7 @@ export function acceptInvitation(invitationToken: string, token: string) {
 }
 
 export function registerWithInvitation(payload: { username: string; first_name: string; last_name: string; email: string; password: string; token: string }) {
-  return request<ApiUser & { access_token: string; token_type: string }>('/api/auth/register-with-invitation', undefined, {
+  return request<{ email: string; verification_required: boolean; email_sent: boolean; resend_after_seconds: number }>('/api/auth/register-with-invitation', undefined, {
     method: 'POST', body: JSON.stringify(payload),
   })
 }

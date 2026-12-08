@@ -1,8 +1,8 @@
+import { type FormEvent, useEffect, useState } from 'react'
 import { fetchApi, readApiError } from '../api/errors'
 import { Feedback, useNotify } from '../components/feedback/Notifications'
 import { showApiFieldFeedback } from '../components/feedback/formValidation'
 import ValidatedForm from '../components/feedback/ValidatedForm'
-import { type FormEvent, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import ochivaLogo from '../assets/ochiva-logo.png'
 import { acceptInvitation, getCurrentUser, resendAccountVerification, validateInvitation } from '../api/users'
@@ -12,6 +12,7 @@ type FieldErrors = Partial<Record<LoginField, string>>
 
 export default function LoginPage() {
   const navigate = useNavigate()
+  const invitationToken = new URLSearchParams(window.location.search).get('invitationToken') ?? ''
   const notify = useNotify()
   const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
@@ -20,11 +21,32 @@ export default function LoginPage() {
   const [isLoading, setIsLoading] = useState(false)
   const [resendBusy, setResendBusy] = useState(false)
   const [resendUntil, setResendUntil] = useState(0)
+  const [invitationEmail, setInvitationEmail] = useState('')
+  const [invitationWorkspaceId, setInvitationWorkspaceId] = useState<number | null>(null)
+  const [invitationError, setInvitationError] = useState('')
+
+  useEffect(() => {
+    if (!invitationToken) return
+    let cancelled = false
+    validateInvitation(invitationToken).then((invitation) => {
+      if (cancelled) return
+      setInvitationEmail(invitation.email)
+      setInvitationWorkspaceId(invitation.workspace_id)
+      setIdentifier(invitation.email)
+    }).catch((reason: unknown) => {
+      if (!cancelled) setInvitationError(reason instanceof Error ? reason.message : 'This invitation is invalid or expired.')
+    })
+    return () => { cancelled = true }
+  }, [invitationToken])
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = event.currentTarget
     setError('')
+    if (invitationToken && (invitationError || !invitationEmail)) {
+      setError(invitationError || 'Checking the invitation. Please try again.')
+      return
+    }
 
     const nextErrors: FieldErrors = {
       identifier: identifier ? '' : 'Email or username is required.',
@@ -56,14 +78,10 @@ export default function LoginPage() {
       }
 
       const data = await response.json()
-      localStorage.setItem('access_token', data.access_token)
-      const invitationToken = new URLSearchParams(window.location.search).get('invitationToken')
-      let invitationWorkspaceId: number | undefined
       if (invitationToken) {
-        const invitation = await validateInvitation(invitationToken)
         await acceptInvitation(invitationToken, data.access_token)
-        invitationWorkspaceId = invitation.workspace_id
       }
+      localStorage.setItem('access_token', data.access_token)
       const user = await getCurrentUser(data.access_token)
       navigate(user.onboarding_required && !user.onboarding_completed ? '/onboarding' : '/dashboard', {
         replace: true,
@@ -102,14 +120,15 @@ export default function LoginPage() {
         <p className="auth-intro">Enter your details to get back to your account.</p>
 
         <ValidatedForm className="auth-form" onSubmit={handleSubmit}>
+          {invitationError && <Feedback>{invitationError}</Feedback>}
           {error && <div data-testid="login-error"><Feedback>{error}</Feedback></div>}
           {error.toLowerCase().includes('verification') && <>
             <button className="button button-outline auth-submit" type="button" disabled={resendBusy || !identifier.includes('@')} onClick={() => void resendVerification()}>{resendBusy ? 'Sending…' : 'Resend verification code'}</button>
-            {identifier.includes('@') && <Link className="auth-switch" to={`/verify-email?email=${encodeURIComponent(identifier.trim())}&resendUntil=${resendUntil}`}>Enter verification code</Link>}
+            {identifier.includes('@') && <Link className="auth-switch" to={`/verify-email?email=${encodeURIComponent(identifier.trim())}&resendUntil=${resendUntil}${invitationToken && invitationWorkspaceId ? `&invitationToken=${encodeURIComponent(invitationToken)}&workspaceId=${invitationWorkspaceId}` : ''}`}>Enter verification code</Link>}
           </>}
 
           <div className="auth-field">
-            <label htmlFor="login-identifier">Email or username</label>
+            <label htmlFor="login-identifier">{invitationToken ? 'Invited email' : 'Email or username'}</label>
             <input
               id="login-identifier"
               data-testid="login-email"
@@ -119,6 +138,8 @@ export default function LoginPage() {
               autoComplete="username"
               placeholder="Email or username"
               value={identifier}
+              readOnly={Boolean(invitationToken)}
+              disabled={Boolean(invitationToken && invitationError)}
               onChange={(event) => {
                 setIdentifier(event.currentTarget.value)
                 setFieldErrors((current) => ({ ...current, identifier: undefined }))

@@ -25,12 +25,10 @@ from app.models.workspace_member import WorkspaceMember
 from app.api.workspace_users import _get_invitation
 from app.schemas.user import (
     AccountVerificationResponse,
-    InvitationRegistrationResponse,
     LoginRequest,
     TokenResponse,
     UserCreate,
     UserCreateWithInvitation,
-    UserResponse,
     RegistrationPendingResponse,
     EmailCodeRequest,
     ResendVerificationRequest,
@@ -207,15 +205,16 @@ def login(
     )
 
 
-@router.post("/register-with-invitation", response_model=InvitationRegistrationResponse, status_code=201)
+@router.post("/register-with-invitation", response_model=RegistrationPendingResponse)
 def register_with_invitation(
     payload: UserCreateWithInvitation,
     db: Session = Depends(get_db),
 ):
     invitation = _get_invitation(db, payload.token, lock_workspace=True)
-    email = str(payload.email).strip().lower()
+    email = invitation.email.lower()
+    submitted_email = str(payload.email).strip().lower()
     clear_inactive_pending_email(db, email)
-    if email != invitation.email.lower():
+    if submitted_email != email:
         raise HTTPException(status_code=400, detail="Account email must match the invitation recipient")
     if db.scalar(select(User.id).where(func.lower(User.email) == email)):
         raise HTTPException(status_code=409, detail="Email already registered. Sign in and accept the invitation.")
@@ -230,10 +229,7 @@ def register_with_invitation(
         first_name=payload.first_name.strip(),
         last_name=payload.last_name.strip(),
         password_hash=hash_password(payload.password),
-        last_login_at=datetime.utcnow(),
-        # The invitation link is single-use, expires, and is bound to this
-        # exact recipient email, so it proves ownership of that address.
-        email_verified_at=datetime.utcnow(),
+        email_verification_required=True,
         onboarding_required=True,
     )
     try:
@@ -243,19 +239,16 @@ def register_with_invitation(
         db.add(personal_workspace)
         db.flush()
         db.add(WorkspaceMember(workspace_id=personal_workspace.id, user_id=user.id, role="Admin"))
-        db.add(WorkspaceMember(
-            workspace_id=invitation.workspace_id, user_id=user.id,
-            role=invitation.role, qualification=invitation.qualification,
-        ))
-        invitation.status = "Accepted"
-        invitation.accepted_at = datetime.utcnow()
-        access_token = create_access_token(user.id)
+        code, _ = prepare_email_code(
+            db, user_id=user.id, purpose=TOKEN_PURPOSE_VERIFY
+        )
         db.commit()
         db.refresh(user)
-        return InvitationRegistrationResponse(
-            **UserResponse.model_validate(user).model_dump(),
-            access_token=access_token,
-            token_type="bearer",
+        return RegistrationPendingResponse(
+            email=user.email,
+            verification_required=True,
+            email_sent=_send_verification(user, code or ""),
+            resend_after_seconds=60,
         )
     except IntegrityError as exc:
         db.rollback()

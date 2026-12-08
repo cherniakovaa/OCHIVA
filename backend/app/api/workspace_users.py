@@ -427,6 +427,8 @@ def accept_invitation(
     db: Session = Depends(get_db),
 ):
     invitation = _get_invitation(db, token, require_pending=False, lock_workspace=True)
+    if current_user.email_verified_at is None:
+        raise HTTPException(status_code=403, detail="Verify your email address before accepting this Workspace invitation")
     if current_user.email.lower() != invitation.email.lower():
         raise HTTPException(status_code=403, detail="Sign in with the email address invited to this Workspace")
     membership = db.scalar(select(WorkspaceMember).where(

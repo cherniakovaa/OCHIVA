@@ -2,7 +2,7 @@ import ValidatedForm from '../components/feedback/ValidatedForm'
 import { useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import ochivaLogo from '../assets/ochiva-logo.png'
-import { getCurrentUser, resendAccountVerification, verifyAccountEmail } from '../api/users'
+import { acceptInvitation, getCurrentUser, resendAccountVerification, verifyAccountEmail } from '../api/users'
 import ResendCodeControl from '../components/ResendCodeControl'
 import { Feedback, useNotify } from '../components/feedback/Notifications'
 import { showApiFieldFeedback, showFieldFeedback } from '../components/feedback/formValidation'
@@ -14,6 +14,8 @@ export default function EmailVerificationPage({ legacyChange = false }: { legacy
   const notify = useNotify()
   const query = new URLSearchParams(location.search)
   const email = query.get('email') ?? ''
+  const invitationToken = query.get('invitationToken') ?? ''
+  const invitationWorkspaceId = query.get('workspaceId')
   const deliveryFailed = query.get('deliveryFailed') === '1'
   const resendUntil = Number(query.get('resendUntil') ?? 0)
   const initialCooldownSeconds = Number.isFinite(resendUntil)
@@ -30,10 +32,14 @@ export default function EmailVerificationPage({ legacyChange = false }: { legacy
     setBusy(true); setError('')
     try {
       const { access_token } = await verifyAccountEmail(email, code)
+      if (invitationToken) await acceptInvitation(invitationToken, access_token)
       localStorage.setItem('access_token', access_token)
       notify({ variant: 'success', title: 'Email verified' })
       const user = await getCurrentUser(access_token)
-      navigate(user.onboarding_required && !user.onboarding_completed ? '/onboarding' : '/dashboard', { replace: true })
+      navigate(user.onboarding_required && !user.onboarding_completed ? '/onboarding' : '/dashboard', {
+        replace: true,
+        state: invitationToken && invitationWorkspaceId ? { workspaceId: Number(invitationWorkspaceId) } : undefined,
+      })
     } catch (reason) {
       if (showApiFieldFeedback(form, reason)) return
       if (reason instanceof ApiError && reason.status === 400 && showFieldFeedback(form, 'code', reason.message)) return

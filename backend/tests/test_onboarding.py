@@ -182,11 +182,13 @@ def test_invited_user_onboarding_updates_only_their_personal_workspace(
     ).one()
     original_workspace_name = invited_workspace.name
     invitation_tokens: list[str] = []
+    verification_codes: list[str] = []
 
     def capture_invitation(*, invitation_url: str, **_kwargs) -> None:
         invitation_tokens.append(invitation_url.rstrip("/").rsplit("/", 1)[-1])
 
     monkeypatch.setattr("app.api.workspace_users.send_workspace_invitation", capture_invitation)
+    monkeypatch.setattr("app.api.auth.send_account_verification", lambda *, code, **_kwargs: verification_codes.append(code))
     invitation = client.post(
         f"/api/workspaces/{invited_workspace.id}/invitations",
         headers=owner_headers,
@@ -210,10 +212,15 @@ def test_invited_user_onboarding_updates_only_their_personal_workspace(
             "token": invitation_tokens[-1],
         },
     )
-    assert registration.status_code == 201
-    assert registration.json()["onboarding_required"] is True
-    invited_token = registration.json()["access_token"]
+    assert registration.status_code == 200
+    assert registration.json()["verification_required"] is True
+    invited_email = registration.json()["email"]
+    verified = client.post("/api/auth/verify-email-code", json={"email": invited_email, "code": verification_codes[-1]})
+    assert verified.status_code == 200
+    invited_token = verified.json()["access_token"]
     invited_headers = {"Authorization": f"Bearer {invited_token}"}
+    accepted = client.post(f"/api/invitations/{invitation_tokens[-1]}/accept", headers=invited_headers)
+    assert accepted.status_code == 200
     assert client.get("/api/users/me/workspaces", headers=invited_headers).status_code == 403
 
     initial = client.get("/api/users/me/onboarding", headers=invited_headers)
@@ -236,7 +243,7 @@ def test_invited_user_onboarding_updates_only_their_personal_workspace(
     assert invited_workspace.name == original_workspace_name
     membership = db_session.query(WorkspaceMember).filter_by(
         workspace_id=invited_workspace.id,
-        user_id=registration.json()["id"],
+        user_id=db_session.query(User).filter_by(email=invited_email).one().id,
     ).one()
     assert membership.role == "Tester"
 

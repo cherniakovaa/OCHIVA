@@ -1,5 +1,5 @@
 import ValidatedForm from '../components/feedback/ValidatedForm'
-import { Feedback, useNotify } from '../components/feedback/Notifications'
+import { Feedback } from '../components/feedback/Notifications'
 import { showApiFieldFeedback } from '../components/feedback/formValidation'
 import { type FormEvent, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
@@ -11,7 +11,6 @@ type InvitationInfo = Awaited<ReturnType<typeof validateInvitation>>
 export default function InvitationPage() {
   const { token = '' } = useParams()
   const navigate = useNavigate()
-  const notify = useNotify()
   const [invitation, setInvitation] = useState<InvitationInfo | null>(null)
   const [username, setUsername] = useState('')
   const [firstName, setFirstName] = useState('')
@@ -21,6 +20,8 @@ export default function InvitationPage() {
   const [message, setMessage] = useState('')
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [sessionActive, setSessionActive] = useState(false)
+  const [requiresAccountSwitch, setRequiresAccountSwitch] = useState(false)
   const [continueToOnboarding, setContinueToOnboarding] = useState(false)
 
   useEffect(() => {
@@ -30,6 +31,7 @@ export default function InvitationPage() {
       setInvitation(result)
       const accessToken = localStorage.getItem('access_token')
       if (accessToken) {
+        setSessionActive(true)
         try {
           await acceptInvitation(token, accessToken)
           const user = await getCurrentUser(accessToken)
@@ -38,7 +40,10 @@ export default function InvitationPage() {
             setMessage('Invitation accepted. You are now a member of this Workspace.')
           }
         } catch (requestError) {
-          if (!cancelled) setError(requestError instanceof Error ? requestError.message : 'Could not accept this invitation.')
+          if (!cancelled) {
+            setError(requestError instanceof Error ? requestError.message : 'Could not accept this invitation.')
+            setRequiresAccountSwitch(requestError instanceof ApiError && requestError.status === 403 && requestError.message.toLowerCase().includes('invited'))
+          }
         }
       }
     }).catch((requestError: unknown) => {
@@ -53,13 +58,9 @@ export default function InvitationPage() {
     if (!invitation) return
     setBusy(true); setError('')
     try {
-      const account = await registerWithInvitation({ username, first_name: firstName, last_name: lastName, email: invitation.email, password, token })
-      localStorage.setItem('access_token', account.access_token)
-      notify({ variant: 'success', title: 'Invitation accepted' })
-      navigate(account.onboarding_required && !account.onboarding_completed ? '/onboarding' : '/dashboard', {
-        replace: true,
-        state: { workspaceId: invitation.workspace_id },
-      })
+      const result = await registerWithInvitation({ username, first_name: firstName, last_name: lastName, email: invitation.email, password, token })
+      const resendUntil = Date.now() + result.resend_after_seconds * 1000
+      navigate(`/verify-email?email=${encodeURIComponent(result.email)}&invitationToken=${encodeURIComponent(token)}&workspaceId=${invitation.workspace_id}&resendUntil=${resendUntil}${result.email_sent ? '' : '&deliveryFailed=1'}`, { replace: true })
     } catch (requestError) {
       if (showApiFieldFeedback(form, requestError)) return
       setError(requestError instanceof ApiError ? requestError.message : 'Could not complete registration.')
@@ -80,6 +81,7 @@ export default function InvitationPage() {
         <h1 id="invite-title">Join OCHIVA</h1>
         {loading && <p className="auth-intro">Checking invitation…</p>}
         {error && <Feedback>{error}</Feedback>}
+        {requiresAccountSwitch && <button className="button button-outline auth-submit" type="button" onClick={() => { localStorage.removeItem('access_token'); navigate(signInUrl, { replace: true }) }}>Switch account</button>}
         {!loading && invitation && (
           <>
             <p className="auth-intro">
@@ -96,7 +98,7 @@ export default function InvitationPage() {
                   Go to OCHIVA
                 </button>
               </>
-            ) : (
+            ) : sessionActive ? null : (
               <ValidatedForm className="auth-form" onSubmit={(event) => void register(event)}>
                 <div className="auth-field">
                   <label htmlFor="invite-email">Email</label>
