@@ -241,6 +241,32 @@ class TestingWorkflowTests(unittest.TestCase):
             workflow.list_task_testing_history(1, 1, self.outside, self.db)
         self.assertEqual(denied.exception.status_code, 404)
 
+    def test_task_testing_context_scopes_actions_to_assigned_tester_and_current_round(self):
+        def context():
+            return workflow.read_task_testing_context(1, 1, self.tester, self.db).session
+
+        self.assertIsNone(context())
+        with self.assertRaises(HTTPException) as denied:
+            workflow.read_task_testing_context(1, 1, self.head, self.db)
+        self.assertEqual(denied.exception.status_code, 403)
+        first = workflow.start_session(1, workflow.SessionStart(checklist_id=1), self.tester, self.db)
+        self.assertEqual((context().id, context().status), (first.id, "In Progress"))
+        for result in first.results:
+            outcome = "Failed" if result.item_position == 1 else "Passed"
+            workflow.update_result(first.id, result.id, workflow.ResultUpdate(result=outcome), self.tester, self.db)
+        workflow.complete_session(first.id, self.tester, self.db)
+        self.assertEqual(context().status, "Failed")
+        self.assertTrue(context().can_return_for_fixes)
+        workflow.return_from_session(first.id, workflow.ReturnToFixes(reason="Login is broken"), self.tester, self.db)
+        tasks.update_task(1, 1, TaskUpdate(status="In Progress"), self.head, self.db)
+        tasks.update_task(1, 1, TaskUpdate(status="In Testing"), self.head, self.db)
+        self.assertIsNone(context())
+        second = workflow.start_session(1, workflow.SessionStart(checklist_id=1), self.tester, self.db)
+        for result in second.results:
+            workflow.update_result(second.id, result.id, workflow.ResultUpdate(result="Passed"), self.tester, self.db)
+        workflow.complete_session(second.id, self.tester, self.db)
+        self.assertEqual((context().id, context().status), (second.id, "Passed"))
+
     def test_postgresql_protects_history_and_evidence_from_deletion(self):
         if self.db.bind.dialect.name != "postgresql":
             self.skipTest("Requires an isolated PostgreSQL database with the feature migration applied")

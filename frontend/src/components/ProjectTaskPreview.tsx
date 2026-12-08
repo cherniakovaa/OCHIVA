@@ -5,7 +5,7 @@ import UserAvatar from './UserAvatar'
 import { getMemberInitials } from './memberProfile'
 import { formatTaskDate, TaskPriorityBadge, type ProjectTask, type TaskPeople } from './ProjectTaskBoard'
 import { visibilityLabels } from './TaskVisibilityFields'
-import ReturnToFixes from '../features/testing/ReturnToFixes'
+import TaskTestingControls, { type TaskTestingActions } from '../features/testing/TaskTestingControls'
 import TaskStatusHistory from '../features/testing/TaskStatusHistory'
 import '../features/testing/testingWorkflow.css'
 
@@ -15,12 +15,11 @@ type Props = {
   assignees: TaskPeople
   currentUserId: number | null
   canManageProject: boolean
-  canReturnForFixes?: boolean
-  onReturned?: () => void
+  testing?: TaskTestingActions
 }
 
 export default function ProjectTaskPreview({
-  task, projectId, assignees, currentUserId, canManageProject, canReturnForFixes, onReturned,
+  task, projectId, assignees, currentUserId, canManageProject, testing,
 }: Props) {
   const [attachmentVersion, setAttachmentVersion] = useState(0)
   const taskPath = `/projects/${projectId}/tasks/${task.id}`
@@ -81,9 +80,9 @@ export default function ProjectTaskPreview({
         currentUserId={currentUserId}
         canManageProject={canManageProject}
       />
-        {canReturnForFixes && onReturned && <ReturnToFixes taskId={task.id} taskPath={taskPath} onReturned={onReturned}
-          onUploaded={() => setAttachmentVersion((version) => version + 1)} />}
         <TaskStatusHistory key={task.id} taskPath={taskPath} status={task.status} />
+        {testing && <TaskTestingControls key={task.id} {...testing} taskId={task.id} taskPath={taskPath}
+          projectId={projectId} onUploaded={() => setAttachmentVersion((version) => version + 1)} />}
       <p className="task-preview-meta">
         Created by {assignees.get(task.created_by)?.name ?? 'Former project member'}
         {' · '}<time dateTime={task.created_at}>{formatTaskDate(task.created_at)}</time>

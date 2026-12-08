@@ -134,6 +134,10 @@ class ReturnResponse(BaseModel):
     history_id: int
 
 
+class TaskTestingContext(BaseModel):
+    session: SessionDetail | None = None
+
+
 def load_task(db: Session, task_id: int, user: User, *, lock: bool = False) -> tuple[Task, Project]:
     statement = select(Task, Project).join(Project, Project.id == Task.project_id).where(Task.id == task_id)
     row = db.execute(statement.with_for_update(of=Task) if lock else statement).one_or_none()
@@ -332,7 +336,7 @@ def start_session(task_id: int, payload: SessionStart, user: User = Depends(get_
         raise HTTPException(422, "Checklist has no testing items")
     session = TestingSession(
         task_id=task.id, project_id=project.id, workspace_id=project.workspace_id,
-        checklist_id=checklist.id, tester_id=user.id, platform=checklist.platform,
+        checklist_id=checklist.id, tester_id=user.id, platform=checklist.platform, started_at=datetime.utcnow(),
     )
     db.add(session)
     db.flush()
@@ -441,6 +445,35 @@ def complete_session(session_id: int, user: User = Depends(get_current_user), db
     response = session_detail(db, session, task, project)
     db.commit()
     return response
+
+
+@router.get("/projects/{project_id}/tasks/{task_id}/testing-context", response_model=TaskTestingContext)
+def read_task_testing_context(
+    project_id: int, task_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db),
+):
+    task, project = load_task(db, task_id, user)
+    if project.id != project_id:
+        raise HTTPException(404, "Task not found")
+    require_assigned_tester(db, task, project, user)
+    if task.status != "In Testing":
+        raise HTTPException(409, "The task must be in testing")
+    latest_submission = db.scalar(select(TaskStatusHistory.created_at).where(
+        TaskStatusHistory.task_id == task_id, TaskStatusHistory.new_status == "In Testing",
+    ).order_by(TaskStatusHistory.created_at.desc(), TaskStatusHistory.id.desc()).limit(1))
+    query = select(TestingSession).where(
+        TestingSession.task_id == task.id,
+        TestingSession.project_id == project.id,
+        TestingSession.workspace_id == project.workspace_id,
+        TestingSession.tester_id == user.id,
+    )
+    session = db.scalar(query.order_by(TestingSession.id.desc()).limit(1))
+    if session and latest_submission is not None and session.started_at < latest_submission:
+        session = None
+    if session and db.scalar(select(TaskStatusHistory.id).where(
+        TaskStatusHistory.testing_session_id == session.id, TaskStatusHistory.new_status == "Needs Fixes",
+    ).limit(1)):
+        session = None
+    return TaskTestingContext(session=session_detail(db, session, task, project) if session else None)
 
 
 @router.get("/projects/{project_id}/tasks/{task_id}/testing-history", response_model=list[CompletedTaskReview])

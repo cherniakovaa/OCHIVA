@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useLocation } from 'react-router'
 import { api } from '../../api/client'
 import { workspacePositionLabel, type ApiWorkspaceMember } from '../../api/users'
 import { getMemberDisplayName } from '../../components/memberProfile'
@@ -6,7 +7,7 @@ import WorkspacePageHeading from '../../components/WorkspacePageHeading'
 import ProjectTaskPreview from '../../components/ProjectTaskPreview'
 import { assignedTaskTransition } from '../../components/taskWorkflow'
 import { TaskPriorityBadge, formatTaskDate, taskPriorities, taskStatuses, type ProjectTask } from '../../components/ProjectTaskBoard'
-import TestingSessions, { StartTesting } from './TestingSessions'
+import TestingSessions from './TestingSessions'
 import TestHistory from './TestHistory'
 import { errorMessage, usePage } from './testingRequests'
 import './testingHub.css'
@@ -23,7 +24,6 @@ type QueueTask = {
   status: typeof taskStatuses[number]
   priority: typeof taskPriorities[number]
   due_date: string | null
-  active_session_id: number | null
   checks_total: number | null
   checks_completed: number | null
 }
@@ -151,16 +151,13 @@ function QueueTaskPreview({ task, workspaceId, userId, onClose, onUpdated, onSes
     {!detail && !error && <p role="status">Loading task…</p>}
     {error && <p className="project-error" role="alert">{error}</p>}
     {detail && <ProjectTaskPreview task={detail} projectId={task.project_id} assignees={people}
-      currentUserId={userId} canManageProject={canManageProject} canReturnForFixes={canTest}
-      onReturned={() => { setDetail({ ...detail, status: 'Needs Fixes' }); onUpdated() }} />}
-    {canTest && <div className="testing-session-footer">
-      {task.active_session_id
-        ? <button type="button" className="button button-outline" onClick={() => onSessionOpened(task.active_session_id!)}>Continue testing</button>
-        : <StartTesting workspaceId={workspaceId} projectId={task.project_id} taskId={task.id} onStarted={onSessionOpened} />}
-    </div>}
+      currentUserId={userId} canManageProject={canManageProject} testing={canTest ? {
+        workspaceId, saving, onOpenSession: onSessionOpened, onMarkDone: () => void moveTask('Done'),
+        onReturned: () => { setDetail({ ...detail, status: 'Needs Fixes' }); onUpdated() },
+      } : undefined} />}
     <div className="dialog-actions">
-      {nextStatus && <button type="button" className="button button-primary" disabled={saving} onClick={() => void moveTask(nextStatus)}>
-        {nextStatus === 'In Testing' ? 'Submit for testing' : nextStatus === 'Done' ? 'Mark as done' : 'Start work'}
+      {nextStatus && nextStatus !== 'Done' && <button type="button" className="button button-primary" disabled={saving} onClick={() => void moveTask(nextStatus)}>
+        {nextStatus === 'In Testing' ? 'Submit for testing' : 'Start work'}
       </button>}
       <button type="button" className="button button-outline" disabled={saving} onClick={() => dialog.current?.close()}>Close</button>
     </div>
@@ -478,8 +475,10 @@ function MyChecklists({ workspaceId, projects }: Pick<Props, 'workspaceId' | 'pr
 }
 
 export default function TestingHub({ workspaceId, workspaceName, userId, projects }: Props) {
-  const [section, setSection] = useState<'queue' | 'checklists' | 'active' | 'history'>('queue')
-  const [sessionId, setSessionId] = useState<number>()
+  const { state } = useLocation()
+  const requestedSession = (state as { testingSessionId?: number } | null)?.testingSessionId
+  const [section, setSection] = useState<'queue' | 'checklists' | 'active' | 'history'>(requestedSession ? 'active' : 'queue')
+  const [sessionId, setSessionId] = useState<number | undefined>(requestedSession)
   const sections = [
     { id: 'queue', label: 'Testing Queue' }, { id: 'checklists', label: 'My Checklists' },
     { id: 'active', label: 'Active Testing' }, { id: 'history', label: 'Test History' },

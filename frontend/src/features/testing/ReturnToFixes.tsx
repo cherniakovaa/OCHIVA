@@ -40,13 +40,15 @@ type FailedCheck = {
   item_text: string
 }
 
-export default function ReturnToFixes({ taskId, taskPath, sessionId, failedChecks = [], onReturned, onUploaded }: {
+export default function ReturnToFixes({ taskId, taskPath, sessionId, failedChecks = [], onReturned, onUploaded, dangerTrigger, disabled }: {
   taskId: number
   taskPath: string
   sessionId?: number
   failedChecks?: FailedCheck[]
   onReturned: () => void
   onUploaded?: () => void
+  dangerTrigger?: boolean
+  disabled?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [reason, setReason] = useState('')
@@ -74,7 +76,7 @@ export default function ReturnToFixes({ taskId, taskPath, sessionId, failedCheck
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy) return
+    if (busy || disabled) return
     if (!description) {
       setError('Describe what went wrong before returning the task.')
       return
@@ -114,7 +116,8 @@ export default function ReturnToFixes({ taskId, taskPath, sessionId, failedCheck
   }
 
   if (!open) return <button type="button"
-    className={`button button-small ${failedChecks.length ? 'button-primary' : 'button-outline'}`}
+    className={`button button-small ${dangerTrigger ? 'button-danger' : failedChecks.length ? 'button-primary' : 'button-outline'}`}
+    disabled={disabled}
     onClick={() => { setSelectedIds(failedChecks.map((check) => check.id)); setOpen(true) }}>
     Return to Needs Fixes
   </button>
@@ -155,7 +158,7 @@ export default function ReturnToFixes({ taskId, taskPath, sessionId, failedCheck
     {error && <p role="alert" className="project-error">{error}</p>}
     <div className="dialog-actions">
       <button type="button" className="button button-outline" disabled={busy} onClick={() => { setOpen(false); setError('') }}>Cancel</button>
-      <button type="submit" className="button button-primary" disabled={busy || !description}>
+      <button type="submit" className="button button-primary" disabled={busy || disabled || !description}>
         {busy ? 'Returning…' : 'Return task'}
       </button>
     </div>

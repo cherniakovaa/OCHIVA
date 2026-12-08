@@ -58,11 +58,13 @@ function PageControls({ offset, total, onChange }: { offset: number; total: numb
   </div>
 }
 
-export function StartTesting({ workspaceId, projectId, taskId, onStarted }: {
+export function StartTesting({ workspaceId, projectId, taskId, onStarted, buttonClassName = '', disabled }: {
   workspaceId: number; projectId: number; taskId: number; onStarted: (sessionId: number) => void
+  buttonClassName?: string; disabled?: boolean
 }) {
   const [open, setOpen] = useState(false)
-  if (!open) return <button type="button" className="button button-primary button-small" onClick={() => setOpen(true)}>
+  if (!open) return <button type="button" className={`button button-primary ${buttonClassName || 'button-small'}`}
+    disabled={disabled} onClick={() => setOpen(true)}>
     Start testing
   </button>
   return <SessionStarter workspaceId={workspaceId} projectId={projectId} taskId={taskId}

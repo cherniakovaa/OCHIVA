@@ -776,15 +776,19 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
           <>
             <ProjectTaskPreview task={editingTask} projectId={project.id} assignees={assignees}
               currentUserId={currentUserId} canManageProject={canManageProject}
-              canReturnForFixes={editingTask.status === 'In Testing' && editingTask.tester_id === currentUserId && currentRole === 'tester'}
-              onReturned={() => {
-                const updated = { ...editingTask, status: 'Needs Fixes' as const }
-                setEditingTask((current) => current?.id === updated.id ? updated : current)
-                setTasks((rows) => rows?.map((row) => row.id === updated.id ? updated : row) ?? null)
-              }} />
+              testing={editingTask.status === 'In Testing' && editingTask.tester_id === currentUserId && currentRole === 'tester' ? {
+                workspaceId, saving,
+                onOpenSession: (id) => navigate('/testing-hub', { state: { testingSessionId: id } }),
+                onMarkDone: () => moveTask(editingTask.id, 'Done'),
+                onReturned: () => {
+                  const updated = { ...editingTask, status: 'Needs Fixes' as const }
+                  setEditingTask((current) => current?.id === updated.id ? updated : current)
+                  setTasks((rows) => rows?.map((row) => row.id === updated.id ? updated : row) ?? null)
+                },
+              } : undefined} />
             <div className="dialog-actions">
               {canManageProject && <button type="button" className="button button-danger" aria-haspopup="dialog" disabled={saving} onClick={() => setConfirmTaskDelete(true)}>Delete Task</button>}
-              {nextAssignedStatus && <button type="button" className="button button-primary" disabled={saving} onClick={() => moveTask(editingTask.id, nextAssignedStatus)}>{nextAssignedStatus === 'In Testing' ? 'Submit for testing' : nextAssignedStatus === 'Done' ? 'Mark as done' : 'Start work'}</button>}
+              {nextAssignedStatus && nextAssignedStatus !== 'Done' && <button type="button" className="button button-primary" disabled={saving} onClick={() => moveTask(editingTask.id, nextAssignedStatus)}>{nextAssignedStatus === 'In Testing' ? 'Submit for testing' : 'Start work'}</button>}
               <button type="button" className="button button-outline" onClick={() => taskDialogRef.current?.close()}>Close</button>
             </div>
           </>
