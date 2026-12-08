@@ -101,3 +101,53 @@
 @container (max-width: 650px) {
   .testing-session-layout { grid-template-columns: minmax(0, 1fr); }
 }
+
+.active-testing { container-type: inline-size; display: grid; gap: 14px; margin-top: 20px; }
+.active-testing-header, .active-testing-header > div, .active-testing-dates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.active-testing-header { justify-content: space-between; }
+.active-testing-header h2 { margin: 0; font-size: 20px; }
+.active-testing-header .active-testing-filters { flex: 0 1 415px; }
+.active-testing-filters > :is(select, input) {
+  flex: 1 1 135px;
+  min-width: 0;
+  height: var(--field-height);
+  padding-inline: 12px;
+  border: 1px solid var(--card-border);
+  border-radius: var(--control-radius);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+.active-testing-list { display: grid; gap: 10px; padding: 0; margin: 0; list-style: none; }
+.active-testing-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) auto;
+  align-items: center;
+  gap: 14px 18px;
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+.active-testing-info, .active-testing-progress { display: grid; gap: 5px 12px; min-width: 0; }
+.active-testing-info h3, .active-testing-info p { margin: 0; }
+.active-testing-info h3 { font-size: 15px; }
+.active-testing-info p, .active-testing-dates { color: var(--muted); font-size: 12px; }
+.active-testing-info .testing-session-badges { margin-top: 3px; }
+.active-testing-progress { grid-template-columns: minmax(90px, 1fr) auto; align-items: center; }
+.active-testing-progress .testing-session-progress { margin: 0; }
+.active-testing-dates { grid-column: 1 / -1; margin-top: 4px; }
+.active-testing-action { border-left: 1px solid var(--line); padding-left: 16px; }
+.active-testing-action button { white-space: nowrap; }
+.active-testing-empty { margin: 0; padding: 16px; color: var(--muted); }
+@container (max-width: 960px) {
+  .active-testing-progress { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 640px) {
+  .active-testing-card { grid-template-columns: minmax(0, 1fr); }
+  .active-testing-action { border-left: 0; border-top: 1px solid var(--line); padding: 10px 0 0; }
+}

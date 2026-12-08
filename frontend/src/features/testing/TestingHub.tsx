@@ -493,7 +493,7 @@ export default function TestingHub({ workspaceId, workspaceName, userId, project
     {section === 'queue' && <TestingQueue workspaceId={workspaceId} userId={userId} projects={projects}
       onSessionOpened={(id) => { setSessionId(id); setSection('active') }} />}
     {section === 'checklists' && <MyChecklists workspaceId={workspaceId} projects={projects} />}
-    {section === 'active' && <TestingSessions workspaceId={workspaceId}
+    {section === 'active' && <TestingSessions workspaceId={workspaceId} projects={projects}
       sessionId={sessionId} onSelect={setSessionId}
       onCompleted={(id) => { setSessionId(id); setSection('history') }} />}
     {section === 'history' && <TestHistory key={workspaceId} workspaceId={workspaceId} projects={projects}

@@ -95,7 +95,13 @@ class SessionDetail(SessionSummary):
 
 class SessionListItem(SessionSummary):
     checklist_name: str
+    task_priority: str
+    updated_at: datetime
     checks_passed: int
+    checks_failed: int
+    checks_blocked: int
+    checks_not_applicable: int
+    checks_recorded: int
     checks_total: int
 
 
@@ -398,18 +404,26 @@ def list_sessions(
     checks = select(
         TestingResult.session_id,
         func.count().filter(TestingResult.result == "Passed").label("passed"),
+        func.count().filter(TestingResult.result == "Failed").label("failed"),
+        func.count().filter(TestingResult.result == "Blocked").label("blocked"),
+        func.count().filter(TestingResult.result == "Not applicable").label("not_applicable"),
+        func.count().filter(TestingResult.result != "Not tested").label("recorded"),
         func.count().label("total"),
     ).group_by(TestingResult.session_id).subquery()
     sort_date = TestingSession.updated_at if active else TestingSession.completed_at
     rows = db.execute(query.outerjoin(checks, checks.c.session_id == TestingSession.id).add_columns(
-        TesterChecklist.name, checks.c.passed, checks.c.total,
+        TesterChecklist.name, checks.c.passed, checks.c.failed, checks.c.blocked,
+        checks.c.not_applicable, checks.c.recorded, checks.c.total,
     ).order_by(sort_date.desc(), TestingSession.id.desc()).limit(limit).offset(offset))
     return SessionList(sessions=[
         SessionListItem(
             **session_summary(session, task, project).model_dump(),
-            checklist_name=name or "Checklist", checks_passed=passed or 0, checks_total=count or 0,
+            checklist_name=name or "Checklist", task_priority=task.priority,
+            updated_at=max(session.updated_at, session.started_at),
+            checks_passed=passed or 0, checks_failed=failed or 0, checks_blocked=blocked or 0,
+            checks_not_applicable=not_applicable or 0, checks_recorded=recorded or 0, checks_total=count or 0,
         )
-        for session, task, project, name, passed, count in rows
+        for session, task, project, name, passed, failed, blocked, not_applicable, recorded, count in rows
     ], total=total, outcomes=outcomes)
 
 

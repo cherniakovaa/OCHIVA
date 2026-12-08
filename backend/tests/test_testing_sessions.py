@@ -267,6 +267,18 @@ class TestingWorkflowTests(unittest.TestCase):
         workflow.complete_session(second.id, self.tester, self.db)
         self.assertEqual((context().id, context().status), (second.id, "Passed"))
 
+    def test_active_session_list_includes_progress_and_card_metadata(self):
+        session = workflow.start_session(1, workflow.SessionStart(checklist_id=1), self.tester, self.db)
+        workflow.update_result(session.id, session.results[0].id, workflow.ResultUpdate(result="Failed"), self.tester, self.db)
+        page = workflow.list_sessions(1, active=True, project_id=1, search="login test", user=self.tester, db=self.db)
+        self.assertEqual(page.total, 1)
+        row, = page.sessions
+        self.assertEqual((row.id, row.task_priority, row.checklist_name), (session.id, session.task_priority, "Login test"))
+        self.assertEqual((row.checks_recorded, row.checks_total, row.checks_passed, row.checks_failed), (1, 2, 0, 1))
+        self.assertEqual((row.checks_blocked, row.checks_not_applicable), (0, 0))
+        self.assertGreaterEqual(row.updated_at, row.started_at)
+        self.assertEqual(workflow.list_sessions(1, active=True, search="unknown", user=self.tester, db=self.db).total, 0)
+
     def test_postgresql_protects_history_and_evidence_from_deletion(self):
         if self.db.bind.dialect.name != "postgresql":
             self.skipTest("Requires an isolated PostgreSQL database with the feature migration applied")
