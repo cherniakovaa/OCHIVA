@@ -1,10 +1,10 @@
 import re
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -46,12 +46,15 @@ class ResultUpdate(BaseModel):
 
 
 class ReturnToFixes(BaseModel):
-    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)] | None = None
+    failed_result_ids: list[Annotated[int, Field(gt=0)]] = Field(default_factory=list)
     attachment_id: Annotated[int, Field(gt=0)] | None = None
 
     @field_validator("reason")
     @classmethod
-    def reject_empty_template(cls, value: str) -> str:
+    def reject_empty_template(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
         lines = [line.strip().lstrip("- ").rstrip("\\").strip() for line in value.splitlines()]
         if not any(
             not TEMPLATE_LINE.fullmatch(line)
@@ -61,6 +64,12 @@ class ReturnToFixes(BaseModel):
         ):
             raise ValueError("Describe what went wrong before returning the task.")
         return value
+
+    @model_validator(mode="after")
+    def require_reason_or_results(self):
+        if not self.reason and not self.failed_result_ids:
+            raise ValueError("Describe what went wrong before returning the task.")
+        return self
 
 
 class ResultResponse(ResultUpdate):
@@ -89,12 +98,21 @@ class SessionSummary(BaseModel):
 class SessionDetail(SessionSummary):
     task_priority: str
     checklist_name: str
+    tester_name: str
+    can_return_for_fixes: bool
     results: list[ResultResponse]
 
 
+class SessionListItem(SessionSummary):
+    checklist_name: str
+    checks_passed: int
+    checks_total: int
+
+
 class SessionList(BaseModel):
-    sessions: list[SessionSummary]
+    sessions: list[SessionListItem]
     total: int
+    outcomes: dict[str, int]
 
 
 class HistoryEvent(BaseModel):
@@ -156,11 +174,37 @@ def session_results(db: Session, session_id: int) -> list[TestingResult]:
     ).order_by(TestingResult.item_position)))
 
 
+def can_return_failed_session(db: Session, session: TestingSession, task: Task) -> bool:
+    if session.status != "Failed" or session.completed_at is None or task.status != "In Testing":
+        return False
+    latest = db.scalar(select(TestingSession.id).where(
+        TestingSession.task_id == task.id,
+    ).order_by(TestingSession.id.desc()).limit(1))
+    if latest != session.id:
+        return False
+    return db.scalar(select(TaskStatusHistory.id).where(
+        TaskStatusHistory.task_id == task.id,
+        (TaskStatusHistory.testing_session_id == session.id) | (
+            (TaskStatusHistory.new_status == "In Testing") & (TaskStatusHistory.created_at > session.completed_at)
+        ),
+    ).limit(1)) is None
+
+
 def session_detail(db: Session, session: TestingSession, task: Task, project: Project) -> SessionDetail:
+    tester = db.get(User, session.tester_id)
     return SessionDetail(
         **session_summary(session, task, project).model_dump(),
         task_priority=task.priority,
         checklist_name=db.scalar(select(TesterChecklist.name).where(TesterChecklist.id == session.checklist_id)) or "Checklist",
+        tester_name=" ".join(filter(None, (tester.first_name, tester.last_name))) or tester.username,
+        can_return_for_fixes=(
+            task.status == "In Testing" and task.tester_id == session.tester_id
+            and (session.status == "In Progress" or can_return_failed_session(db, session, task))
+            and db.scalar(select(ProjectMember.id).where(
+                ProjectMember.project_id == project.id, ProjectMember.user_id == session.tester_id,
+                ProjectMember.role == "Tester",
+            )) is not None
+        ),
         results=[ResultResponse.model_validate(result) for result in session_results(db, session.id)],
     )
 
@@ -214,7 +258,30 @@ def return_task_to_fixes(
             # Preserve a previous tester's session without allowing the new tester to edit it.
             session = None
         if session_id is not None and (session is None or session.id != session_id):
-            raise HTTPException(409, "The selected testing session is no longer active")
+            session = db.get(TestingSession, session_id)
+            if (
+                session is None or session.task_id != task.id or session.project_id != project.id
+                or session.workspace_id != project.workspace_id or session.tester_id != user.id
+                or not can_return_failed_session(db, session, task)
+            ):
+                raise HTTPException(409, "Only the current testing session can be used to return the task")
+
+        reason = payload.reason
+        if payload.failed_result_ids:
+            selected = set(payload.failed_result_ids)
+            checks = [check for check in session_results(db, session.id) if check.id in selected] if session_id and session else []
+            if len(checks) != len(selected) or any(check.result != "Failed" for check in checks):
+                raise HTTPException(422, "Select failed checks from this testing session")
+            if not reason and any(not (check.actual_result or check.comment) for check in checks):
+                raise HTTPException(422, "Describe what went wrong for the selected checks")
+            explanations = []
+            for check in checks:
+                details = [f"Failed check: {check.item_text}"]
+                for label, value in (("Expected", check.expected_result), ("Actual", check.actual_result), ("Comment", check.comment)):
+                    if value:
+                        details.append(f"{label}: {value}")
+                explanations.append("\n".join(details))
+            reason = "\n\n".join([*explanations, *([reason] if reason else [])])
 
         if payload.attachment_id is not None:
             attachment = db.scalar(select(TaskAttachment.id).where(
@@ -222,12 +289,12 @@ def return_task_to_fixes(
             ).with_for_update(read=True, key_share=True))
             if attachment is None:
                 raise HTTPException(404, "Attachment not found on this task")
-        if session:
+        if session and session.status == "In Progress":
             session.status = "Failed"
             session.completed_at = datetime.utcnow()
         history = TaskStatusHistory(
             task_id=task.id, changed_by=user.id, old_status=task.status, new_status="Needs Fixes",
-            reason=payload.reason, attachment_id=payload.attachment_id, testing_session_id=session.id if session else None,
+            reason=reason, attachment_id=payload.attachment_id, testing_session_id=session.id if session else None,
         )
         task.status = "Needs Fixes"
         db.add(history)
@@ -292,6 +359,11 @@ def list_sessions(
     active: bool = False,
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
     offset: Annotated[int, Query(ge=0)] = 0,
+    project_id: Annotated[int | None, Query(gt=0)] = None,
+    result: Literal["Passed", "Failed", "Blocked"] | None = None,
+    search: Annotated[str | None, Query(max_length=120)] = None,
+    completed_from: date | None = None,
+    completed_to: date | None = None,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -306,9 +378,43 @@ def list_sessions(
         ).exists(),
         (TestingSession.status == "In Progress") if active else (TestingSession.status != "In Progress"),
     )
+    if project_id is not None:
+        query = query.where(Project.id == project_id)
+    query = query.outerjoin(TesterChecklist, TesterChecklist.id == TestingSession.checklist_id)
+    if search and search.strip():
+        term = search.strip()
+        query = query.where(
+            Task.title.icontains(term, autoescape=True)
+            | Project.name.icontains(term, autoescape=True)
+            | TesterChecklist.name.icontains(term, autoescape=True)
+        )
+    if completed_from:
+        query = query.where(func.date(TestingSession.completed_at) >= completed_from)
+    if completed_to:
+        query = query.where(func.date(TestingSession.completed_at) <= completed_to)
+    outcomes = {}
+    if not active:
+        counts = query.with_only_columns(TestingSession.status, func.count()).group_by(TestingSession.status)
+        outcomes = {status: count for status, count in db.execute(counts)}
+    if result:
+        query = query.where(TestingSession.status == result)
     total = db.scalar(select(func.count()).select_from(query.subquery()))
-    rows = db.execute(query.order_by(TestingSession.updated_at.desc(), TestingSession.id.desc()).limit(limit).offset(offset))
-    return SessionList(sessions=[session_summary(*row) for row in rows], total=total)
+    checks = select(
+        TestingResult.session_id,
+        func.count().filter(TestingResult.result == "Passed").label("passed"),
+        func.count().label("total"),
+    ).group_by(TestingResult.session_id).subquery()
+    sort_date = TestingSession.updated_at if active else TestingSession.completed_at
+    rows = db.execute(query.outerjoin(checks, checks.c.session_id == TestingSession.id).add_columns(
+        TesterChecklist.name, checks.c.passed, checks.c.total,
+    ).order_by(sort_date.desc(), TestingSession.id.desc()).limit(limit).offset(offset))
+    return SessionList(sessions=[
+        SessionListItem(
+            **session_summary(session, task, project).model_dump(),
+            checklist_name=name or "Checklist", checks_passed=passed or 0, checks_total=count or 0,
+        )
+        for session, task, project, name, passed, count in rows
+    ], total=total, outcomes=outcomes)
 
 
 @router.get("/testing-sessions/{session_id}", response_model=SessionDetail)

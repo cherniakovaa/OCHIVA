@@ -7,6 +7,7 @@ import ProjectTaskPreview from '../../components/ProjectTaskPreview'
 import { assignedTaskTransition } from '../../components/taskWorkflow'
 import { TaskPriorityBadge, formatTaskDate, taskPriorities, taskStatuses, type ProjectTask } from '../../components/ProjectTaskBoard'
 import TestingSessions, { StartTesting } from './TestingSessions'
+import TestHistory from './TestHistory'
 import { errorMessage, usePage } from './testingRequests'
 import './testingHub.css'
 
@@ -493,8 +494,10 @@ export default function TestingHub({ workspaceId, workspaceName, userId, project
     {section === 'queue' && <TestingQueue workspaceId={workspaceId} userId={userId} projects={projects}
       onSessionOpened={(id) => { setSessionId(id); setSection('active') }} />}
     {section === 'checklists' && <MyChecklists workspaceId={workspaceId} projects={projects} />}
-    {(section === 'active' || section === 'history') && <TestingSessions key={section} workspaceId={workspaceId}
-      active={section === 'active'} sessionId={sessionId} onSelect={setSessionId}
+    {section === 'active' && <TestingSessions workspaceId={workspaceId}
+      sessionId={sessionId} onSelect={setSessionId}
       onCompleted={(id) => { setSessionId(id); setSection('history') }} />}
+    {section === 'history' && <TestHistory key={workspaceId} workspaceId={workspaceId} projects={projects}
+      expandedId={sessionId} onExpand={setSessionId} />}
   </div>
 }

@@ -7,6 +7,11 @@
 }
 .task-testing-form textarea, .testing-result-form textarea { resize: vertical; }
 .task-testing-form > button { justify-self: start; }
+.testing-return-checks { display: grid; gap: 8px; min-width: 0; margin: 0; border: 1px solid var(--card-border); border-radius: 12px; }
+.testing-return-checks label { grid-template-columns: auto minmax(0, 1fr); align-items: start; }
+.testing-return-checks label > input[type="checkbox"] { width: auto; margin: 2px 0 0; accent-color: var(--accent); }
+.testing-return-checks label > span { display: grid; gap: 3px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.testing-return-checks label > span > span { color: var(--muted); }
 .task-testing-file { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; overflow-wrap: anywhere; }
 .task-testing-history ol { padding: 0; margin: 0; list-style: none; }
 .task-testing-history li { padding: 9px 0; border-top: 1px solid var(--line); font-size: 12px; }

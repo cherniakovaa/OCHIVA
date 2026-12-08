@@ -4,21 +4,21 @@ import {
   ALLOWED_ATTACHMENT_EXTENSIONS, listTaskAttachments, uploadTaskAttachment, type TaskAttachment,
 } from '../../api/taskAttachments'
 
-const REASON_TEMPLATE = `**Title:**
+const REASON_TEMPLATE = `Title:
 [Short description of the issue]
 
-**Steps to reproduce:**
+Steps to reproduce:
 1.
 2.
 3.
 
-**Actual result:**
+Actual result:
 [What happened]
 
-**Expected result:**
+Expected result:
 [What should happen]
 
-**Environment:**
+Environment:
 - Platform:
 - Tested devices:
 - OS version:
@@ -26,30 +26,45 @@ const REASON_TEMPLATE = `**Title:**
 - Application version:
 - Environment (Dev / Test / Production):
 
-**Reproducibility:**
+Reproducibility:
 [X out of Y attempts]
 
-**Attachments:**
+Attachments:
 [Screenshots / Videos / Logs]
 
-**Additional information:**
+Additional information:
 [Optional]`
 
-export default function ReturnToFixes({ taskId, taskPath, sessionId, onReturned, onUploaded }: {
+type FailedCheck = {
+  id: number
+  item_text: string
+  expected_result: string | null
+  actual_result: string | null
+  comment: string | null
+}
+
+export default function ReturnToFixes({ taskId, taskPath, sessionId, failedChecks = [], onReturned, onUploaded }: {
   taskId: number
   taskPath: string
   sessionId?: number
+  failedChecks?: FailedCheck[]
   onReturned: () => void
   onUploaded?: () => void
 }) {
   const [open, setOpen] = useState(false)
   const [reason, setReason] = useState('')
+  const [selectedIds, setSelectedIds] = useState<number[]>([])
+  const [templateAdded, setTemplateAdded] = useState(false)
   const [attachments, setAttachments] = useState<TaskAttachment[]>([])
   const [attachmentId, setAttachmentId] = useState('')
   const [file, setFile] = useState<File>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [attachmentError, setAttachmentError] = useState('')
+  const selectedChecks = failedChecks.filter((check) => selectedIds.includes(check.id))
+  const hasSavedExplanation = selectedChecks.length > 0 && selectedChecks.every((check) => check.actual_result || check.comment)
+  const description = reason.replace(REASON_TEMPLATE, '').trim()
+    || (reason.trim() === REASON_TEMPLATE.trim() ? '' : reason.trim())
 
   useEffect(() => {
     if (!open) return
@@ -65,8 +80,7 @@ export default function ReturnToFixes({ taskId, taskPath, sessionId, onReturned,
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy) return
-    const description = reason.trim()
-    if (!description || description === REASON_TEMPLATE.trim()) {
+    if (!description && !hasSavedExplanation) {
       setError('Describe what went wrong before returning the task.')
       return
     }
@@ -86,10 +100,14 @@ export default function ReturnToFixes({ taskId, taskPath, sessionId, onReturned,
       }
       await api(sessionId ? `/testing-sessions/${sessionId}/return-to-fixes` : `/tasks/${taskId}/return-to-fixes`, {
         method: 'POST',
-        body: JSON.stringify({ reason: description, attachment_id: selectedId }),
+        body: JSON.stringify({
+          reason: description || null, attachment_id: selectedId,
+          failed_result_ids: selectedChecks.map((check) => check.id),
+        }),
       })
       setOpen(false)
       setReason('')
+      setTemplateAdded(false)
       setAttachmentId('')
       onReturned()
     } catch (failure) {
@@ -100,16 +118,28 @@ export default function ReturnToFixes({ taskId, taskPath, sessionId, onReturned,
     }
   }
 
-  if (!open) return <button type="button" className="button button-outline button-small" onClick={() => setOpen(true)}>
+  if (!open) return <button type="button"
+    className={`button button-small ${failedChecks.length ? 'button-primary' : 'button-outline'}`}
+    onClick={() => { setSelectedIds(failedChecks.map((check) => check.id)); setOpen(true) }}>
     Return to Needs Fixes
   </button>
 
   return <form className="task-testing-form" onSubmit={(event) => void submit(event)}>
     <h3>Return to Needs Fixes</h3>
-    <label>Problem description <textarea value={reason} onChange={(event) => setReason(event.target.value)} disabled={busy}
-      required maxLength={4000} rows={6} /></label>
-    <button className="button button-outline button-small" type="button" disabled={busy || Boolean(reason.trim())}
-      onClick={() => setReason(REASON_TEMPLATE)}>Use template</button>
+    {failedChecks.length > 0 && <fieldset className="testing-return-checks">
+      <legend>Failed checklist items</legend>
+      {failedChecks.map((check) => <label key={check.id}>
+        <input type="checkbox" checked={selectedIds.includes(check.id)} disabled={busy} onChange={(event) => {
+          setSelectedIds((ids) => event.target.checked ? [...ids, check.id] : ids.filter((id) => id !== check.id))
+        }} />
+        <span>
+          <strong>{check.item_text}</strong>
+          {check.expected_result && <span>Expected: {check.expected_result}</span>}
+          {check.actual_result && <span>Actual: {check.actual_result}</span>}
+          {check.comment && <span>Comment: {check.comment}</span>}
+        </span>
+      </label>)}
+    </fieldset>}
     <label>Existing attachment <select value={attachmentId} onChange={(event) => { setAttachmentId(event.target.value); setFile(undefined) }} disabled={busy}>
       <option value="">No attachment</option>
       {attachments.map((attachment) => <option key={attachment.id} value={attachment.id}>{attachment.original_filename}</option>)}
@@ -123,10 +153,19 @@ export default function ReturnToFixes({ taskId, taskPath, sessionId, onReturned,
       <span>{file.name}</span>
       <button type="button" className="button button-outline button-small" disabled={busy} onClick={() => setFile(undefined)}>Remove file</button>
     </div>}
+    <label>{hasSavedExplanation ? 'Additional explanation (optional)' : 'Problem description'}
+      <textarea value={reason} onChange={(event) => setReason(event.target.value)} disabled={busy}
+        required={!hasSavedExplanation} maxLength={4000} rows={6} />
+    </label>
+    <button className="button button-outline button-small" type="button"
+      disabled={busy || templateAdded || reason.trim().length + REASON_TEMPLATE.length + 2 > 4000}
+      onClick={() => { setReason((current) => [current.trim(), REASON_TEMPLATE].filter(Boolean).join('\n\n')); setTemplateAdded(true) }}>
+      Use template
+    </button>
     {error && <p role="alert" className="project-error">{error}</p>}
     <div className="dialog-actions">
       <button type="button" className="button button-outline" disabled={busy} onClick={() => { setOpen(false); setError('') }}>Cancel</button>
-      <button type="submit" className="button button-primary" disabled={busy || !reason.trim() || reason.trim() === REASON_TEMPLATE.trim()}>
+      <button type="submit" className="button button-primary" disabled={busy || (!description && !hasSavedExplanation)}>
         {busy ? 'Returning…' : 'Return task'}
       </button>
     </div>

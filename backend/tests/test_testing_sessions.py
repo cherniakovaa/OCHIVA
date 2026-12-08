@@ -1,6 +1,7 @@
 import os
 import re
 import unittest
+from datetime import timedelta
 from unittest.mock import patch
 
 from fastapi import HTTPException
@@ -88,7 +89,8 @@ class TestingWorkflowTests(unittest.TestCase):
         self.assertEqual(denied.exception.status_code, 404)
 
     def test_rejects_bad_reason_attachment_assignment_and_status(self):
-        for reason in ("  ", "**Title:**\n[Short description of the issue]\n**Steps to reproduce:**\n1.\n2.\n3.\n- OS version:\n**Additional information:**\n[Optional]"):
+        empty_template = "Title:\n[Short description of the issue]\nSteps to reproduce:\n1.\n2.\n3.\n- OS version:\nAdditional information:\n[Optional]"
+        for reason in ("  ", empty_template, "**Title:**\n[Short description of the issue]\n**Steps to reproduce:**\n1."):
             with self.assertRaises(ValidationError):
                 workflow.ReturnToFixes(reason=reason)
         payload = workflow.ReturnToFixes(reason="**Title:**\nLogin does not work")
@@ -140,6 +142,51 @@ class TestingWorkflowTests(unittest.TestCase):
             TaskCreate(title="Invalid", status="Needs Fixes")
         self.assertEqual(workflow.read_session(session.id, self.tester, self.db).status, "Passed")
         self.assertEqual(self.db.get(Task, 1).status, "In Testing")
+
+    def test_completed_history_filters_and_counts(self):
+        session = workflow.start_session(1, workflow.SessionStart(checklist_id=1), self.tester, self.db)
+        workflow.update_result(session.id, session.results[0].id, workflow.ResultUpdate(result="Passed"), self.tester, self.db)
+        workflow.return_from_session(session.id, workflow.ReturnToFixes(reason="Sign out is broken."), self.tester, self.db)
+        completed = self.db.get(TestingSession, session.id).completed_at.date()
+        history = workflow.list_sessions(
+            1, project_id=1, search="login test", result="Failed", completed_from=completed,
+            completed_to=completed, user=self.tester, db=self.db,
+        )
+        self.assertEqual(history.outcomes, {"Failed": 1})
+        self.assertEqual(history.total, 1)
+        row, = history.sessions
+        self.assertEqual((row.id, row.checklist_name, row.checks_passed, row.checks_total), (session.id, "Login test", 1, 2))
+        self.assertEqual(workflow.list_sessions(1, result="Passed", user=self.tester, db=self.db).total, 0)
+        self.assertEqual(workflow.list_sessions(
+            1, completed_from=completed + timedelta(days=1), user=self.tester, db=self.db,
+        ).total, 0)
+        self.assertEqual(workflow.list_sessions(1, user=self.head, db=self.db).total, 0)
+
+    def test_return_from_completed_failed_session_uses_saved_checks(self):
+        session = workflow.start_session(1, workflow.SessionStart(checklist_id=1), self.tester, self.db)
+        failed, passed = session.results
+        workflow.update_result(session.id, failed.id, workflow.ResultUpdate(result="Failed"), self.tester, self.db)
+        with self.assertRaises(HTTPException) as missing_description:
+            workflow.return_from_session(session.id, workflow.ReturnToFixes(failed_result_ids=[failed.id]), self.tester, self.db)
+        self.assertEqual(missing_description.exception.status_code, 422)
+        workflow.update_result(
+            session.id, failed.id, workflow.ResultUpdate(result="Failed", actual_result="Page stays blank"),
+            self.tester, self.db,
+        )
+        workflow.update_result(session.id, passed.id, workflow.ResultUpdate(result="Passed"), self.tester, self.db)
+        completed = workflow.complete_session(session.id, self.tester, self.db)
+        self.assertTrue(completed.can_return_for_fixes)
+        with self.assertRaises(HTTPException) as not_failed:
+            workflow.return_from_session(session.id, workflow.ReturnToFixes(failed_result_ids=[passed.id]), self.tester, self.db)
+        self.assertEqual(not_failed.exception.status_code, 422)
+        payload = workflow.ReturnToFixes(failed_result_ids=[failed.id], reason="Reproduced twice.")
+        response = workflow.return_from_session(session.id, payload, self.tester, self.db)
+        event = self.db.get(TaskStatusHistory, response.history_id)
+        self.assertEqual(event.testing_session_id, session.id)
+        self.assertEqual(event.reason, "Failed check: Sign in\nActual: Page stays blank\n\nReproduced twice.")
+        saved = workflow.read_session(session.id, self.tester, self.db)
+        self.assertEqual(saved.completed_at, completed.completed_at)
+        self.assertFalse(saved.can_return_for_fixes)
 
     def test_only_assigned_tester_can_use_existing_mark_as_done_action(self):
         with self.assertRaises(HTTPException) as error:

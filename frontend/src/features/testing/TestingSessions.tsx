@@ -30,9 +30,15 @@ type Session = {
   started_at: string
   completed_at: string | null
 }
-type SessionDetail = Session & { results: Result[]; checklist_name: string; task_priority: ProjectTask['priority'] }
+export type SessionDetail = Session & {
+  results: Result[]
+  checklist_name: string
+  task_priority: ProjectTask['priority']
+  tester_name: string
+  can_return_for_fixes: boolean
+}
 
-function ResultBadge({ result }: { result: string }) {
+export function ResultBadge({ result }: { result: string }) {
   return <span className="testing-result-badge" data-result={result}>{result}</span>
 }
 
@@ -218,9 +224,12 @@ function SessionView({ session, onBack, onCompleted }: {
         </ol>
         {error && <p role="alert" className="project-error">{error}</p>}
         {active && <div className="testing-session-actions">
-          {session.task_status === 'In Testing' && <ReturnToFixes taskId={session.task_id} taskPath={taskPath} sessionId={session.id}
+          {session.can_return_for_fixes && <ReturnToFixes taskId={session.task_id} taskPath={taskPath} sessionId={session.id}
+            failedChecks={results.filter((result) => result.result === 'Failed')}
             onReturned={() => onCompleted(session.id)} />}
-          <button type="button" className="button button-primary button-small" disabled={!results.length || recorded !== results.length || completing}
+          <button type="button"
+            className={`button button-small ${results.some((result) => result.result === 'Failed') ? 'button-outline' : 'button-primary'}`}
+            disabled={!results.length || recorded !== results.length || completing}
             onClick={() => void complete()}>{completing ? 'Completing…' : 'Complete testing session'}</button>
         </div>}
       </section>
@@ -243,25 +252,25 @@ function SessionLoader({ id, onBack, onCompleted }: { id: number; onBack: () => 
     </section>
 }
 
-export default function TestingSessions({ workspaceId, active, sessionId, onSelect, onCompleted }: {
-  workspaceId: number; active: boolean; sessionId?: number; onSelect: (id?: number) => void; onCompleted: (id: number) => void
+export default function TestingSessions({ workspaceId, sessionId, onSelect, onCompleted }: {
+  workspaceId: number; sessionId?: number; onSelect: (id?: number) => void; onCompleted: (id: number) => void
 }) {
   const [offset, setOffset] = useState(0)
   const { data, error, loading, reload } = usePage<{ sessions: Session[]; total: number }>(
-    `/me/testing-sessions?workspace_id=${workspaceId}&active=${active}&offset=${offset}`,
+    `/me/testing-sessions?workspace_id=${workspaceId}&active=true&offset=${offset}`,
   )
   if (sessionId != null) return <SessionLoader key={sessionId} id={sessionId} onBack={() => onSelect()} onCompleted={onCompleted} />
   return <section className="panel testing-hub-panel">
-    <h2>{active ? 'Active Testing' : 'Test History'}</h2>
+    <h2>Active Testing</h2>
     {loading && <p role="status">Loading sessions…</p>}
     {error && <p role="alert">{error} <button type="button" className="button button-outline button-small" onClick={reload}>Retry</button></p>}
     {data && <>
-      {data.sessions.length === 0 && <p>{active ? 'No active testing sessions.' : 'No completed testing sessions.'}</p>}
+      {data.sessions.length === 0 && <p>No active testing sessions.</p>}
       <ol className="testing-session-results">
         {data.sessions.map((session) => <li key={session.id}>
           <button type="button" onClick={() => onSelect(session.id)}>
             <span><strong>{session.task_title}</strong> · {session.project_name}</span>
-            <span>{active ? 'Continue' : session.status}</span>
+            <span>Continue</span>
           </button>
         </li>)}
       </ol>
