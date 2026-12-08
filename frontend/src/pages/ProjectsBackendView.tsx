@@ -4,7 +4,7 @@ import ValidatedForm from '../components/feedback/ValidatedForm'
 import { api } from '../api/client'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
-import { workspacePositionLabel, type ApiWorkspaceMember, type WorkspaceRole } from '../api/users'
+import { workspacePositionLabel, type ApiWorkspaceMember, type ProjectCreationPolicy, type WorkspaceRole } from '../api/users'
 import UserAvatar from '../components/UserAvatar'
 import DatePicker from '../components/DatePicker'
 import WorkspacePageHeading from '../components/WorkspacePageHeading'
@@ -49,7 +49,12 @@ function ProjectProgressIndicator({ progress, completed_tasks, total_tasks }: Pr
   )
 }
 
-export default function ProjectsBackendView({ workspaceId, workspaceName, workspaceRole }: { workspaceId: number; workspaceName: string; workspaceRole?: WorkspaceRole }) {
+export default function ProjectsBackendView({ workspaceId, workspaceName, workspaceRole, projectCreationPolicy }: {
+  workspaceId: number
+  workspaceName: string
+  workspaceRole?: WorkspaceRole
+  projectCreationPolicy?: ProjectCreationPolicy
+}) {
   const { projectId } = useParams()
   const navigate = useNavigate()
   const [query, setQuery] = useSearchParams()
@@ -294,7 +299,7 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
 
   const project = projects.find((item) => String(item.id) === projectId)
   const isWorkspaceAdmin = workspaceRole === 'Admin'
-  const canCreateProject = isWorkspaceAdmin || workspaceRole === 'PM'
+  const canCreateProject = isWorkspaceAdmin || (workspaceRole === 'PM' && projectCreationPolicy !== 'admins_only')
   const eligibleHeads = workspaceUsers.filter((user) => user.role === 'Admin' || user.role === 'PM')
   const visibleProjects = projects.filter((item) => item.archived === showArchived)
   if (loading) return <div className="projects-page">

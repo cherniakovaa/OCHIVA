@@ -5,6 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from datetime import datetime
+from pathlib import Path
 import logging
 import smtplib
 
@@ -290,15 +291,20 @@ def get_my_avatar(current_user: User = Depends(get_authenticated_user)):
     return avatar_file_response(current_user.avatar_path)
 
 
-def avatar_file_response(avatar_path: str | None) -> FileResponse:
+def avatar_file_response(
+    avatar_path: str | None,
+    *,
+    media_root: Path | None = None,
+    missing_detail: str = "Profile photo not found",
+) -> FileResponse:
     if not avatar_path:
-        raise HTTPException(status_code=404, detail="Profile photo not found")
+        raise HTTPException(status_code=404, detail=missing_detail)
     try:
-        path = resolve_avatar_file(settings.media_root, avatar_path)
+        path = resolve_avatar_file(media_root or settings.media_root, avatar_path)
     except InvalidAvatar as exc:
-        raise HTTPException(status_code=404, detail="Profile photo not found") from exc
+        raise HTTPException(status_code=404, detail=missing_detail) from exc
     if not path.is_file():
-        raise HTTPException(status_code=404, detail="Profile photo not found")
+        raise HTTPException(status_code=404, detail=missing_detail)
     return FileResponse(
         path,
         media_type="image/webp",

@@ -98,14 +98,20 @@ def projects_with_progress(projects: list[Project], db: Session) -> list[Project
 
 @router.post("", response_model=ProjectResponse, status_code=status.HTTP_201_CREATED)
 def create_project(payload: ProjectCreate, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    workspace_member = db.scalar(select(WorkspaceMember).join(
-        Workspace, Workspace.id == WorkspaceMember.workspace_id,
-    ).where(
+    workspace = db.get(Workspace, payload.workspace_id, with_for_update={"key_share": True})
+    if workspace is None:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    workspace_member = db.scalar(select(WorkspaceMember).where(
         WorkspaceMember.workspace_id == payload.workspace_id,
         WorkspaceMember.user_id == current_user.id,
-    ).with_for_update(of=Workspace, key_share=True))
+    ))
     if workspace_member is None:
         raise HTTPException(status_code=404, detail="Workspace not found")
+    policy = workspace.project_creation_policy
+    if workspace_member.role != "Admin" and (
+        policy == "admins_only" or (policy == "admins_and_pms" and workspace_member.role != "PM")
+    ):
+        raise HTTPException(status_code=403, detail="Workspace project creation settings do not allow your role to create projects")
     head_user_id = payload.owner_user_id
     if head_user_id is None:
         if workspace_member.role != "Admin":

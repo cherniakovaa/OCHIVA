@@ -2,7 +2,7 @@ import { Feedback, useNotify } from '../components/feedback/Notifications'
 import { showApiFieldFeedback, showFieldFeedback } from '../components/feedback/formValidation'
 import ValidatedForm from '../components/feedback/ValidatedForm'
 import { type ChangeEvent, type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 import {
   changeCurrentUserPassword,
   deleteCurrentAvatar,
@@ -22,18 +22,19 @@ import {
   type ApiNotificationPreferences,
   type ApiUser,
   type ApiWorkspaceSettings,
+  type ProjectCreationPolicy,
+  type WorkspaceSettingsFields,
 } from '../api/users'
 import UserAvatar from '../components/UserAvatar'
 import WorkspacePageHeading from '../components/WorkspacePageHeading'
 import ResendCodeControl from '../components/ResendCodeControl'
-import { ABOUT_ME_MAX_LENGTH } from '../features/profile/aboutMe'
+import { ABOUT_ME_MAX_LENGTH, clearStoredAboutMe, getAboutMe } from '../features/profile/aboutMe'
 
-type Section = 'general' | 'members' | 'roles' | 'profile' | 'security' | 'notifications'
+type Section = 'general' | 'profile' | 'security' | 'notifications'
 type Props = {
   canManageWorkspace: boolean
   personalView: boolean
   workspaceId?: number
-  workspaceName: string
   currentUser: ApiUser
   onUserUpdated: (user: ApiUser) => void
   onWorkspaceUpdated: (workspace: ApiWorkspaceSettings) => void
@@ -41,12 +42,13 @@ type Props = {
 
 const sections: { group: string; label: string; id: Section; path: string }[] = [
   { group: 'Workspace Settings', label: 'General', id: 'general', path: '/settings/workspace/general' },
-  { group: 'Workspace Settings', label: 'Members & Invitations', id: 'members', path: '/settings/workspace/members' },
-  { group: 'Workspace Settings', label: 'Roles & Permissions', id: 'roles', path: '/settings/workspace/roles' },
   { group: 'My Account', label: 'Personal Information', id: 'profile', path: '/settings/account' },
   { group: 'My Account', label: 'Security', id: 'security', path: '/settings/account/security' },
   { group: 'My Account', label: 'Notifications', id: 'notifications', path: '/settings/account/notifications' },
 ]
+
+const workingDayLabels = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+const timeZones = ['UTC', ...(Intl.supportedValuesOf?.('timeZone') ?? [])]
 
 const notificationLabels: [keyof ApiNotificationPreferences, string][] = [
   ['task_assignments', 'Task assignments'],
@@ -76,7 +78,7 @@ function passwordError(value: string) {
   return ''
 }
 
-export default function SettingsPage({ canManageWorkspace, personalView, workspaceId, workspaceName, currentUser, onUserUpdated, onWorkspaceUpdated }: Props) {
+export default function SettingsPage({ canManageWorkspace, personalView, workspaceId, currentUser, onUserUpdated, onWorkspaceUpdated }: Props) {
   const location = useLocation()
   const navigate = useNavigate()
   const section = useMemo<Section>(() => {
@@ -86,7 +88,12 @@ export default function SettingsPage({ canManageWorkspace, personalView, workspa
   }, [location.pathname, canManageWorkspace])
 
   useEffect(() => {
-    if (location.pathname.endsWith('/appearance') || (!canManageWorkspace && location.pathname.startsWith('/settings/workspace'))) navigate('/settings/account', { replace: true })
+    const path = location.pathname
+    if (canManageWorkspace && (path === '/settings/workspace/members' || path === '/settings/workspace/roles')) {
+      navigate('/users', { replace: true })
+    } else if (path.endsWith('/appearance') || (!canManageWorkspace && path.startsWith('/settings/workspace'))) {
+      navigate('/settings/account', { replace: true })
+    }
   }, [location.pathname, navigate, canManageWorkspace])
 
   return (
@@ -104,9 +111,7 @@ export default function SettingsPage({ canManageWorkspace, personalView, workspa
           </div>)}
         </nav>
         <section className="settings-panel">
-          {section === 'general' && <WorkspaceGeneral workspaceId={workspaceId} workspaceName={workspaceName} onWorkspaceUpdated={onWorkspaceUpdated} />}
-          {section === 'members' && <WorkspaceMembers workspaceId={workspaceId} />}
-          {section === 'roles' && <WorkspaceRoles />}
+          {section === 'general' && <WorkspaceGeneral key={workspaceId} workspaceId={workspaceId} onWorkspaceUpdated={onWorkspaceUpdated} />}
           {section === 'profile' && <PersonalInformation key={currentUser.id} user={currentUser} onUserUpdated={onUserUpdated} />}
           {section === 'security' && <Security user={currentUser} />}
           {section === 'notifications' && <Notifications />}
@@ -116,94 +121,127 @@ export default function SettingsPage({ canManageWorkspace, personalView, workspa
   )
 }
 
-function WorkspaceGeneral({ workspaceId, workspaceName, onWorkspaceUpdated }: Pick<Props, 'workspaceId' | 'workspaceName' | 'onWorkspaceUpdated'>) {
+function WorkspaceGeneral({ workspaceId, onWorkspaceUpdated }: Pick<Props, 'workspaceId' | 'onWorkspaceUpdated'>) {
   const notify = useNotify()
   const [workspace, setWorkspace] = useState<ApiWorkspaceSettings | null>(null)
-  const [name, setName] = useState(workspaceName)
+  const [draft, setDraft] = useState<WorkspaceSettingsFields | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-
   useEffect(() => {
     if (!workspaceId) { setError('Select a Workspace to view its settings.'); setLoading(false); return }
     const token = localStorage.getItem('access_token')
     if (!token) { setError('Your session has expired. Please sign in again.'); setLoading(false); return }
     const controller = new AbortController()
-    setLoading(true)
     getWorkspaceSettings(workspaceId, token, controller.signal).then((data) => {
+      if (controller.signal.aborted) return
       setWorkspace(data)
-      setName(data.name)
-      setError('')
+      setDraft(data)
     }).catch((reason: unknown) => {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Could not load Workspace settings.')
     }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
   }, [workspaceId])
 
+  if (loading) return <p role="status">Loading Workspace settings…</p>
+  if (!workspace || !draft) return <SettingsMessage error={error || 'Workspace is unavailable.'} />
+  const isAdmin = workspace.current_user_role === 'Admin'
+  const disabled = !isAdmin || busy
+  const name = draft.name.trim()
+  const description = draft.description?.trim() || null
+  const timeZone = draft.time_zone.trim()
+  const changes: Partial<WorkspaceSettingsFields> = {
+    ...(name !== workspace.name && { name }),
+    ...(description !== workspace.description && { description }),
+    ...(timeZone !== workspace.time_zone && { time_zone: timeZone }),
+    ...(draft.working_days.join() !== workspace.working_days.join() && { working_days: draft.working_days }),
+    ...(draft.daily_work_hours !== workspace.daily_work_hours && { daily_work_hours: draft.daily_work_hours }),
+    ...(draft.project_creation_policy !== workspace.project_creation_policy && { project_creation_policy: draft.project_creation_policy }),
+  }
+  const hasChanges = Object.keys(changes).length > 0
+  const canSave = !disabled && hasChanges && Boolean(name && timeZone) && draft.daily_work_hours > 0 && draft.daily_work_hours <= 24
+
+  function edit<K extends keyof WorkspaceSettingsFields>(field: K, value: WorkspaceSettingsFields[K]) {
+    setDraft((current) => current && { ...current, [field]: value })
+  }
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = event.currentTarget
-    if (!workspaceId) return
+    if (!workspaceId || !canSave) return
     const token = localStorage.getItem('access_token')
     if (!token) { setError('Your session has expired. Please sign in again.'); return }
     setBusy(true); setError('')
     try {
-      const updated = await updateWorkspaceSettings(workspaceId, name.trim(), token)
-      setWorkspace(updated); setName(updated.name); onWorkspaceUpdated(updated); notify({ variant: 'success', title: 'Workspace settings saved' })
-    } catch (reason) { if (showApiFieldFeedback(form, reason)) return; setError(reason instanceof Error ? reason.message : 'Could not save Workspace settings.') }
+      const updated = await updateWorkspaceSettings(workspaceId, changes, token)
+      setWorkspace(updated)
+      setDraft(updated)
+      onWorkspaceUpdated(updated)
+      notify({ variant: 'success', title: 'Workspace settings saved' })
+    } catch (reason) {
+      if (showApiFieldFeedback(form, reason)) return
+      setError(reason instanceof ApiError && reason.status === 422
+        ? 'Check the time zone. Daily work hours must be greater than zero and at most 24.'
+        : reason instanceof Error ? reason.message : 'Could not save Workspace settings.')
+    }
     finally { setBusy(false) }
   }
 
-  if (loading) return <p role="status">Loading Workspace settings…</p>
-  if (!workspace) return <SettingsMessage error={error || 'Workspace is unavailable.'} />
-  const isAdmin = workspace.current_user_role === 'Admin'
   return <>
-    <SettingsSectionHeading title="General" description="View the current Workspace details and manage its name." />
+    <SettingsSectionHeading title="General" description="Manage Workspace details, work schedules, and project creation access." />
     {error && <Feedback>{error}</Feedback>}
     <ValidatedForm className="settings-form" onSubmit={(event) => void save(event)}>
-      <label className="settings-field"><span>Workspace name</span><input name="name" value={name} maxLength={100} required disabled={!isAdmin || busy} onChange={(event) => setName(event.currentTarget.value)} /></label>
-      <section className="settings-metadata">
-        <h3>Workspace information</h3>
-        <dl>
-          <MetadataRow label="Your position" value={workspacePositionLabel({ role: workspace.current_user_role, qualification: workspace.current_user_qualification })} />
-          <MetadataRow label="Created" value={new Date(workspace.created_at).toLocaleDateString()} />
-        </dl>
-      </section>
-      {isAdmin && <div className="settings-actions"><button className="button button-primary" type="submit" disabled={busy || name.trim() === workspace.name}>{busy ? 'Saving…' : 'Save changes'}</button></div>}
+      <label className="settings-field">
+        <span>Workspace name</span>
+        <input name="name" value={draft.name} maxLength={100} required disabled={disabled} onChange={(event) => edit('name', event.currentTarget.value)} />
+      </label>
+      <div className="settings-two-columns">
+        <label className="settings-field">
+          <span>Time zone</span>
+          <input name="time_zone" list="workspace-time-zones" value={draft.time_zone} maxLength={64} required disabled={disabled} onChange={(event) => edit('time_zone', event.currentTarget.value)} />
+          <datalist id="workspace-time-zones">{timeZones.map((zone) => <option key={zone} value={zone} />)}</datalist>
+        </label>
+        <label className="settings-field">
+          <span>Daily work hours</span>
+          <input name="daily_work_hours" type="number" value={Number.isNaN(draft.daily_work_hours) ? '' : draft.daily_work_hours} min={0} max={24} step="any" required disabled={disabled} onChange={(event) => edit('daily_work_hours', event.currentTarget.valueAsNumber)} />
+        </label>
+      </div>
+      <fieldset className="settings-working-days" disabled={disabled}>
+        <legend>Working days</legend>
+        {workingDayLabels.map((label, index) => {
+          const day = index + 1
+          const checked = draft.working_days.includes(day)
+          return <label key={day}>
+            <input type="checkbox" checked={checked} onChange={() => edit('working_days', checked
+              ? draft.working_days.filter((value) => value !== day)
+              : [...draft.working_days, day].sort((a, b) => a - b))} />
+            {label}
+          </label>
+        })}
+      </fieldset>
+      <label className="settings-field">
+        <span>Project creation permissions</span>
+        <select name="project_creation_policy" value={draft.project_creation_policy} disabled={disabled} onChange={(event) => edit('project_creation_policy', event.currentTarget.value as ProjectCreationPolicy)}>
+          <option value="default">Existing access (default)</option>
+          <option value="admins_and_pms">Workspace Admins and Project Managers</option>
+          <option value="admins_only">Workspace Admins only</option>
+        </select>
+        {draft.project_creation_policy === 'default' && <small>Admins and Project Managers can create projects in the app. Workspace members can use the API by selecting an eligible project head.</small>}
+      </label>
+      <label className="settings-field">
+        <span>Workspace description</span>
+        <textarea name="description" value={draft.description ?? ''} maxLength={2000} rows={4} disabled={disabled} onChange={(event) => edit('description', event.currentTarget.value)} />
+      </label>
+      {isAdmin && <div className="settings-actions"><button className="button button-primary" type="submit" disabled={!canSave}>{busy ? 'Saving…' : 'Save changes'}</button></div>}
     </ValidatedForm>
+    <section className="settings-metadata workspace-settings-metadata">
+      <h3>Workspace information</h3>
+      <dl>
+        <MetadataRow label="Your position" value={workspacePositionLabel({ role: workspace.current_user_role, qualification: workspace.current_user_qualification })} />
+        <MetadataRow label="Created" value={new Date(workspace.created_at).toLocaleDateString()} />
+      </dl>
+    </section>
     {!isAdmin && <p className="settings-note">Workspace Admins can change Workspace settings.</p>}
-  </>
-}
-
-function WorkspaceMembers({ workspaceId }: { workspaceId?: number }) {
-  const [workspace, setWorkspace] = useState<ApiWorkspaceSettings | null>(null)
-  const [error, setError] = useState('')
-  useEffect(() => {
-    const token = localStorage.getItem('access_token')
-    if (!workspaceId || !token) { setError('Select a Workspace to view its members.'); return }
-    const controller = new AbortController()
-    getWorkspaceSettings(workspaceId, token, controller.signal).then(setWorkspace).catch((reason: unknown) => {
-      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Could not load Workspace members.')
-    })
-    return () => controller.abort()
-  }, [workspaceId])
-  if (error) return <SettingsMessage error={error} />
-  if (!workspace) return <p role="status">Loading Workspace members…</p>
-  return <>
-    <SettingsSectionHeading title="Members & Invitations" description="Review membership totals and use the existing Users module for management." />
-    <div className="settings-stat-grid"><Stat label="Total members" value={workspace.member_count} /><Stat label="Admins" value={workspace.admin_count} /><Stat label="Members" value={workspace.regular_member_count} />{workspace.pending_invitation_count !== null && <Stat label="Pending invitations" value={workspace.pending_invitation_count} />}</div>
-    <p className="settings-note">{workspace.current_user_role === 'Admin' ? 'Manage members and invitations from the existing Users page.' : 'Workspace membership details are visible to you. Only Admins can manage members and invitations.'}</p>
-    <div className="settings-actions"><Link className="button button-primary" to="/users">Manage Users</Link>{workspace.current_user_role === 'Admin' && <Link className="button button-outline" to="/users?tab=invitations">View Invitations</Link>}</div>
-  </>
-}
-
-function WorkspaceRoles() {
-  return <>
-    <SettingsSectionHeading title="Roles & Permissions" description="Workspace roles apply only to this Workspace. Project access remains separate." />
-    <div className="settings-role-card"><h3>Workspace Admin</h3><p>Manages Workspace information, settings, members, and invitations.</p></div>
-    <div className="settings-role-card"><h3>Project Manager, Employee and Tester</h3><p>Can access projects where they are explicitly assigned. Employee and Tester qualifications describe their position in this Workspace.</p></div>
-    <p className="settings-note">Project roles (PM, Employee, and Tester) belong to project memberships and are managed separately.</p>
-    <div className="settings-actions"><Link className="button button-outline" to="/users">Manage Workspace roles</Link></div>
   </>
 }
 
@@ -211,7 +249,8 @@ function PersonalInformation({ user, onUserUpdated }: { user: ApiUser; onUserUpd
   const notify = useNotify()
   const [firstName, setFirstName] = useState(user.first_name ?? '')
   const [lastName, setLastName] = useState(user.last_name ?? '')
-  const [aboutMe, setAboutMe] = useState(user.about_me ?? '')
+  const [storedAboutMe, setStoredAboutMe] = useState(() => getAboutMe(user.id))
+  const [aboutMe, setAboutMe] = useState(user.about_me ?? storedAboutMe)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [emailModalOpen, setEmailModalOpen] = useState(false)
@@ -229,12 +268,13 @@ function PersonalInformation({ user, onUserUpdated }: { user: ApiUser; onUserUpd
   const [photoPreviewError, setPhotoPreviewError] = useState('')
   const photoInputRef = useRef<HTMLInputElement>(null)
   const namesChanged = firstName.trim() !== (user.first_name ?? '') || lastName.trim() !== (user.last_name ?? '')
-  const aboutChanged = aboutMe.trim() !== (user.about_me ?? '')
+  const hasLocalAboutMe = user.about_me == null && Boolean(storedAboutMe)
+  const aboutChanged = aboutMe.trim() !== (user.about_me ?? '') || hasLocalAboutMe
   useEffect(() => {
     setFirstName(user.first_name ?? '')
     setLastName(user.last_name ?? '')
-    setAboutMe(user.about_me ?? '')
-  }, [user])
+    setAboutMe(user.about_me ?? storedAboutMe)
+  }, [user, storedAboutMe])
   useEffect(() => {
     const token = localStorage.getItem('access_token')
     if (!token) return
@@ -411,8 +451,11 @@ function PersonalInformation({ user, onUserUpdated }: { user: ApiUser; onUserUpd
         last_name: lastName.trim(),
         about_me: aboutMe.trim() || null,
       }, token)
+      if (hasLocalAboutMe) {
+        clearStoredAboutMe(user.id)
+        setStoredAboutMe('')
+      }
       onUserUpdated(updated)
-      setAboutMe(updated.about_me ?? '')
       notify({ variant: 'success', title: 'Personal information saved' })
     } catch (reason) {
       if (showApiFieldFeedback(form, reason)) return
@@ -451,7 +494,7 @@ function PersonalInformation({ user, onUserUpdated }: { user: ApiUser; onUserUpd
         <span>About Me</span>
         <textarea name="about_me" value={aboutMe} rows={4} maxLength={ABOUT_ME_MAX_LENGTH} disabled={busy} onChange={(event) => setAboutMe(event.currentTarget.value)} />
       </label>
-      <span className="settings-character-count">Saved to your account · {aboutMe.length} / {ABOUT_ME_MAX_LENGTH}</span>
+      <span className="settings-character-count">{hasLocalAboutMe ? 'Saved in this browser' : 'Saved to your account'} · {aboutMe.length} / {ABOUT_ME_MAX_LENGTH}</span>
       <div className="settings-actions"><button className="button button-primary" type="submit" disabled={busy || (!namesChanged && !aboutChanged)}>{busy ? 'Saving…' : 'Save changes'}</button></div>
     </ValidatedForm>
     {emailModalOpen && <div className="settings-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) void cancelEmailCode() }}><section className="settings-email-modal" role="dialog" aria-modal="true" aria-labelledby="email-change-title"><button className="settings-modal-close" type="button" aria-label="Close dialog" onClick={() => void cancelEmailCode()}>×</button><span className="eyebrow">Account security</span>
@@ -561,4 +604,3 @@ function SettingsMessage({ error }: { error: string }) { return <Feedback>{error
 function MetadataRow({ label, value }: { label: string; value: string }) {
   return <div><dt>{label}</dt><dd>{value}</dd></div>
 }
-function Stat({ label, value }: { label: string; value: number }) { return <div className="settings-stat"><strong>{value}</strong><span>{label}</span></div> }

@@ -127,7 +127,8 @@ export default function UsersPage({ workspaceName, workspaceId, currentUserId, o
       setWorkspaceRole(currentMembership.role)
       setStats(nextStats)
       if (currentMembership.role === 'Admin') {
-        setInvitations(await getWorkspaceInvitations(workspaceId, token, controller.signal))
+        const nextInvitations = await getWorkspaceInvitations(workspaceId, token, controller.signal)
+        if (!controller.signal.aborted) setInvitations(nextInvitations)
       }
       else setInvitations([])
     }).catch((requestError: unknown) => {
@@ -235,6 +236,7 @@ export default function UsersPage({ workspaceName, workspaceId, currentUserId, o
 
   const activityPercent = stats?.member_count ? Math.round(stats.recently_active_count / stats.member_count * 100) : 0
   const showInvitations = activeTab === 'invitations' && workspaceRole === 'Admin'
+  const pendingInvitationCount = invitations.filter(({ status }) => status === 'Pending').length
 
   return (
     <div className="users-page">
@@ -246,7 +248,11 @@ export default function UsersPage({ workspaceName, workspaceId, currentUserId, o
           <h3>Recently active users</h3>
           <div className="users-activity-unavailable"><strong>{stats ? `${stats.recently_active_count}/${stats.member_count}` : '— / —'}</strong><span>Signed in during the last 30 days</span></div>
           <div className="users-active-track" aria-label={`${activityPercent}% recently active`}><span style={{ width: `${activityPercent}%` }} /></div>
-          <div className="users-role-counts"><span>Workspace Admins <strong>{stats?.role_counts.Admin ?? '—'}</strong></span><span>Workspace Members <strong>{(stats ? stats.member_count - (stats.role_counts.Admin ?? 0) : undefined) ?? '—'}</strong></span></div>
+          <div className="users-role-counts">
+            {workspaceRoles.map((role) => <span key={role}>
+              {workspacePositionLabel({ role })} <strong>{stats ? (stats.role_counts[role] ?? 0) : '—'}</strong>
+            </span>)}
+          </div>
         </section>
         <section className="panel users-insight-card users-activity-card">
           <div className="users-insight-heading"><h2>Time Spent</h2><button type="button" className="users-details-link" onClick={() => setDetailsType('time')}>View Details <span aria-hidden="true">→</span></button></div>
@@ -257,7 +263,12 @@ export default function UsersPage({ workspaceName, workspaceId, currentUserId, o
 
       <section className="panel users-table-panel" aria-label={`Members of ${workspaceName}`}>
         <div className="users-management-heading"><h2>Manage Users</h2></div>
-        <div className="users-tabs" role="group" aria-label="Workspace users and invitations"><button type="button" aria-pressed={!showInvitations} className={!showInvitations ? 'is-active' : ''} onClick={() => setActiveTab('members')}>Members</button>{workspaceRole === 'Admin' && <button type="button" aria-pressed={showInvitations} className={showInvitations ? 'is-active' : ''} onClick={() => setActiveTab('invitations')}>Pending Invitations</button>}</div>
+        <div className="users-tabs" role="group" aria-label="Workspace users and invitations">
+          <button type="button" aria-pressed={!showInvitations} className={!showInvitations ? 'is-active' : ''} onClick={() => setActiveTab('members')}>Members</button>
+          {workspaceRole === 'Admin' && <button type="button" aria-pressed={showInvitations} className={showInvitations ? 'is-active' : ''} onClick={() => setActiveTab('invitations')}>
+            Pending Invitations{!loading && !error && ` (${pendingInvitationCount})`}
+          </button>}
+        </div>
         {actionError && !selectedMember && <Feedback>{actionError}</Feedback>}
         {!showInvitations ? <>
           <div className="users-toolbar">

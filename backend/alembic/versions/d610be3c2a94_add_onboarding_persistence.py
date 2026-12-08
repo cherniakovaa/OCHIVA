@@ -22,13 +22,25 @@ def upgrade() -> None:
     op.add_column("workspaces", sa.Column("team_type", sa.String(length=40), nullable=True))
     op.add_column("workspaces", sa.Column("team_size", sa.String(length=20), nullable=True))
     op.add_column("workspaces", sa.Column("workspace_type", sa.String(length=40), nullable=True))
-    op.add_column("workspaces", sa.Column("description", sa.String(length=300), nullable=True))
+    offline = op.get_context().as_sql
+    if offline or not any(column["name"] == "description" for column in sa.inspect(op.get_bind()).get_columns("workspaces")):
+        op.add_column("workspaces", sa.Column("description", sa.String(length=300)), if_not_exists=offline)
 
     # Completion cannot be inferred for accounts created before tracking existed.
 
 
 def downgrade() -> None:
-    op.drop_column("workspaces", "description")
+    if op.get_context().as_sql:
+        op.execute("""
+            DO $$ BEGIN
+                IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'workspaces'::regclass
+                               AND attname = 'time_zone' AND NOT attisdropped) THEN
+                    ALTER TABLE workspaces DROP COLUMN description;
+                END IF;
+            END $$
+        """)
+    elif not any(column["name"] == "time_zone" for column in sa.inspect(op.get_bind()).get_columns("workspaces")):
+        op.drop_column("workspaces", "description")
     op.drop_column("workspaces", "workspace_type")
     op.drop_column("workspaces", "team_size")
     op.drop_column("workspaces", "team_type")

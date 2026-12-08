@@ -12,8 +12,10 @@ export function getAboutMe(userId: number) {
   }
 }
 
-export function saveAboutMe(userId: number, description: string) {
-  const value = description.trim()
-  if (value) localStorage.setItem(storageKey(userId), value)
-  else localStorage.removeItem(storageKey(userId))
+export function clearStoredAboutMe(userId: number) {
+  try {
+    localStorage.removeItem(storageKey(userId))
+  } catch {
+    // The account update succeeded even if browser storage is unavailable.
+  }
 }

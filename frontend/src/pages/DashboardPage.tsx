@@ -7,7 +7,7 @@ import ochivaLogo from '../assets/ochiva-logo.png'
 import {
   ApiError, createWorkspace, getCurrentUser, getMyWorkspaces, getWorkspaceMembers,
   getWorkspaceSettings, getWorkspaceStats, workspacePositionLabel,
-  type ApiUser, type ApiWorkspaceMember, type ApiWorkspaceSettings, type ApiWorkspaceStats, type WorkspacePosition,
+  type ApiUser, type ApiWorkspace, type ApiWorkspaceMember, type ApiWorkspaceSettings, type ApiWorkspaceStats, type WorkspacePosition,
 } from '../api/users'
 import UsersPage from './UsersPage'
 import SettingsPage from './SettingsPage'
@@ -28,7 +28,7 @@ import TestingHub, { type TestingContext } from '../features/testing/TestingHub'
 import WorkTimer from '../features/time-tracking/WorkTimer'
 
 type View = 'dashboard' | 'my-work' | 'pm-work' | 'testing-hub' | 'projects' | 'users' | 'reports' | 'settings' | 'notifications' | 'chat' | 'calendar'
-type Workspace = { id: number; name: string }
+type Workspace = Pick<ApiWorkspace, 'id' | 'name'> & Partial<Pick<ApiWorkspace, 'project_creation_policy'>>
 type WorkspaceState = {
   workspaceName?: string
   workspaceId?: number
@@ -94,7 +94,7 @@ export default function DashboardPage() {
   const locationState = location.state as WorkspaceState | null
   const onboardingWorkspace = locationState?.workspaceName?.trim() ?? ''
   const [workspaces, setWorkspaces] = useState<Workspace[]>(() => getInitialWorkspace(onboardingWorkspace))
-  const [workspaceName, setWorkspaceName] = useState(() => {
+  const [initialWorkspaceName] = useState(() => {
     if (onboardingWorkspace) return onboardingWorkspace
     const savedActive = localStorage.getItem('ochiva_active_workspace')
     return savedActive || getInitialWorkspace('').at(0)?.name || 'OCHIVA Studio'
@@ -112,6 +112,8 @@ export default function DashboardPage() {
   const [authLoading, setAuthLoading] = useState(true)
   const [authError, setAuthError] = useState('')
   const [projectWorkspaceId, setProjectWorkspaceId] = useState<number | null>(null)
+  const activeWorkspace = workspaces.find((workspace) => workspace.id === projectWorkspaceId)
+  const workspaceName = activeWorkspace?.name ?? ''
   const position = workspacePositions[projectWorkspaceId ?? 0]
   const canManageWorkspace = position?.role === 'Admin'
   const usesPersonalOverview = position?.role === 'Employee' || position?.role === 'Tester'
@@ -150,19 +152,19 @@ export default function DashboardPage() {
         const memberships = await getMyWorkspaces(authToken, controller.signal)
         if (controller.signal.aborted) return
         setCurrentUser(user)
-        const actualWorkspaces = memberships.map(({ workspace }) => ({ id: workspace.id, name: workspace.name }))
+        const actualWorkspaces = memberships.map(({ workspace: { id, name, project_creation_policy } }) => (
+          { id, name, project_creation_policy }
+        ))
         setWorkspacePositions(Object.fromEntries(memberships.map(({ workspace, role, qualification }) => [workspace.id, { role, qualification }])))
         setWorkspaces(actualWorkspaces)
         if (actualWorkspaces.length) {
           const selected = actualWorkspaces.find((workspace) => workspace.id === locationState?.workspaceId)
             ?? actualWorkspaces.find((workspace) => workspace.name === onboardingWorkspace)
             ?? actualWorkspaces.find((workspace) => workspace.id === Number(localStorage.getItem(`ochiva_active_workspace_id_${user.id}`)))
-            ?? actualWorkspaces.find((workspace) => workspace.name === workspaceName)
+            ?? actualWorkspaces.find((workspace) => workspace.name === initialWorkspaceName)
             ?? actualWorkspaces[0]
-          setWorkspaceName(selected.name)
           setProjectWorkspaceId(selected.id)
         } else {
-          setWorkspaceName('')
           setProjectWorkspaceId(null)
         }
       } catch (requestError) {
@@ -244,15 +246,14 @@ export default function DashboardPage() {
     try {
       setWorkspaceCreationError('')
       const membership = await createWorkspace(name, token)
-      const workspace = { id: membership.workspace.id, name: membership.workspace.name }
-      setWorkspaces((current) => [...current, workspace])
-      setWorkspacePositions((current) => ({ ...current, [workspace.id]: membership }))
-      setWorkspaceName(workspace.name)
-      setProjectWorkspaceId(workspace.id)
+      const { id, name: workspaceName, project_creation_policy } = membership.workspace
+      setWorkspaces((current) => [...current, { id, name: workspaceName, project_creation_policy }])
+      setWorkspacePositions((current) => ({ ...current, [id]: membership }))
+      setProjectWorkspaceId(id)
       setNewWorkspaceName('')
       setCreatingWorkspace(false)
       setWorkspaceMenuOpen(false)
-      notify({ variant: 'success', title: 'Workspace created', message: workspace.name })
+      notify({ variant: 'success', title: 'Workspace created', message: workspaceName })
     } catch (requestError) {
       if (showApiFieldFeedback(form, requestError)) return
       setWorkspaceCreationError(requestError instanceof Error ? requestError.message : 'Could not create workspace.')
@@ -266,7 +267,6 @@ export default function DashboardPage() {
     setCurrentUser(null)
     setWorkspacePositions({})
     setWorkspaces([])
-    setWorkspaceName('')
     setProjectWorkspaceId(null)
     setStatisticsProjects([])
     setProfileMenuOpen(false)
@@ -278,10 +278,8 @@ export default function DashboardPage() {
   }
 
   function updateWorkspace(workspace: ApiWorkspaceSettings) {
-    setWorkspaces((current) => current.map((item) => item.id === workspace.id ? { id: workspace.id, name: workspace.name } : item))
-    if (projectWorkspaceId === workspace.id) {
-      setWorkspaceName(workspace.name)
-    }
+    const { id, name, project_creation_policy } = workspace
+    setWorkspaces((current) => current.map((item) => item.id === id ? { id, name, project_creation_policy } : item))
   }
 
   useEffect(() => {
@@ -320,7 +318,9 @@ export default function DashboardPage() {
             aria-expanded={workspaceMenuOpen}
             onClick={() => setWorkspaceMenuOpen((open) => !open)}
           >
-            <span className="workspace-picker-name">{workspaceName}</span>
+            <span className="workspace-picker-label">
+              <span className="workspace-picker-name">{workspaceName}</span>
+            </span>
             <Icon name="chevrons" />
           </button>
           {workspaceMenuOpen && (
@@ -334,12 +334,10 @@ export default function DashboardPage() {
                     if (workspace.id !== projectWorkspaceId) {
                       notify({ variant: 'info', title: 'Workspace switched', message: workspace.name })
                     }
-                    setWorkspaceName(workspace.name)
                     setProjectWorkspaceId(workspace.id)
                     setWorkspaceMenuOpen(false)
                   }}
                 >
-                  <span className="workspace-menu-avatar">{workspace.name.charAt(0).toUpperCase()}</span>
                   {workspace.name}
                   {workspace.id === projectWorkspaceId && <Icon name="check" />}
                 </button>
@@ -447,7 +445,7 @@ export default function DashboardPage() {
                 userId={currentUser.id} projects={selectedTestingAccess.context.projects} />
               : <section className="panel project-empty-state"><h1>Testing Hub</h1><p role="status">{selectedTestingAccess?.error ?? (selectedTestingAccess ? 'Tester access is required in this workspace.' : 'Loading Testing Hub…')}</p></section>
           ) : activeView === 'projects' ? (
-            projectWorkspaceId ? <ProjectsBackendView key={`${projectWorkspaceId}:${location.pathname}`} workspaceId={projectWorkspaceId} workspaceName={workspaceName} workspaceRole={position?.role} /> : (
+            projectWorkspaceId ? <ProjectsBackendView key={`${projectWorkspaceId}:${location.pathname}`} workspaceId={projectWorkspaceId} workspaceName={workspaceName} workspaceRole={position?.role} projectCreationPolicy={activeWorkspace?.project_creation_policy} /> : (
               <section className="panel project-empty-state"><h1>Workspace unavailable</h1><p>Sign in and select a workspace to load its projects.</p></section>
             )
           ) : activeView === 'users' && canSeeUsers ? (
@@ -462,7 +460,6 @@ export default function DashboardPage() {
             <SettingsPage
               canManageWorkspace={canManageWorkspace}
               personalView={usesPersonalOverview}
-              workspaceName={workspaceName}
               workspaceId={projectWorkspaceId ?? undefined}
               currentUser={currentUser}
               onUserUpdated={updateCurrentUser}

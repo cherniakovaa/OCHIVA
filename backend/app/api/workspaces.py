@@ -45,6 +45,16 @@ def _membership_or_404(db: Session, workspace_id: int, user_id: int) -> Workspac
     return membership
 
 
+def _lock_workspace_for_admin(db: Session, workspace_id: int, user_id: int) -> tuple[Workspace, WorkspaceMember]:
+    workspace = db.scalar(select(Workspace).where(Workspace.id == workspace_id).with_for_update())
+    if workspace is None:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    membership = _membership_or_404(db, workspace_id, user_id)
+    if membership.role != "Admin":
+        raise HTTPException(status_code=403, detail="Workspace Admin role required")
+    return workspace, membership
+
+
 def _workspace_settings(db: Session, workspace: Workspace, membership: WorkspaceMember):
     member_count = db.scalar(select(func.count()).select_from(WorkspaceMember).where(
         WorkspaceMember.workspace_id == workspace.id
@@ -62,6 +72,11 @@ def _workspace_settings(db: Session, workspace: Workspace, membership: Workspace
     return {
         "id": workspace.id,
         "name": workspace.name,
+        "description": workspace.description,
+        "time_zone": workspace.time_zone,
+        "working_days": workspace.working_days,
+        "daily_work_hours": workspace.daily_work_hours,
+        "project_creation_policy": workspace.project_creation_policy,
         "created_by": workspace.created_by,
         "created_at": workspace.created_at,
         "updated_at": workspace.updated_at,
@@ -94,16 +109,15 @@ def update_workspace_settings(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    membership = _membership_or_404(db, workspace_id, current_user.id)
-    if membership.role != "Admin":
-        raise HTTPException(status_code=403, detail="Workspace Admin role required")
-    workspace = db.get(Workspace, workspace_id)
-    if workspace is None:
-        raise HTTPException(status_code=404, detail="Workspace not found")
-    workspace.name = payload.name
+    workspace, membership = _lock_workspace_for_admin(db, workspace_id, current_user.id)
+    changes = payload.model_dump(exclude_unset=True, mode="json")
+    for field, value in changes.items():
+        setattr(workspace, field, value)
     db.commit()
     db.refresh(workspace)
     return _workspace_settings(db, workspace, membership)
+
+
 
 
 @router.get("/{workspace_id}/members", response_model=list[WorkspaceMemberResponse])

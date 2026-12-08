@@ -17,16 +17,22 @@ export interface ApiUser {
   onboarding_required: boolean
 }
 
-export interface ApiWorkspace {
-  id: number
+export type ProjectCreationPolicy = 'default' | 'admins_only' | 'admins_and_pms'
+
+export interface WorkspaceSettingsFields {
   name: string
+  description: string | null
+  time_zone: string
+  working_days: number[]
+  daily_work_hours: number
+  project_creation_policy: ProjectCreationPolicy
+}
+
+export interface ApiWorkspace extends Pick<WorkspaceSettingsFields, 'name' | 'project_creation_policy'> {
+  id: number
   created_by: number
   created_at: string
   updated_at: string
-  team_type?: string | null
-  team_size?: string | null
-  workspace_type?: string | null
-  description?: string | null
 }
 
 export interface ApiOnboardingWorkspace {
@@ -111,7 +117,7 @@ export interface ApiWorkspaceStats {
   role_counts: Record<string, number>
 }
 
-export interface ApiWorkspaceSettings extends ApiWorkspace {
+export interface ApiWorkspaceSettings extends ApiWorkspace, WorkspaceSettingsFields {
   current_user_role: WorkspaceRole
   current_user_qualification?: string | null
   member_count: number
@@ -270,9 +276,9 @@ export function getWorkspaceSettings(workspaceId: number, token: string, signal?
   return request<ApiWorkspaceSettings>(`/api/workspaces/${workspaceId}`, token, { signal })
 }
 
-export function updateWorkspaceSettings(workspaceId: number, name: string, token: string) {
+export function updateWorkspaceSettings(workspaceId: number, changes: Partial<WorkspaceSettingsFields>, token: string) {
   return request<ApiWorkspaceSettings>(`/api/workspaces/${workspaceId}`, token, {
-    method: 'PATCH', body: JSON.stringify({ name }),
+    method: 'PATCH', body: JSON.stringify(changes),
   })
 }
 
