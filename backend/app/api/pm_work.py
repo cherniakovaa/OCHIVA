@@ -45,17 +45,23 @@ def get_project_managers(
     workspace_id: int,
     selected_user_id: int | None = None,
 ) -> list[tuple[WorkspaceMember, User]]:
+    manages_project_in_workspace = (
+        select(ProjectMember.id)
+        .join(Project, Project.id == ProjectMember.project_id)
+        .where(
+            ProjectMember.user_id == WorkspaceMember.user_id,
+            Project.workspace_id == WorkspaceMember.workspace_id,
+            or_(ProjectMember.role == "PM", ProjectMember.is_project_head.is_(True)),
+        )
+        .exists()
+    )
     statement = (
         select(WorkspaceMember, User)
         .join(User, User.id == WorkspaceMember.user_id)
-        .join(ProjectMember, ProjectMember.user_id == WorkspaceMember.user_id)
-        .join(Project, Project.id == ProjectMember.project_id)
         .where(
             WorkspaceMember.workspace_id == workspace_id,
-            Project.workspace_id == workspace_id,
-            or_(ProjectMember.role == "PM", ProjectMember.is_project_head.is_(True)),
+            manages_project_in_workspace,
         )
-        .distinct()
         .order_by(User.first_name, User.last_name, User.username)
     )
     if selected_user_id is not None:

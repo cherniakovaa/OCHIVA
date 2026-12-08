@@ -2,10 +2,11 @@ import unittest
 from datetime import date
 
 from fastapi import HTTPException
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from app.api import personal_tasks, pm_work, tasks
+from app.core.jwt import create_access_token
 from app.db.base import Base
 from app.models.personal_task import PersonalTask
 from app.models.project import Project
@@ -16,6 +17,33 @@ from app.models.workspace import Workspace
 from app.models.workspace_member import WorkspaceMember
 from app.schemas.personal_task import PersonalTaskStatusUpdate, PersonalTaskUpdate
 from app.schemas.task import TaskUpdate
+
+
+def test_admin_pm_work_lists_each_project_manager_once(client, registered_user, db_session):
+    admin = registered_user["user"]
+    workspace_id = db_session.scalar(select(Workspace.id).where(Workspace.created_by == admin.id))
+    manager = User(
+        username="multi_project_manager",
+        email="multi-project-manager@example.test",
+        password_hash="fixture",
+        onboarding_purposes=["Manage projects"],
+    )
+    projects = [Project(name=name, workspace_id=workspace_id, created_by=admin.id) for name in ("First", "Second")]
+    db_session.add_all([manager, *projects])
+    db_session.flush()
+    db_session.add(WorkspaceMember(workspace_id=workspace_id, user_id=manager.id, role="PM"))
+    db_session.add_all(ProjectMember(project_id=project.id, user_id=manager.id, role="PM") for project in projects)
+    db_session.commit()
+
+    response = client.get(
+        f"/api/workspaces/{workspace_id}/pm-work",
+        headers={"Authorization": f"Bearer {create_access_token(admin.id)}"},
+    )
+
+    assert response.status_code == 200
+    managers = response.json()["project_managers"]
+    assert [entry["user_id"] for entry in managers] == [manager.id]
+    assert [project["name"] for project in managers[0]["projects"]] == ["First", "Second"]
 
 
 class MyWorkApiTests(unittest.TestCase):
