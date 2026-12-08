@@ -7,8 +7,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.personal_tasks import get_owned_personal_task, require_workspace_member, validate_project_access
+from app.api.tasks import get_authorized_task
 from app.models.project import Project
-from app.models.task import Task
 from app.models.time_tracking import TimeEntry, TimeEntryRevision, WorkSession, utc_now
 from app.models.user import User
 from app.schemas.time_tracking import (
@@ -73,9 +73,7 @@ def resolve_context(db: Session, user_id: int, context: TrackingContext) -> dict
         if not personal_task_id:
             kind = "project"
     if task_id:
-        task = db.scalar(select(Task).where(Task.id == task_id, Task.project_id == project_id))
-        if task is None:
-            raise HTTPException(404, "Task not found.")
+        task = get_authorized_task(project_id, task_id, db.get(User, user_id), db)
         label = task.title
         kind = "project_task"
     return {**context.model_dump(), "project_id": project_id, "context_label": label, "context_kind": kind}

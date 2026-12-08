@@ -10,9 +10,11 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.add_column("tasks", sa.Column("tester_id", sa.Integer(), nullable=True))
+    # Local task visibility builds may already have added the tester column and index.
+    op.add_column("tasks", sa.Column("tester_id", sa.Integer(), nullable=True), if_not_exists=True)
+    op.drop_constraint("fk_tasks_tester_id_users", "tasks", type_="foreignkey", if_exists=True)
     op.create_foreign_key("fk_tasks_tester_id", "tasks", "users", ["tester_id"], ["id"], ondelete="SET NULL")
-    op.create_index("ix_tasks_tester_id", "tasks", ["tester_id"])
+    op.create_index("ix_tasks_tester_id", "tasks", ["tester_id"], if_not_exists=True)
 
 
 def downgrade() -> None:

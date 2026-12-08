@@ -67,7 +67,7 @@ class CalendarTests(unittest.TestCase):
 
     def test_pm_and_project_head_get_project_deadlines_and_assigned_tasks(self):
         events = self.events_for(self.pm)
-        self.assertEqual(set(events), {"project-1", "project-2", "task-1"})
+        self.assertEqual(set(events), {"project-1", "project-2", "task-1", "task-2"})
         self.assertTrue(events["project-2"].can_open_project)
 
     def test_employee_and_tester_only_get_their_assigned_tasks(self):

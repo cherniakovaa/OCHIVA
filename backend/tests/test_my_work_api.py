@@ -10,7 +10,7 @@ from app.db.base import Base
 from app.models.personal_task import PersonalTask
 from app.models.project import Project
 from app.models.project_member import ProjectMember
-from app.models.task import Task
+from app.models.task import Task, TaskComment
 from app.models.user import User
 from app.models.workspace import Workspace
 from app.models.workspace_member import WorkspaceMember
@@ -43,7 +43,7 @@ class MyWorkApiTests(unittest.TestCase):
         self.db.close()
         self.engine.dispose()
 
-    def test_pm_work_separates_personal_managed_and_assigned_tasks(self):
+    def test_pm_work_contains_only_personal_work_tasks(self):
         project = Project(id=1, workspace_id=1, name="Website", created_by=self.admin.id)
         self.db.add(project)
         self.db.add(ProjectMember(project_id=project.id, user_id=self.pm.id, role="PM"))
@@ -89,17 +89,11 @@ class MyWorkApiTests(unittest.TestCase):
         self.assertEqual(manager.username, "pm")
         self.assertEqual([project.id for project in manager.projects], [1])
         self.assertEqual([task.title for task in manager.personal_tasks], ["Call client"])
-        self.assertEqual(
-            {task.title for task in manager.managed_project_tasks},
-            {"Managed task", "Assigned task", "Completed assigned task"},
-        )
-        self.assertEqual(
-            {task.title for task in manager.assigned_to_pm},
-            {"Assigned task", "Completed assigned task", "Assigned outside managed project"},
-        )
-        self.assertEqual(manager.active_task_count, 4)
-        self.assertEqual(manager.completed_task_count, 1)
-        self.assertEqual(manager.overdue_task_count, 1)
+        self.assertEqual(manager.managed_project_tasks, [])
+        self.assertEqual(manager.assigned_to_pm, [])
+        self.assertEqual(manager.active_task_count, 1)
+        self.assertEqual(manager.completed_task_count, 0)
+        self.assertEqual(manager.overdue_task_count, 0)
 
     def test_pm_work_manager_selection_uses_project_roles(self):
         membership = self.db.query(WorkspaceMember).filter_by(workspace_id=1, user_id=self.pm.id).one()
@@ -162,7 +156,7 @@ class MyWorkApiTests(unittest.TestCase):
 
         result = personal_tasks.get_my_work(1, current_user=self.pm, db=self.db)
 
-        self.assertEqual([task.title for task in result.project_tasks], ["My assigned task"])
+        self.assertEqual(result.project_tasks, [])
         self.assertEqual([task.title for task in result.personal_tasks], ["My personal task"])
         with self.assertRaises(HTTPException) as raised:
             personal_tasks.get_my_work(2, current_user=self.pm, db=self.db)
@@ -197,6 +191,7 @@ class MyWorkApiTests(unittest.TestCase):
     def test_project_task_status_updates_require_project_membership(self):
         project = Project(id=1, workspace_id=1, name="Project", created_by=self.admin.id)
         task = Task(project_id=project.id, title="Assigned task", created_by=self.admin.id)
+        task.set_assignees([self.pm.id])
         self.db.add_all([
             project,
             ProjectMember(project_id=project.id, user_id=self.pm.id, role="Employee"),
@@ -224,6 +219,61 @@ class MyWorkApiTests(unittest.TestCase):
         self.assertEqual(raised.exception.status_code, 404)
         self.db.refresh(task)
         self.assertEqual(task.status, "In Progress")
+
+    def test_pm_private_personal_tasks_are_not_exposed_in_admin_pm_work(self):
+        project = Project(id=1, workspace_id=1, name="Project", created_by=self.admin.id)
+        self.db.add_all([
+            project,
+            ProjectMember(project_id=project.id, user_id=self.pm.id, role="PM"),
+            PersonalTask(workspace_id=1, owner_id=self.pm.id, title="Private", visibility="private"),
+            PersonalTask(workspace_id=1, owner_id=self.pm.id, title="Work", visibility="work"),
+        ])
+        self.db.commit()
+
+        response = pm_work.read_pm_work(1, current_user=self.admin, db=self.db)
+        self.assertEqual([task.title for task in response.project_managers[0].personal_tasks], ["Work"])
+
+    def test_restricted_task_requires_assignment_or_explicit_access(self):
+        project = Project(id=1, workspace_id=1, name="Project", created_by=self.admin.id)
+        task = Task(project_id=1, title="Restricted", created_by=self.admin.id, visibility="restricted")
+        self.db.add_all([
+            project,
+            ProjectMember(project_id=1, user_id=self.admin.id, role="Employee", is_project_head=True),
+            ProjectMember(project_id=1, user_id=self.pm.id, role="PM"),
+            ProjectMember(project_id=1, user_id=self.other.id, role="Employee"),
+            task,
+        ])
+        self.db.commit()
+        self.assertEqual(tasks.list_tasks(1, self.admin, self.db), [task])
+        with self.assertRaises(HTTPException) as denied:
+            tasks.get_authorized_task(1, task.id, self.other, self.db)
+        self.assertEqual(denied.exception.status_code, 404)
+
+        task.set_assignees([self.other.id])
+        self.db.commit()
+        self.assertEqual(tasks.get_authorized_task(1, task.id, self.other, self.db).id, task.id)
+
+    def test_tester_returning_task_requires_and_persists_reason(self):
+        tester = User(id=4, username="tester", email="tester@example.test", password_hash="fixture")
+        self.db.add(tester)
+        project = Project(id=1, workspace_id=1, name="Project", created_by=self.admin.id)
+        task = Task(project_id=1, title="Test me", created_by=self.admin.id, status="In Testing", tester_id=tester.id)
+        task.set_assignees([self.pm.id])
+        self.db.add_all([
+            project,
+            ProjectMember(project_id=1, user_id=self.admin.id, role="Employee", is_project_head=True),
+            ProjectMember(project_id=1, user_id=self.pm.id, role="Employee"),
+            ProjectMember(project_id=1, user_id=tester.id, role="Tester"),
+            WorkspaceMember(workspace_id=1, user_id=tester.id, role="Tester"),
+            task,
+        ])
+        self.db.commit()
+        with self.assertRaises(HTTPException) as missing:
+            tasks.update_task(1, task.id, TaskUpdate(status="Needs Fixes"), tester, self.db)
+        self.assertEqual(missing.exception.status_code, 422)
+        tasks.update_task(1, task.id, TaskUpdate(status="Needs Fixes", reason="Fix the failing case"), tester, self.db)
+        comment = self.db.query(TaskComment).one()
+        self.assertEqual(comment.body, "Fix the failing case")
 
     def test_pm_work_is_admin_only_and_workspace_scoped(self):
         with self.assertRaises(HTTPException) as non_admin:

@@ -6,7 +6,7 @@ import './ProjectTaskBoard.css'
 export const taskStatuses = ['New', 'In Progress', 'In Testing', 'Needs Fixes', 'Done'] as const
 export const taskPriorities = ['Low', 'Medium', 'High'] as const
 
-export type TaskVisibility = 'project' | 'restricted' | 'private' | 'shared' | 'workspace'
+export type TaskVisibility = 'project' | 'restricted' | 'work' | 'private' | 'shared' | 'workspace'
 
 export type ProjectTask = {
   id: number
@@ -145,7 +145,13 @@ export default function ProjectTaskBoard({ tasks, assignees, onOpenTask, onAddTa
                           }}
                           onDragEnd={() => setDraggedTask(null)}>
                           <span className="task-board-card-heading">
-                            <strong>{task.title}</strong>
+                            <strong>{task.title}{task.source_kind === 'personal' && task.visibility === 'private' && (
+                              <span className="task-board-private-lock" role="img" aria-label="Private task" title="Private task">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                  <rect x="5" y="10" width="14" height="10" rx="2" /><path d="M8 10V7.5a4 4 0 0 1 8 0V10M12 14v2" />
+                                </svg>
+                              </span>
+                            )}</strong>
                             <TaskPriorityBadge priority={task.priority} />
                           </span>
                           {task.source_label && <span className={`task-board-source task-board-source-${task.source_kind}`}>
@@ -196,7 +202,7 @@ export default function ProjectTaskBoard({ tasks, assignees, onOpenTask, onAddTa
                   })}
                 </ul>
               )}
-              {onAddTask && !readOnly && status !== 'Needs Fixes' && (
+              {onAddTask && !readOnly && (
                 <button type="button" className="button button-outline button-small task-board-add" aria-label={`Add task in ${status}`} aria-haspopup="dialog" onClick={() => onAddTask(status)}>
                   <span aria-hidden="true">+</span> Add task
                 </button>

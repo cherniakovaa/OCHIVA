@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.models.attachment_cleanup_job import AttachmentCleanupJob
 from app.api.dependencies import get_current_user
 from app.api.projects import can_manage_project
-from app.api.tasks import get_authorized_project
+from app.api.tasks import get_authorized_project, get_authorized_task
 from app.core.attachment_deletion import commit_protected_deletion
 from app.core.attachment_storage import (
     MAX_ATTACHMENT_BYTES,
@@ -19,7 +19,6 @@ from app.core.attachment_storage import (
 )
 from app.core.config import settings
 from app.db.session import get_db
-from app.models.task import Task
 from app.models.task_attachment import TaskAttachment
 from app.models.user import User
 from app.schemas.task_attachment import TaskAttachmentResponse
@@ -29,27 +28,6 @@ router = APIRouter(
     prefix="/api/projects/{project_id}/tasks/{task_id}/attachments",
     tags=["task-attachments"],
 )
-
-
-def get_authorized_task(
-    project_id: int,
-    task_id: int,
-    user: User,
-    db: Session,
-) -> Task:
-    get_authorized_project(project_id, user, db)
-
-    task = db.scalar(
-        select(Task).where(
-            Task.id == task_id,
-            Task.project_id == project_id,
-        )
-    )
-
-    if task is None:
-        raise HTTPException(status_code=404, detail="Task not found")
-
-    return task
 
 
 @router.get("", response_model=list[TaskAttachmentResponse])

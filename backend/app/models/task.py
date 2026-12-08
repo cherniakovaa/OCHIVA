@@ -16,12 +16,16 @@ class Task(Base):
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(20), default="New", server_default="New", nullable=False)
     priority: Mapped[str] = mapped_column(String(20), default="Medium", server_default="Medium", nullable=False)
+    visibility: Mapped[str] = mapped_column(String(20), default="project", server_default="project", nullable=False)
     due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     tester_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
     assignments: Mapped[list["TaskAssignment"]] = relationship(
+        cascade="all, delete-orphan", passive_deletes=True, lazy="selectin"
+    )
+    access_grants: Mapped[list["TaskAccess"]] = relationship(
         cascade="all, delete-orphan", passive_deletes=True, lazy="selectin"
     )
 
@@ -40,6 +44,24 @@ class Task(Base):
             for user_id in user_ids
         ]
 
+    @property
+    def access_user_ids(self) -> list[int]:
+        return sorted(grant.user_id for grant in self.access_grants)
+
+    @property
+    def viewer_ids(self) -> list[int]:
+        return self.access_user_ids
+
+    def set_access_user_ids(self, user_ids: list[int]) -> None:
+        existing = {grant.user_id: grant for grant in self.access_grants}
+        self.access_grants = [
+            existing[user_id] if user_id in existing else TaskAccess(user_id=user_id, project_id=self.project_id)
+            for user_id in sorted(set(user_ids))
+        ]
+
+    def set_viewer_ids(self, user_ids: list[int]) -> None:
+        self.set_access_user_ids(user_ids)
+
 
 class TaskAssignment(Base):
     __tablename__ = "task_assignees"
@@ -54,3 +76,28 @@ class TaskAssignment(Base):
     task_id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(primary_key=True)
     project_id: Mapped[int] = mapped_column(nullable=False)
+
+
+class TaskAccess(Base):
+    __tablename__ = "task_access"
+    __table_args__ = (
+        ForeignKeyConstraint(["task_id", "project_id"], ["tasks.id", "tasks.project_id"], ondelete="CASCADE"),
+        ForeignKeyConstraint(
+            ["project_id", "user_id"], ["project_members.project_id", "project_members.user_id"], ondelete="CASCADE"
+        ),
+        Index("ix_task_access_project_user", "project_id", "user_id"),
+    )
+
+    task_id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(nullable=False)
+
+
+class TaskComment(Base):
+    __tablename__ = "task_comments"
+
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)

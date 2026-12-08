@@ -373,6 +373,7 @@ class TaskPermissionTests(unittest.TestCase):
     def setUp(self):
         self.user = User(id=4, username="member", email="member@example.test")
         self.db = MagicMock()
+        self.enterContext(patch.object(tasks, "can_manage_task", return_value=True))
 
     def test_non_project_assignee_is_rejected(self):
         self.db.scalar.return_value = None
@@ -433,10 +434,12 @@ class TaskPermissionTests(unittest.TestCase):
                     tasks.create_task(1, TaskCreate(title=role), users[role], db)
                 self.assertEqual(raised.exception.status_code, code)
             self.assertEqual(len(tasks.list_tasks(1, users["employee"], db)), 2)
+            task = tasks.create_task(1, TaskCreate(title="New task for fixes", status="Needs Fixes"), users["owner"], db)
+            self.assertEqual(task.status, "Needs Fixes")
 
     def test_update_task_is_scoped_to_project_and_revalidates_assignee(self):
         task = Task(id=5, project_id=15, title="Old", status="New", priority="Medium", created_by=4)
-        self.db.scalar.side_effect = [task, None]
+        self.db.scalar.return_value = task
         with patch.object(tasks, "get_authorized_project") as access, patch.object(
             tasks, "validate_assignee"
         ) as assignee_check:
@@ -458,7 +461,7 @@ class TaskPermissionTests(unittest.TestCase):
     def test_update_task_replaces_assignees_without_duplicates(self):
         task = Task(id=5, project_id=15, title="Review", status="New", priority="Medium", created_by=4)
         task.set_assignees([6])
-        self.db.scalar.side_effect = [task, None] * 3
+        self.db.scalar.return_value = task
         with patch.object(tasks, "get_authorized_project"), patch.object(tasks, "validate_assignee") as check:
             updated = tasks.update_task(15, 5, TaskUpdate(assignee_ids=[8, 6, 8]), self.user, self.db)
             self.assertEqual(updated.assignee_ids, [6, 8])
@@ -523,8 +526,6 @@ class TesterAssignmentTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as raised:
             tasks.update_task(1, task.id, TaskUpdate(priority="High"), self.users["tester"], self.db)
         self.assertEqual(raised.exception.status_code, 403)
-        with self.assertRaises(ValidationError):
-            TaskCreate(title="Invalid task", status="Needs Fixes")
 
     def test_queue_filters_pages_and_checks_current_access(self):
         self.db.add_all([

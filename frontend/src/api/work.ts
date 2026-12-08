@@ -16,6 +16,7 @@ export type PersonalTask = {
   due_date: string | null
   created_at: string
   updated_at: string
+  visibility: 'work' | 'private'
 }
 
 export type MyWorkProjectTask = {
@@ -51,6 +52,7 @@ export type PersonalTaskPayload = {
   status?: WorkTaskStatus
   priority?: WorkTaskPriority
   due_date?: string | null
+  visibility?: 'work' | 'private'
 }
 
 export type PMWorkProject = {
@@ -72,6 +74,7 @@ export type PMWorkTask = {
   created_by?: number | null
   created_at: string
   updated_at: string
+  visibility?: 'work' | 'private'
 }
 
 export type ProjectManager = {
@@ -167,9 +170,6 @@ export async function searchMyWorkspace(workspaceId: number, query: string, toke
   const projects: WorkSearchResult[] = work.projects.filter(({ name }) => matches(name)).slice(0, 8)
     .map(({ id, name }) => ({ title: name, project_id: id, task_id: null, project_name: null }))
   const tasks: WorkSearchResult[] = [
-    ...work.project_tasks.map((task) => ({
-      title: task.title, project_id: task.project_id, task_id: task.id, project_name: task.project_name,
-    })),
     ...work.personal_tasks.map((task) => ({
       title: task.title, project_id: null, task_id: task.id, project_name: null,
     })),

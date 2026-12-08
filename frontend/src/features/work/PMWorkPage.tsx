@@ -1,12 +1,11 @@
 import { Feedback } from '../../components/feedback/Notifications'
 import { useEffect, useMemo, useState } from 'react'
 import { getPMWork, type PMWorkResponse, type ProjectManager } from '../../api/work'
-import { getWorkspaceMembers, type ApiWorkspaceMember } from '../../api/users'
 import WorkPage from './WorkPage'
 import UserAvatar from '../../components/UserAvatar'
 import WorkspacePageHeading from '../../components/WorkspacePageHeading'
 import { getMemberInitials } from '../../components/memberProfile'
-import type { WorkPersonalTask, WorkProject, WorkProjectTask } from './types'
+import type { WorkPersonalTask, WorkProject } from './types'
 
 type Props = { workspaceId?: number | null; workspaceName: string }
 
@@ -14,13 +13,7 @@ function managerName(manager: ProjectManager) {
   return [manager.first_name, manager.last_name].filter(Boolean).join(' ') || manager.username
 }
 
-type WorkAssignee = { name: string; position?: string; avatarUrl?: string | null; cacheKey: string }
-
-function memberName(member: ApiWorkspaceMember) {
-  return [member.first_name, member.last_name].filter(Boolean).join(' ') || member.username
-}
-
-function mapManagerTasks(manager: ProjectManager, assigneeDirectory: ReadonlyMap<number, WorkAssignee>) {
+function mapManagerTasks(manager: ProjectManager) {
   const projects: WorkProject[] = manager.projects.map((project) => ({ id: project.id, name: project.name }))
   const projectById = new Map(projects.map((project) => [project.id, project]))
   const name = managerName(manager)
@@ -38,32 +31,14 @@ function mapManagerTasks(manager: ProjectManager, assigneeDirectory: ReadonlyMap
     ownerName: name,
     createdAt: task.created_at,
     updatedAt: task.updated_at,
+    visibility: task.visibility ?? 'work',
   }))
-  const projectTasks = [...manager.managed_project_tasks, ...manager.assigned_to_pm]
-    .filter((task, index, tasks) => tasks.findIndex((candidate) => candidate.id === task.id) === index)
-    .map<WorkProjectTask>((task) => ({
-      kind: 'project',
-      id: task.id,
-      apiId: task.id,
-      project: projectById.get(task.project_id ?? -1) ?? { id: task.project_id ?? 0, name: task.project_name ?? 'Project' },
-      title: task.title,
-      description: task.description,
-      status: task.status,
-      priority: task.priority,
-      dueDate: task.due_date,
-      assignees: task.assignee_ids.map((id) => assigneeDirectory.get(id)?.name ?? 'Project member'),
-      assigneeIds: task.assignee_ids,
-      createdById: task.created_by,
-      createdAt: task.created_at,
-      updatedAt: task.updated_at,
-    }))
-  return { projects, tasks: [...personalTasks, ...projectTasks] }
+  return { projects, tasks: personalTasks }
 }
 
 export default function PMWorkPage({ workspaceId, workspaceName }: Props) {
   const [selectedManagerId, setSelectedManagerId] = useState('all')
   const [data, setData] = useState<PMWorkResponse | null>(null)
-  const [assigneeDirectory, setAssigneeDirectory] = useState<ReadonlyMap<number, WorkAssignee>>(new Map())
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -84,17 +59,10 @@ export default function PMWorkPage({ workspaceId, workspaceName }: Props) {
     setError(null)
     Promise.all([
       getPMWork(workspaceId, token, undefined, controller.signal),
-      getWorkspaceMembers(workspaceId, token, controller.signal),
     ])
-      .then(([pmWorkResponse, members]) => {
+      .then(([pmWorkResponse]) => {
         if (controller.signal.aborted) return
         setData(pmWorkResponse)
-        setAssigneeDirectory(new Map(members.map((member) => [member.user_id, {
-          name: memberName(member),
-          position: member.qualification || member.role,
-          avatarUrl: member.avatar_url,
-          cacheKey: `pm-work-member-${member.user_id}`,
-        }])))
       })
       .catch((requestError: unknown) => {
         if (controller.signal.aborted) return
@@ -128,7 +96,7 @@ export default function PMWorkPage({ workspaceId, workspaceName }: Props) {
       {!loading && !error && !managers.length && <p className="work-empty-state">No Project Managers or Project Heads found in this Workspace.</p>}
       <div className="pm-work-manager-list">
         {!loading && !error && managers.map((manager) => {
-          const mapped = mapManagerTasks(manager, assigneeDirectory)
+          const mapped = mapManagerTasks(manager)
           const name = managerName(manager)
           return (
             <section className="pm-work-manager-section" key={manager.user_id} aria-labelledby={`pm-work-manager-${manager.user_id}`}>
@@ -147,7 +115,7 @@ export default function PMWorkPage({ workspaceId, workspaceName }: Props) {
                   </div>
                 </div>
                 <div className="pm-work-manager-summary">
-                  <span>{manager.projects.length} projects · {mapped.tasks.length} tasks</span>
+                  <span>{mapped.tasks.length} personal work tasks</span>
                   <div className="pm-work-manager-projects" aria-label={`Projects managed by ${name}`}>
                     {manager.projects.map((project) => <span key={project.id}>{project.name}</span>)}
                   </div>
@@ -160,7 +128,6 @@ export default function PMWorkPage({ workspaceId, workspaceName }: Props) {
                 ownerAvatarUrl={manager.avatar_url}
                 initialTasks={mapped.tasks}
                 initialFilter="all"
-                assigneeDirectory={assigneeDirectory}
                 allowCreate={false}
                 allowMove={false}
                 showHeader={false}

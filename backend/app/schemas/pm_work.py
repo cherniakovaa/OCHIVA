@@ -22,6 +22,7 @@ class PMWorkTaskResponse(BaseModel):
     created_by: int | None = None
     created_at: datetime
     updated_at: datetime
+    visibility: str = "private"
 
 
 class ProjectManagerResponse(BaseModel):

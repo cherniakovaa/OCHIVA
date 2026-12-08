@@ -3,9 +3,12 @@
 import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
@@ -51,7 +54,9 @@ def actors():
     with engine.connect() as connection:
         assert connection.scalar(text("select current_database()")) == url.database
         assert connection.scalar(text("select version()")).startswith("PostgreSQL 16.")
-        assert connection.scalar(text("select version_num from alembic_version")) == "e94f3a7c2d10"
+        alembic_config = Config()
+        alembic_config.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "alembic"))
+        assert connection.scalar(text("select version_num from alembic_version")) == ScriptDirectory.from_config(alembic_config).get_current_head()
 
     with SessionLocal.begin() as db:
         marker = uuid4().hex[:12]
@@ -283,6 +288,8 @@ def test_existing_tasks_and_my_work_remain_independent_of_timer(actors):
         })
         assert running.status_code == 200
         assert change(client, "stop", running.json(), employee).status_code == 200
+        project_task = client.get(f"{project_path}/tasks/{task.json()['id']}", headers=employee)
+        assert project_task.status_code == 200 and project_task.json()["status"] == "New"
         work = client.get(f"{workspace_path}/work/my", headers=employee).json()
-        assert any(row["id"] == task.json()["id"] and row["status"] == "New" for row in work["project_tasks"])
+        assert work["project_tasks"] == []
         assert any(row["id"] == personal.json()["id"] for row in work["personal_tasks"])

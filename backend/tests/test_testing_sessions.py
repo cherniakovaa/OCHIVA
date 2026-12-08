@@ -15,7 +15,7 @@ from app.api import projects, task_attachments, tasks, testing_sessions as workf
 from app.db.base import Base
 from app.models.project import Project
 from app.models.project_member import ProjectMember
-from app.models.task import Task
+from app.models.task import Task, TaskComment
 from app.models.task_attachment import TaskAttachment
 from app.models.tester_checklist import TesterChecklist
 from app.models.testing_session import TaskStatusHistory, TestingResult, TestingSession
@@ -83,6 +83,7 @@ class TestingWorkflowTests(unittest.TestCase):
             workflow.return_from_task(1, payload, self.tester, self.db)
         self.assertEqual(retry.exception.status_code, 409)
         self.assertEqual(self.db.scalar(select(func.count()).select_from(TaskStatusHistory)), 1)
+        self.assertEqual(self.db.scalar(select(TaskComment.body).where(TaskComment.task_id == 1)), event.reason)
         self.assertEqual(self.db.scalar(select(func.count()).select_from(TestingSession)), 0)
         with self.assertRaises(HTTPException) as denied:
             workflow.list_status_history(1, 1, self.outside, self.db)
@@ -138,10 +139,26 @@ class TestingWorkflowTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as bypass:
             tasks.update_task(1, 1, TaskUpdate(status="Needs Fixes"), self.head, self.db)
         self.assertEqual(bypass.exception.status_code, 409)
-        with self.assertRaises(ValidationError):
-            TaskCreate(title="Invalid", status="Needs Fixes")
         self.assertEqual(workflow.read_session(session.id, self.tester, self.db).status, "Passed")
         self.assertEqual(self.db.get(Task, 1).status, "In Testing")
+
+    def test_restricted_task_history_follows_current_task_access(self):
+        task = self.db.get(Task, 1)
+        task.visibility = "restricted"
+        self.db.commit()
+        session = workflow.start_session(1, workflow.SessionStart(checklist_id=1), self.tester, self.db)
+        self.assertEqual(workflow.list_sessions(1, active=True, user=self.tester, db=self.db).total, 1)
+
+        task.tester_id = self.head.id
+        self.db.commit()
+        self.assertEqual(workflow.list_sessions(1, active=True, user=self.tester, db=self.db).total, 0)
+        with self.assertRaises(HTTPException) as denied:
+            workflow.read_session(session.id, self.tester, self.db)
+        self.assertEqual(denied.exception.status_code, 404)
+
+        task.set_access_user_ids([self.tester.id])
+        self.db.commit()
+        self.assertEqual(workflow.read_session(session.id, self.tester, self.db).id, session.id)
 
     def test_completed_history_filters_and_counts(self):
         session = workflow.start_session(1, workflow.SessionStart(checklist_id=1), self.tester, self.db)

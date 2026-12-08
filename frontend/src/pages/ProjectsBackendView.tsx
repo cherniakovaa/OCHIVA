@@ -226,7 +226,8 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
       due_date: String(form.get('due_date') ?? '') || null,
       ...(form.has('tester_id') && (Number(form.get('tester_id')) || null) !== (editingTask?.tester_id ?? null)
         ? { tester_id: Number(form.get('tester_id')) || null } : {}),
-      ...(supportsVisibility ? { visibility: form.get('visibility'), viewer_ids: form.getAll('viewer_ids').map(Number) } : {}),
+      visibility: form.get('visibility'),
+      viewer_ids: form.getAll('viewer_ids').map(Number),
       ...(!editingTask || assigneesChanged ? { assignee_ids: assigneeIds } : {}),
     }
     await mutate(async () => {
@@ -353,9 +354,8 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
   const canAssignTester = canManageProject || currentRole === 'owner'
   const projectTesters = members.filter((member) => member.role.toLowerCase() === 'tester')
   const currentTesterId = editingTask?.tester_id
-  const supportsVisibility = Boolean(tasks?.some((task) => task.visibility !== undefined))
   const nextAssignedStatus = editingTask && !canManageProject ? assignedTaskTransition(editingTask, currentUserId, currentRole) : undefined
-  const availableTaskStatuses = editingTask ? taskStatusOptions(editingTask.status) : taskStatuses.filter((status) => status !== 'Needs Fixes')
+  const availableTaskStatuses = editingTask ? taskStatusOptions(editingTask.status) : taskStatuses
   const projectMemberIds = new Set(members.map((member) => member.user_id))
   const workspaceProfiles = new Map(workspaceUsers.map((user) => [user.user_id, user]))
   const heads = members.filter((member) => member.is_project_head)
@@ -833,7 +833,7 @@ export default function ProjectsBackendView({ workspaceId, workspaceName, worksp
             )}
             {projectTesters.map((member) => <option key={member.user_id} value={member.user_id}>{assignees.get(member.user_id)?.name ?? member.username}</option>)}
           </select></>}
-          {supportsVisibility && <TaskVisibilityFields task={editingTask} people={assignees} disabled={saving} />}
+          <TaskVisibilityFields task={editingTask} people={assignees} disabled={saving} />
           <label htmlFor="task-description">Description</label>
           <textarea id="task-description" name="description" maxLength={2000} defaultValue={editingTask?.description ?? ''} disabled={saving} />
           <div className="dialog-actions">

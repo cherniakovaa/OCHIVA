@@ -40,6 +40,7 @@ export type WorkPersonalTask = {
   ownerName: string
   createdAt?: string
   updatedAt: string
+  visibility: 'work' | 'private'
 }
 
 export type WorkTask = WorkProjectTask | WorkPersonalTask

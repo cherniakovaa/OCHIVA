@@ -20,6 +20,7 @@ class PersonalTaskCreate(BaseModel):
     status: str = Field(default="New", pattern="^(New|In Progress|In Testing|Needs Fixes|Done)$")
     priority: str = Field(default="Medium", pattern="^(Low|Medium|High)$")
     due_date: date | None = None
+    visibility: str = Field(default="work", pattern="^(work|private)$")
 
 
 class PersonalTaskUpdate(BaseModel):
@@ -29,6 +30,7 @@ class PersonalTaskUpdate(BaseModel):
     status: str | None = Field(default=None, pattern="^(New|In Progress|In Testing|Needs Fixes|Done)$")
     priority: str | None = Field(default=None, pattern="^(Low|Medium|High)$")
     due_date: date | None = None
+    visibility: str | None = Field(default=None, pattern="^(work|private)$")
 
 
 class PersonalTaskStatusUpdate(BaseModel):
@@ -49,6 +51,7 @@ class PersonalTaskResponse(BaseModel):
     due_date: date | None
     created_at: datetime
     updated_at: datetime
+    visibility: str = "private"
 
 
 class MyWorkProjectOption(BaseModel):

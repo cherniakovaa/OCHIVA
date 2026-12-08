@@ -62,6 +62,7 @@ function mapPersonalTask(task: PersonalTask, projects: Map<number, WorkProject>,
     ownerName,
     createdAt: task.created_at,
     updatedAt: task.updated_at,
+    visibility: task.visibility,
   }
 }
 
@@ -108,22 +109,6 @@ export default function WorkPage({
       const projectById = new Map(data.projects.map((project) => [project.id, project]))
       setProjects(data.projects)
       setTasks([
-        ...data.project_tasks.map((task) => ({
-          kind: 'project' as const,
-          id: task.id,
-          apiId: task.id,
-          project: projectById.get(task.project_id) ?? { id: task.project_id, name: task.project_name },
-          title: task.title,
-          description: task.description,
-          status: task.status,
-          priority: task.priority,
-          dueDate: task.due_date,
-          assignees: [],
-          assigneeIds: task.assignee_ids,
-          createdById: task.created_by,
-          createdAt: task.created_at,
-          updatedAt: task.updated_at,
-        })),
         ...data.personal_tasks.map((task) => mapPersonalTask(task, projectById, ownerName)),
       ])
       setPeople(new Map(members.map((member) => [member.user_id, {
@@ -175,6 +160,7 @@ export default function WorkPage({
     source_label: task.kind === 'personal'
       ? (task.project ? `Personal task · ${task.project.name}` : 'Personal task')
       : `Project task · ${task.project.name}`,
+    visibility: task.kind === 'personal' && role === 'PM' ? task.visibility : undefined,
   }))
   const activeTask = dialog && dialog.mode !== 'create' ? dialog.task : undefined
   const canEdit = !monitoring && allowCreate && activeTask?.kind === 'personal' && activeTask.ownerId === ownerId
@@ -216,6 +202,7 @@ export default function WorkPage({
       priority: fields.get('priority') as PersonalTaskPayload['priority'],
       due_date: String(fields.get('due_date') ?? '') || null,
       description: String(fields.get('description') ?? '').trim() || null,
+      ...(role === 'PM' && { visibility: fields.get('visibility') as PersonalTaskPayload['visibility'] }),
     }
     setSaving(true)
     setDialogError('')
@@ -429,6 +416,17 @@ export default function WorkPage({
           <select id="work-task-project" className="project-select" name="project_id" defaultValue={activeTask?.project?.id ?? ''} disabled={saving}>
             <option value="">No project</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
           </select>
+          {role === 'PM' && <fieldset className="task-visibility-options" disabled={saving}>
+            <legend>Who can see this task?</legend>
+            <label className="task-visibility-option">
+              <input type="radio" name="visibility" value="work" defaultChecked={activeTask?.kind !== 'personal' || activeTask.visibility === 'work'} />
+              <span>Work task — visible to Workspace Admin</span>
+            </label>
+            <label className="task-visibility-option">
+              <input type="radio" name="visibility" value="private" defaultChecked={activeTask?.kind === 'personal' && activeTask.visibility === 'private'} />
+              <span>Private task — visible only to me</span>
+            </label>
+          </fieldset>}
           <label htmlFor="work-task-description">Description</label>
           <textarea id="work-task-description" name="description" maxLength={2000} defaultValue={activeTask?.description ?? ''} disabled={saving} />
           <div className="dialog-actions">

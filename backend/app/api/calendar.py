@@ -7,10 +7,11 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
+from app.api.tasks import can_view_task
 from app.db.session import get_db
 from app.models.project import Project
 from app.models.project_member import ProjectMember
-from app.models.task import Task, TaskAssignment
+from app.models.task import Task
 from app.models.user import User
 from app.models.workspace_member import WorkspaceMember
 
@@ -55,20 +56,20 @@ def list_calendar_events(
         ProjectMember.user_id == current_user.id,
     )
     task_rows = db.execute(
-        select(Task.id, Task.title, Task.due_date, Task.status, Task.priority, Project.id, Project.name, Project.archived)
+        select(Task, Project.id, Project.name, Project.archived)
         .select_from(Task)
         .join(Project, Project.id == Task.project_id)
         .join(ProjectMember, membership)
-        .join(TaskAssignment, and_(TaskAssignment.task_id == Task.id, TaskAssignment.user_id == current_user.id))
         .where(Project.workspace_id == workspace_id, Task.due_date.between(start, end))
     )
     events = [
         CalendarEvent(
-            id=f"task-{task_id}", type="task", title=title, date=due_date,
+            id=f"task-{task.id}", type="task", title=task.title, date=task.due_date,
             project_id=project_id, project_name=project_name, can_open_project=True,
-            completed=status == "Done", archived=archived, status=status, priority=priority,
+            completed=task.status == "Done", archived=archived, status=task.status, priority=task.priority,
         )
-        for task_id, title, due_date, status, priority, project_id, project_name, archived in task_rows
+        for task, project_id, project_name, archived in task_rows
+        if can_view_task(task, db.get(Project, project_id), current_user, db) and task.due_date is not None
     ]
 
     project_deadlines = (

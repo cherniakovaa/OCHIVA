@@ -7,7 +7,6 @@ from app.db.session import get_db
 from app.models.personal_task import PersonalTask
 from app.models.project import Project
 from app.models.project_member import ProjectMember
-from app.models.task import Task, TaskAssignment
 from app.models.user import User
 from app.models.workspace_member import WorkspaceMember
 from app.schemas.personal_task import (
@@ -16,7 +15,6 @@ from app.schemas.personal_task import (
     PersonalTaskStatusUpdate,
     PersonalTaskUpdate,
     MyWorkProjectOption,
-    MyWorkProjectTaskResponse,
     MyWorkResponse,
 )
 
@@ -28,15 +26,16 @@ def require_workspace_member(
     db: Session,
     workspace_id: int,
     user_id: int,
-) -> None:
-    member_exists = db.scalar(
-        select(WorkspaceMember.id).where(
+) -> WorkspaceMember:
+    membership = db.scalar(
+        select(WorkspaceMember).where(
             WorkspaceMember.workspace_id == workspace_id,
             WorkspaceMember.user_id == user_id,
         )
     )
-    if member_exists is None:
+    if membership is None:
         raise HTTPException(status_code=404, detail="Workspace not found")
+    return membership
 
 
 def validate_project_access(
@@ -116,37 +115,6 @@ def get_my_work(
         .order_by(PersonalTask.created_at.desc())
     ).all()
 
-    project_rows = db.execute(
-        select(Task, Project.name)
-        .join(ProjectMember, ProjectMember.project_id == Project.id)
-        .join(TaskAssignment, TaskAssignment.project_id == Project.id)
-        .join(Task, Task.id == TaskAssignment.task_id)
-        .where(
-            Project.workspace_id == workspace_id,
-            ProjectMember.user_id == current_user.id,
-            TaskAssignment.user_id == current_user.id,
-        )
-        .order_by(Task.created_at.desc())
-    ).all()
-
-    project_tasks = [
-        MyWorkProjectTaskResponse(
-            id=task.id,
-            project_id=task.project_id,
-            project_name=project_name,
-            title=task.title,
-            description=task.description,
-            status=task.status,
-            priority=task.priority,
-            due_date=task.due_date,
-            assignee_ids=task.assignee_ids,
-            created_by=task.created_by,
-            created_at=task.created_at,
-            updated_at=task.updated_at,
-        )
-        for task, project_name in project_rows
-    ]
-
     projects = [
         MyWorkProjectOption(id=project.id, name=project.name)
         for project in db.scalars(
@@ -162,7 +130,9 @@ def get_my_work(
 
     return MyWorkResponse(
         personal_tasks=personal_tasks,
-        project_tasks=project_tasks,
+        # Kept as an empty compatibility field for existing API consumers.
+        # Project Tasks are accessed through Projects, never through My Work.
+        project_tasks=[],
         projects=projects,
     )
 
@@ -178,7 +148,7 @@ def create_personal_task(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    require_workspace_member(db, workspace_id, current_user.id)
+    membership = require_workspace_member(db, workspace_id, current_user.id)
 
     if payload.project_id is not None:
         validate_project_access(
@@ -188,10 +158,12 @@ def create_personal_task(
             current_user.id,
         )
 
+    visibility = payload.visibility if membership.role == "PM" else "private"
     personal_task = PersonalTask(
         owner_id=current_user.id,
         workspace_id=workspace_id,
-        **payload.model_dump(),
+        **payload.model_dump(exclude={"visibility"}),
+        visibility=visibility,
     )
     db.add(personal_task)
     db.commit()
@@ -210,7 +182,7 @@ def update_personal_task(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    require_workspace_member(db, workspace_id, current_user.id)
+    membership = require_workspace_member(db, workspace_id, current_user.id)
     personal_task = get_owned_personal_task(
         db,
         workspace_id,
@@ -218,6 +190,8 @@ def update_personal_task(
         current_user.id,
     )
     changes = payload.model_dump(exclude_unset=True)
+    if "visibility" in changes and membership.role != "PM":
+        raise HTTPException(status_code=403, detail="Only Project Managers can choose personal task visibility")
 
     if "project_id" in changes and changes["project_id"] is not None:
         validate_project_access(

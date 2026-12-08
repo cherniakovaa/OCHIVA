@@ -420,3 +420,12 @@ a three-person engineering diploma project.
 - Let the project Owner and Workspace Admins who are project members create tasks from any board column. Prefill the new task with the column's status.
 - For existing tasks, offer only the next workflow actions. Enable In Testing → Needs Fixes only when a Tester can submit a nonempty reason that the backend persists as a task comment.
 - Display the deadline separately from time spent. Use recorded time entries when the API supports them.
+
+### Task visibility and permissions
+
+- Personal tasks belong to one owner. Employees and Testers can see and manage only their own personal tasks.
+- Project Managers may mark personal tasks as `work` (visible to the owner and authorized Workspace Admins) or `private` (owner only). Existing personal tasks must not become visible merely because the owner has a PM role.
+- Project tasks are `project` by default and are visible to project members. `restricted` tasks may be created or managed only by the project head, a Workspace Admin who is a project member, or a PM assigned to that project.
+- Restricted project tasks are visible to authorized managers, assignees, the assigned Tester, and explicitly granted project members. Access checks apply on the backend to list, detail, update, delete, attachments, calendar, progress, and work views.
+- Employees may update only assigned working fields and allowed workflow transitions. Testers may complete or return assigned tasks from testing; returning a task to `Needs Fixes` requires a non-empty comment that is persisted with the task.
+- Task membership and assignments remain linked to user IDs. Changing a user's email must not remove workspace or project membership.

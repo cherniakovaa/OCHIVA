@@ -78,18 +78,45 @@ def can_delete_project(project: Project, user: User, db: Session) -> bool:
     return has_project_head_permissions(project, user, db)
 
 
-def projects_with_progress(projects: list[Project], db: Session) -> list[ProjectResponse]:
+def projects_with_progress(projects: list[Project], db: Session, current_user: User | None = None) -> list[ProjectResponse]:
     if not projects:
         return []
 
-    counts = {
-        project_id: {"total_tasks": total, "completed_tasks": completed}
-        for project_id, total, completed in db.execute(
-            select(Task.project_id, func.count(), func.count().filter(Task.status == "Done"))
-            .where(Task.project_id.in_([project.id for project in projects]))
-            .group_by(Task.project_id)
-        )
-    }
+    if current_user is None:
+        counts = {
+            project_id: {"total_tasks": total, "completed_tasks": completed}
+            for project_id, total, completed in db.execute(
+                select(Task.project_id, func.count(), func.count().filter(Task.status == "Done"))
+                .where(Task.project_id.in_([project.id for project in projects]))
+                .group_by(Task.project_id)
+            )
+        }
+    else:
+        counts = {}
+        for project in projects:
+            member = db.scalar(select(ProjectMember).where(
+                ProjectMember.project_id == project.id,
+                ProjectMember.user_id == current_user.id,
+            ))
+            workspace_admin = db.scalar(select(WorkspaceMember.id).where(
+                WorkspaceMember.workspace_id == project.workspace_id,
+                WorkspaceMember.user_id == current_user.id,
+                WorkspaceMember.role == "Admin",
+            )) is not None
+            tasks = db.scalars(select(Task).where(Task.project_id == project.id)).all()
+            visible_tasks = [
+                task for task in tasks
+                if task.visibility != "restricted"
+                or workspace_admin
+                or (member is not None and (member.is_project_head or member.role == "PM"))
+                or current_user.id in task.assignee_ids
+                or current_user.id in task.access_user_ids
+                or current_user.id == task.tester_id
+            ]
+            counts[project.id] = {
+                "total_tasks": len(visible_tasks),
+                "completed_tasks": sum(task.status == "Done" for task in visible_tasks),
+            }
     return [
         ProjectResponse.model_validate(project).model_copy(update=counts.get(project.id))
         for project in projects
@@ -143,14 +170,14 @@ def list_projects(workspace_id: int | None = None, current_user: User = Depends(
     statement = select(Project).join(ProjectMember, ProjectMember.project_id == Project.id).where(ProjectMember.user_id == current_user.id)
     if workspace_id is not None:
         statement = statement.where(Project.workspace_id == workspace_id)
-    return projects_with_progress(list(db.scalars(statement.order_by(Project.updated_at.desc())).all()), db)
+    return projects_with_progress(list(db.scalars(statement.order_by(Project.updated_at.desc())).all()), db, current_user)
 
 
 @router.get("/{project_id}", response_model=ProjectResponse)
 def read_project(project_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     project = get_project_or_404(project_id, db)
     require_project_member(project, current_user, db)
-    return projects_with_progress([project], db)[0]
+    return projects_with_progress([project], db, current_user)[0]
 
 
 @router.patch("/{project_id}", response_model=ProjectResponse)
@@ -165,7 +192,7 @@ def update_project(project_id: int, payload: ProjectUpdate, current_user: User =
         setattr(project, key, value)
     db.commit()
     db.refresh(project)
-    return projects_with_progress([project], db)[0]
+    return projects_with_progress([project], db, current_user)[0]
 
 
 @router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)

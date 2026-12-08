@@ -1,7 +1,8 @@
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from pydantic import ValidationError
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
@@ -10,7 +11,7 @@ from app.core.attachment_deletion import commit_protected_deletion, stage_task_d
 from app.db.session import get_db
 from app.models.project_member import ProjectMember
 from app.models.project import Project
-from app.models.task import Task
+from app.models.task import Task, TaskAccess, TaskAssignment
 from app.models.testing_session import TaskStatusHistory
 from app.models.user import User
 from app.models.workspace_member import WorkspaceMember
@@ -25,6 +26,79 @@ def get_authorized_project(project_id: int, user: User, db: Session):
     project = get_project_or_404(project_id, db)
     require_project_member(project, user, db)
     return project
+
+
+def get_project_member(project: object, user: User, db: Session) -> ProjectMember:
+    member = db.scalar(select(ProjectMember).where(
+        ProjectMember.project_id == project.id,
+        ProjectMember.user_id == user.id,
+    ))
+    if member is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    return member
+
+
+def can_manage_task(project: object, user: User, db: Session) -> bool:
+    return is_project_head(project, user, db) or db.scalar(select(WorkspaceMember.id).where(
+        WorkspaceMember.workspace_id == project.workspace_id,
+        WorkspaceMember.user_id == user.id,
+        WorkspaceMember.role == "Admin",
+    )) is not None or db.scalar(select(ProjectMember.id).where(
+        ProjectMember.project_id == project.id,
+        ProjectMember.user_id == user.id,
+        ProjectMember.role == "PM",
+    )) is not None
+
+
+def can_view_task(task: Task, project: Project, user: User, db: Session) -> bool:
+    if task.visibility != "restricted":
+        return True
+    return (
+        can_manage_task(project, user, db)
+        or user.id in task.assignee_ids
+        or user.id in task.access_user_ids
+        or user.id == task.tester_id
+    )
+
+
+def visible_task_filter(user_id: int):
+    # Apply alongside the query's project membership check.
+    return or_(
+        Task.visibility != "restricted",
+        Task.tester_id == user_id,
+        select(TaskAssignment.task_id).where(TaskAssignment.task_id == Task.id, TaskAssignment.user_id == user_id).exists(),
+        select(TaskAccess.task_id).where(TaskAccess.task_id == Task.id, TaskAccess.user_id == user_id).exists(),
+        select(ProjectMember.id).where(
+            ProjectMember.project_id == Task.project_id,
+            ProjectMember.user_id == user_id,
+            or_(ProjectMember.is_project_head.is_(True), ProjectMember.role == "PM"),
+        ).exists(),
+        select(WorkspaceMember.id).where(
+            WorkspaceMember.workspace_id == Project.workspace_id,
+            WorkspaceMember.user_id == user_id,
+            WorkspaceMember.role == "Admin",
+        ).exists(),
+    )
+
+
+def get_authorized_task(project_id: int, task_id: int, user: User, db: Session) -> Task:
+    project = get_authorized_project(project_id, user, db)
+    task = db.scalar(select(Task).where(Task.id == task_id, Task.project_id == project_id))
+    if task is None or not can_view_task(task, project, user, db):
+        raise HTTPException(status_code=404, detail="Task not found")
+    return task
+
+
+def validate_access_users(project_id: int, user_ids: list[int], db: Session) -> None:
+    if not user_ids:
+        return
+    requested_ids = set(user_ids)
+    member_ids = set(db.scalars(select(ProjectMember.user_id).where(
+        ProjectMember.project_id == project_id,
+        ProjectMember.user_id.in_(requested_ids),
+    )).all())
+    if member_ids != requested_ids:
+        raise HTTPException(status_code=400, detail="Additional task access must be granted to project members")
 
 
 def validate_assignee(project_id: int, assignee_id: int | None, db: Session) -> None:
@@ -70,14 +144,19 @@ def create_task(project_id: int, payload: TaskCreate, current_user: User = Depen
         ))
         if workspace_admin is None:
             raise HTTPException(status_code=403, detail="Only a project head or a Workspace Admin can create tasks")
+    if payload.visibility == "restricted" and not can_manage_task(project, current_user, db):
+        raise HTTPException(status_code=403, detail="Only an authorized Admin or PM can restrict task visibility")
     assignees = payload.requested_assignees() or []
     if payload.tester_id is not None:
         validate_tester_assignment(project, current_user, payload.tester_id, db)
     for user_id in assignees:
         validate_assignee(project_id, user_id, db)
-    fields = payload.model_dump(exclude={"assignee_id", "assignee_ids"})
+    viewer_ids = payload.viewer_ids or payload.access_user_ids
+    validate_access_users(project_id, viewer_ids, db)
+    fields = payload.model_dump(exclude={"assignee_id", "assignee_ids", "access_user_ids", "viewer_ids"})
     task = Task(project_id=project_id, created_by=current_user.id, **fields)
     task.set_assignees(assignees)
+    task.set_access_user_ids(viewer_ids if payload.visibility == "restricted" else [])
     db.add(task)
     db.commit()
     db.refresh(task)
@@ -86,17 +165,14 @@ def create_task(project_id: int, payload: TaskCreate, current_user: User = Depen
 
 @router.get("", response_model=list[TaskResponse])
 def list_tasks(project_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    get_authorized_project(project_id, current_user, db)
-    return db.scalars(select(Task).where(Task.project_id == project_id).order_by(Task.created_at.desc())).all()
+    project = get_authorized_project(project_id, current_user, db)
+    tasks = db.scalars(select(Task).where(Task.project_id == project_id).order_by(Task.created_at.desc())).all()
+    return [task for task in tasks if can_view_task(task, project, current_user, db)]
 
 
 @router.get("/{task_id}", response_model=TaskResponse)
 def read_task(project_id: int, task_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    get_authorized_project(project_id, current_user, db)
-    task = db.scalar(select(Task).where(Task.id == task_id, Task.project_id == project_id))
-    if task is None:
-        raise HTTPException(status_code=404, detail="Task not found")
-    return task
+    return get_authorized_task(project_id, task_id, current_user, db)
 
 
 @router.patch("/{task_id}", response_model=TaskResponse)
@@ -105,47 +181,66 @@ def update_task(project_id: int, task_id: int, payload: TaskUpdate, current_user
     task = db.scalar(select(Task).where(Task.id == task_id, Task.project_id == project_id).with_for_update())
     if task is None:
         raise HTTPException(status_code=404, detail="Task not found")
-    changes = payload.model_dump(exclude_unset=True, exclude={"assignee_id", "assignee_ids"})
-    if any(changes.get(required) is None for required in ("title", "status", "priority") if required in changes):
-        raise HTTPException(status_code=422, detail="Title, status, and priority cannot be null")
-    if changes.get("status") == "Needs Fixes" and task.status != "Needs Fixes":
-        raise HTTPException(status_code=409, detail="Return the task for fixes through its testing session")
+    if not can_view_task(task, project, current_user, db):
+        raise HTTPException(status_code=404, detail="Task not found")
+    manager = can_manage_task(project, current_user, db)
+    changes = payload.model_dump(exclude_unset=True, exclude={"assignee_id", "assignee_ids", "access_user_ids", "viewer_ids", "reason"})
     assignees = payload.requested_assignees()
+    status_changed = "status" in changes and changes["status"] != task.status
+    if not manager:
+        member = get_project_member(project, current_user, db)
+        if not (set(changes) <= {"tester_id"} and member.role == "Owner") and (
+            set(changes).difference({"status", "description"}) or assignees is not None
+        ):
+            raise HTTPException(status_code=403, detail="You can only update working fields on assigned tasks")
+        is_assignee = current_user.id in task.assignee_ids
+        is_tester = member.role == "Tester" and current_user.id == task.tester_id
+        if "description" in changes and not (member.role == "Employee" and is_assignee):
+            raise HTTPException(status_code=403, detail="Only assigned employees can update the task description")
+        if status_changed:
+            work_transition = is_assignee and ASSIGNEE_TRANSITIONS.get(task.status) == changes["status"]
+            test_transition = is_tester and task.status == "In Testing" and changes["status"] in {"Done", "Needs Fixes"}
+            if not (work_transition or test_transition):
+                raise HTTPException(status_code=403, detail="This workflow transition is not allowed for your project role")
+            if test_transition and changes["status"] == "Needs Fixes" and not (payload.reason or "").strip():
+                raise HTTPException(status_code=422, detail="A non-empty reason is required when returning a task for fixes")
+    access_user_ids = payload.viewer_ids if payload.viewer_ids is not None else payload.access_user_ids
+    if access_user_ids is not None:
+        if not manager:
+            raise HTTPException(status_code=403, detail="Only an authorized Admin or PM can manage task access")
+        validate_access_users(project_id, access_user_ids, db)
+    if any(changes.get(required) is None for required in ("title", "status", "priority", "visibility") if required in changes):
+        raise HTTPException(status_code=422, detail="Title, status, priority, and visibility cannot be null")
+    if status_changed and changes["status"] == "Needs Fixes":
+        if not (payload.reason or "").strip():
+            raise HTTPException(status_code=409, detail="Return the task for fixes through its testing session")
+        if changes.keys() != {"status"} or assignees is not None or access_user_ids is not None:
+            raise HTTPException(status_code=422, detail="Return the task for fixes separately from other task updates")
+        from app.api.testing_sessions import ReturnToFixes, return_task_to_fixes
+
+        try:
+            feedback = ReturnToFixes(reason=payload.reason)
+        except ValidationError as error:
+            raise HTTPException(status_code=422, detail=error.errors()[0]["msg"]) from error
+        return_task_to_fixes(db, current_user, task_id, feedback)
+        db.refresh(task)
+        return task
     if "tester_id" in changes:
         validate_tester_assignment(project, current_user, payload.tester_id, db)
     if assignees is not None:
         for user_id in assignees:
             validate_assignee(project_id, user_id, db)
-    assignees_changed = assignees is not None and assignees != task.assignee_ids
-    metadata_changed = any(
-        getattr(task, field) != value
-        for field, value in changes.items() if field not in {"status", "tester_id"}
-    )
-    status_changed = "status" in changes and changes["status"] != task.status
-    if assignees_changed or metadata_changed or status_changed:
-        tester_member = db.scalar(select(ProjectMember.id).where(
-            ProjectMember.project_id == project_id,
-            ProjectMember.user_id == current_user.id,
-            ProjectMember.role == "Tester",
-        ))
-        if tester_member is not None and not can_manage_task_testing(project, current_user, db):
-            if assignees_changed or metadata_changed:
-                raise HTTPException(status_code=403, detail="A tester cannot edit task management fields")
-            assignee_transition = (
-                current_user.id in task.assignee_ids and ASSIGNEE_TRANSITIONS.get(task.status) == changes["status"]
-            )
-            tester_completion = (
-                task.tester_id == current_user.id and task.status == "In Testing" and changes["status"] == "Done"
-            )
-            if not (assignee_transition or tester_completion):
-                raise HTTPException(status_code=403, detail="This tester cannot make that task status change")
-    if assignees is not None and assignees_changed:
+    if assignees is not None and assignees != task.assignee_ids:
         task.set_assignees(assignees)
         task.updated_at = datetime.utcnow()
     if status_changed:
         db.add(TaskStatusHistory(
             task_id=task.id, changed_by=current_user.id, old_status=task.status, new_status=changes["status"],
         ))
+    if changes.get("visibility") == "project":
+        task.set_access_user_ids([])
+    elif access_user_ids is not None:
+        task.set_access_user_ids(access_user_ids if changes.get("visibility", task.visibility) == "restricted" else [])
     for key, value in changes.items():
         setattr(task, key, value)
     db.commit()
@@ -155,7 +250,9 @@ def update_task(project_id: int, task_id: int, payload: TaskUpdate, current_user
 
 @router.delete("/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_task(project_id: int, task_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    get_authorized_project(project_id, current_user, db)
+    project = get_authorized_project(project_id, current_user, db)
+    if not can_manage_task(project, current_user, db):
+        raise HTTPException(status_code=403, detail="Only an authorized Admin or PM can delete project tasks")
     task = db.scalar(select(Task).where(Task.id == task_id, Task.project_id == project_id))
     if task is None:
         raise HTTPException(status_code=404, detail="Task not found")

@@ -9,11 +9,12 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
+from app.api.tasks import can_view_task, visible_task_filter
 from app.api.projects import require_project_member
 from app.db.session import get_db
 from app.models.project import Project
 from app.models.project_member import ProjectMember
-from app.models.task import Task
+from app.models.task import Task, TaskComment
 from app.models.task_attachment import TaskAttachment
 from app.models.tester_checklist import TesterChecklist
 from app.models.testing_session import TaskStatusHistory, TestingResult, TestingSession
@@ -151,6 +152,8 @@ def load_task(db: Session, task_id: int, user: User, *, lock: bool = False) -> t
         raise HTTPException(404, "Task not found")
     task, project = row
     require_project_member(project, user, db)
+    if not can_view_task(task, project, user, db):
+        raise HTTPException(404, "Task not found")
     return task, project
 
 
@@ -300,6 +303,7 @@ def return_task_to_fixes(
         )
         task.status = "Needs Fixes"
         db.add(history)
+        db.add(TaskComment(task_id=task.id, user_id=user.id, body=reason))
         db.flush()
         response = ReturnResponse(task_id=task.id, history_id=history.id)
         db.commit()
@@ -375,6 +379,7 @@ def list_sessions(
         TestingSession.tester_id == user.id, TestingSession.workspace_id == workspace_id,
         TestingSession.project_id == Project.id, Project.workspace_id == workspace_id,
         select(ProjectMember.id).where(ProjectMember.project_id == Project.id, ProjectMember.user_id == user.id).exists(),
+        visible_task_filter(user.id),
         select(WorkspaceMember.id).where(
             WorkspaceMember.workspace_id == workspace_id, WorkspaceMember.user_id == user.id,
         ).exists(),

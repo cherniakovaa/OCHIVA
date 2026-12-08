@@ -39,6 +39,7 @@ class PersonalTask(Base):
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(20), default="New", server_default="New", nullable=False)
     priority: Mapped[str] = mapped_column(String(20), default="Medium", server_default="Medium", nullable=False)
+    visibility: Mapped[str] = mapped_column(String(20), default="work", server_default="work", nullable=False)
     due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)

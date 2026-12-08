@@ -25,9 +25,12 @@ class TaskCreate(TaskAssignees):
     tester_id: int | None = Field(default=None, gt=0)
     title: str = Field(min_length=1, max_length=120)
     description: str | None = Field(default=None, max_length=2000)
-    status: str = Field(default="New", pattern="^(New|In Progress|In Testing|Done)$")
+    status: str = Field(default="New", pattern="^(New|In Progress|In Testing|Needs Fixes|Done)$")
     priority: str = Field(default="Medium", pattern="^(Low|Medium|High)$")
     due_date: date | None = None
+    visibility: str = Field(default="project", pattern="^(project|restricted)$")
+    access_user_ids: list[int] = Field(default_factory=list)
+    viewer_ids: list[int] = Field(default_factory=list)
 
 
 class TaskUpdate(TaskAssignees):
@@ -37,13 +40,16 @@ class TaskUpdate(TaskAssignees):
     status: str | None = Field(default=None, pattern="^(New|In Progress|In Testing|Needs Fixes|Done)$")
     priority: str | None = Field(default=None, pattern="^(Low|Medium|High)$")
     due_date: date | None = None
+    visibility: str | None = Field(default=None, pattern="^(project|restricted)$")
+    access_user_ids: list[int] | None = None
+    viewer_ids: list[int] | None = None
+    reason: str | None = Field(default=None, max_length=2000)
 
 
 class TaskResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
     project_id: int
-    tester_id: int | None
     title: str
     description: str | None
     status: str
@@ -54,3 +60,7 @@ class TaskResponse(BaseModel):
     created_by: int
     created_at: datetime
     updated_at: datetime
+    visibility: str = "project"
+    access_user_ids: list[int] = Field(default_factory=list)
+    viewer_ids: list[int] = Field(default_factory=list)
+    tester_id: int | None = None
