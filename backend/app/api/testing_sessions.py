@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -23,7 +23,6 @@ from app.models.workspace_member import WorkspaceMember
 router = APIRouter(prefix="/api", tags=["testing sessions"])
 ResultStatus = Literal["Not tested", "Passed", "Failed", "Blocked", "Not applicable"]
 SessionStatus = Literal["In Progress", "Passed", "Failed", "Blocked"]
-Note = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
 ITEM = re.compile(r"^[ \t]*[-*+][ \t]+\[[ xX]\][ \t]+(\S.*)$")
 TEMPLATE_LINE = re.compile(
     r"(?i)^(?:\*{0,2}(?:title|problem|steps to reproduce|actual result|expected result|environment|"
@@ -40,21 +39,16 @@ class ResultUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     result: ResultStatus
-    expected_result: Note | None = None
-    actual_result: Note | None = None
-    comment: Note | None = None
 
 
 class ReturnToFixes(BaseModel):
-    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)] | None = None
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
     failed_result_ids: list[Annotated[int, Field(gt=0)]] = Field(default_factory=list)
     attachment_id: Annotated[int, Field(gt=0)] | None = None
 
     @field_validator("reason")
     @classmethod
-    def reject_empty_template(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
+    def reject_empty_template(cls, value: str) -> str:
         lines = [line.strip().lstrip("- ").rstrip("\\").strip() for line in value.splitlines()]
         if not any(
             not TEMPLATE_LINE.fullmatch(line)
@@ -65,13 +59,6 @@ class ReturnToFixes(BaseModel):
             raise ValueError("Describe what went wrong before returning the task.")
         return value
 
-    @model_validator(mode="after")
-    def require_reason_or_results(self):
-        if not self.reason and not self.failed_result_ids:
-            raise ValueError("Describe what went wrong before returning the task.")
-        return self
-
-
 class ResultResponse(ResultUpdate):
     model_config = ConfigDict(from_attributes=True, extra="ignore")
 
@@ -79,6 +66,9 @@ class ResultResponse(ResultUpdate):
     item_key: str
     item_position: int
     item_text: str
+    expected_result: str | None = None
+    actual_result: str | None = None
+    comment: str | None = None
 
 
 class SessionSummary(BaseModel):
@@ -126,6 +116,16 @@ class HistoryEvent(BaseModel):
     attachment_id: int | None
     attachment_name: str | None
     created_at: datetime
+
+
+class CompletedTaskReview(BaseModel):
+    id: int
+    status: Literal["Passed", "Failed", "Blocked"]
+    checklist_name: str
+    tester_name: str
+    checks_passed: int
+    checks_total: int
+    completed_at: datetime
 
 
 class ReturnResponse(BaseModel):
@@ -272,16 +272,8 @@ def return_task_to_fixes(
             checks = [check for check in session_results(db, session.id) if check.id in selected] if session_id and session else []
             if len(checks) != len(selected) or any(check.result != "Failed" for check in checks):
                 raise HTTPException(422, "Select failed checks from this testing session")
-            if not reason and any(not (check.actual_result or check.comment) for check in checks):
-                raise HTTPException(422, "Describe what went wrong for the selected checks")
-            explanations = []
-            for check in checks:
-                details = [f"Failed check: {check.item_text}"]
-                for label, value in (("Expected", check.expected_result), ("Actual", check.actual_result), ("Comment", check.comment)):
-                    if value:
-                        details.append(f"{label}: {value}")
-                explanations.append("\n".join(details))
-            reason = "\n\n".join([*explanations, *([reason] if reason else [])])
+            failed_checks = "\n".join(f"Failed check: {check.item_text}" for check in checks)
+            reason = f"{failed_checks}\n\n{reason}"
 
         if payload.attachment_id is not None:
             attachment = db.scalar(select(TaskAttachment.id).where(
@@ -431,8 +423,7 @@ def update_result(
     result = db.scalar(select(TestingResult).where(TestingResult.id == result_id, TestingResult.session_id == session.id))
     if result is None:
         raise HTTPException(404, "Check result not found")
-    for field, value in payload.model_dump(exclude_unset=True).items():
-        setattr(result, field, value)
+    result.result = payload.result
     session.updated_at = datetime.utcnow()
     db.commit()
     return result
@@ -450,6 +441,37 @@ def complete_session(session_id: int, user: User = Depends(get_current_user), db
     response = session_detail(db, session, task, project)
     db.commit()
     return response
+
+
+@router.get("/projects/{project_id}/tasks/{task_id}/testing-history", response_model=list[CompletedTaskReview])
+def list_task_testing_history(
+    project_id: int, task_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db),
+):
+    _, project = load_task(db, task_id, user)
+    if project.id != project_id:
+        raise HTTPException(404, "Task not found")
+    rows = db.execute(select(
+        TestingSession.id, TestingSession.status, TestingSession.completed_at,
+        TesterChecklist.name, User.first_name, User.last_name, User.username,
+        func.count(TestingResult.id).filter(TestingResult.result == "Passed"),
+        func.count(TestingResult.id),
+    ).join(TesterChecklist, TesterChecklist.id == TestingSession.checklist_id).join(
+        User, User.id == TestingSession.tester_id,
+    ).outerjoin(TestingResult, TestingResult.session_id == TestingSession.id).where(
+        TestingSession.task_id == task_id,
+        TestingSession.project_id == project.id,
+        TestingSession.workspace_id == project.workspace_id,
+        TestingSession.status.in_(("Passed", "Failed", "Blocked")),
+        TestingSession.completed_at.is_not(None),
+    ).group_by(
+        TestingSession.id, TestingSession.status, TestingSession.completed_at,
+        TesterChecklist.name, User.first_name, User.last_name, User.username,
+    ).order_by(TestingSession.completed_at.desc(), TestingSession.id.desc()))
+    return [CompletedTaskReview(
+        id=session_id, status=result, checklist_name=checklist,
+        tester_name=" ".join(filter(None, (first_name, last_name))) or username,
+        checks_passed=passed, checks_total=total, completed_at=completed_at,
+    ) for session_id, result, completed_at, checklist, first_name, last_name, username, passed, total in rows]
 
 
 @router.get("/projects/{project_id}/tasks/{task_id}/status-history", response_model=list[HistoryEvent])

@@ -18,7 +18,7 @@ from app.models.project_member import ProjectMember
 from app.models.task import Task
 from app.models.task_attachment import TaskAttachment
 from app.models.tester_checklist import TesterChecklist
-from app.models.testing_session import TaskStatusHistory, TestingSession
+from app.models.testing_session import TaskStatusHistory, TestingResult, TestingSession
 from app.models.user import User
 from app.models.workspace import Workspace
 from app.models.workspace_member import WorkspaceMember
@@ -165,26 +165,30 @@ class TestingWorkflowTests(unittest.TestCase):
     def test_return_from_completed_failed_session_uses_saved_checks(self):
         session = workflow.start_session(1, workflow.SessionStart(checklist_id=1), self.tester, self.db)
         failed, passed = session.results
-        workflow.update_result(session.id, failed.id, workflow.ResultUpdate(result="Failed"), self.tester, self.db)
-        with self.assertRaises(HTTPException) as missing_description:
-            workflow.return_from_session(session.id, workflow.ReturnToFixes(failed_result_ids=[failed.id]), self.tester, self.db)
-        self.assertEqual(missing_description.exception.status_code, 422)
-        workflow.update_result(
-            session.id, failed.id, workflow.ResultUpdate(result="Failed", actual_result="Page stays blank"),
-            self.tester, self.db,
-        )
+        self.db.get(TestingResult, failed.id).actual_result = "Legacy note"
+        self.db.flush()
+        with self.assertRaises(ValidationError):
+            workflow.ResultUpdate.model_validate({"result": "Failed", "comment": "No longer editable"})
+        updated = workflow.update_result(session.id, failed.id, workflow.ResultUpdate(result="Failed"), self.tester, self.db)
+        self.assertEqual(updated.actual_result, "Legacy note")
+        with self.assertRaises(ValidationError):
+            workflow.ReturnToFixes.model_validate({"failed_result_ids": [failed.id]})
         workflow.update_result(session.id, passed.id, workflow.ResultUpdate(result="Passed"), self.tester, self.db)
         completed = workflow.complete_session(session.id, self.tester, self.db)
         self.assertTrue(completed.can_return_for_fixes)
         with self.assertRaises(HTTPException) as not_failed:
-            workflow.return_from_session(session.id, workflow.ReturnToFixes(failed_result_ids=[passed.id]), self.tester, self.db)
+            workflow.return_from_session(
+                session.id, workflow.ReturnToFixes(failed_result_ids=[passed.id], reason="Reproduced twice."),
+                self.tester, self.db,
+            )
         self.assertEqual(not_failed.exception.status_code, 422)
         payload = workflow.ReturnToFixes(failed_result_ids=[failed.id], reason="Reproduced twice.")
         response = workflow.return_from_session(session.id, payload, self.tester, self.db)
         event = self.db.get(TaskStatusHistory, response.history_id)
         self.assertEqual(event.testing_session_id, session.id)
-        self.assertEqual(event.reason, "Failed check: Sign in\nActual: Page stays blank\n\nReproduced twice.")
+        self.assertEqual(event.reason, "Failed check: Sign in\n\nReproduced twice.")
         saved = workflow.read_session(session.id, self.tester, self.db)
+        self.assertEqual(saved.results[0].actual_result, "Legacy note")
         self.assertEqual(saved.completed_at, completed.completed_at)
         self.assertFalse(saved.can_return_for_fixes)
 
@@ -215,6 +219,27 @@ class TestingWorkflowTests(unittest.TestCase):
         self.assertEqual(self.db.get(TaskStatusHistory, returned.history_id).testing_session_id, second.id)
         self.assertEqual(self.db.get(TestingSession, first.id).status, "Passed")
         self.assertEqual(self.db.get(TestingSession, second.id).status, "Failed")
+
+    def test_task_testing_history_shows_successful_retest_to_project_members(self):
+        first = workflow.start_session(1, workflow.SessionStart(checklist_id=1), self.tester, self.db)
+        workflow.update_result(first.id, first.results[0].id, workflow.ResultUpdate(result="Failed"), self.tester, self.db)
+        workflow.return_from_session(first.id, workflow.ReturnToFixes(reason="Login is broken"), self.tester, self.db)
+        tasks.update_task(1, 1, TaskUpdate(status="In Progress"), self.head, self.db)
+        tasks.update_task(1, 1, TaskUpdate(status="In Testing"), self.head, self.db)
+        second = workflow.start_session(1, workflow.SessionStart(checklist_id=1), self.tester, self.db)
+        self.assertEqual([review.id for review in workflow.list_task_testing_history(1, 1, self.head, self.db)], [first.id])
+        for result in second.results:
+            workflow.update_result(second.id, result.id, workflow.ResultUpdate(result="Passed"), self.tester, self.db)
+        completed = workflow.complete_session(second.id, self.tester, self.db)
+        latest, earlier = workflow.list_task_testing_history(1, 1, self.head, self.db)
+        self.assertEqual(
+            (latest.id, latest.status, latest.checklist_name, latest.tester_name, latest.checks_passed, latest.checks_total),
+            (completed.id, "Passed", "Login test", "tester", 2, 2),
+        )
+        self.assertEqual((earlier.id, earlier.status), (first.id, "Failed"))
+        with self.assertRaises(HTTPException) as denied:
+            workflow.list_task_testing_history(1, 1, self.outside, self.db)
+        self.assertEqual(denied.exception.status_code, 404)
 
     def test_postgresql_protects_history_and_evidence_from_deletion(self):
         if self.db.bind.dialect.name != "postgresql":

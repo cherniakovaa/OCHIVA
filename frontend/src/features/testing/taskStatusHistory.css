@@ -43,7 +43,7 @@
   flex-wrap: wrap;
   gap: 4px 10px;
 }
-.task-history-overview { margin-top: 7px; }
+.task-history-overview { margin-top: 7px; font-size: 13px; }
 .task-history-meta { display: block; color: var(--muted); font-size: 12px; margin-top: 3px; }
 .task-history-status {
   display: inline-flex;
@@ -59,6 +59,13 @@
 }
 .task-history-status > span { width: 7px; height: 7px; border-radius: 50%; }
 .task-history-feedback-body, .task-history-timeline { margin: 0 14px; padding: 0 0 12px; }
+.task-history-reviews { list-style: none; padding: 0; margin: 0; }
+.task-history-reviews > li, .task-history-return { border-top: 1px solid var(--line); padding-block: 8px; }
+.task-history-reviews .task-history-overview { margin-top: 0; }
+.task-history-reviews .task-history-link { margin-top: 4px; }
+.task-history-check-count { color: var(--muted); font-size: 12px; }
+.task-history-return > h3 { margin: 0; font-size: 13px; }
+.task-history-return > .task-history-meta { margin-bottom: 8px; }
 .task-history-failed-checks, .task-history-full-report, .task-history-attachments {
   border-top: 1px solid var(--line);
   padding-block: 8px;

@@ -38,9 +38,6 @@ Additional information:
 type FailedCheck = {
   id: number
   item_text: string
-  expected_result: string | null
-  actual_result: string | null
-  comment: string | null
 }
 
 export default function ReturnToFixes({ taskId, taskPath, sessionId, failedChecks = [], onReturned, onUploaded }: {
@@ -62,9 +59,7 @@ export default function ReturnToFixes({ taskId, taskPath, sessionId, failedCheck
   const [error, setError] = useState('')
   const [attachmentError, setAttachmentError] = useState('')
   const selectedChecks = failedChecks.filter((check) => selectedIds.includes(check.id))
-  const hasSavedExplanation = selectedChecks.length > 0 && selectedChecks.every((check) => check.actual_result || check.comment)
   const description = reason.replace(REASON_TEMPLATE, '').trim()
-    || (reason.trim() === REASON_TEMPLATE.trim() ? '' : reason.trim())
 
   useEffect(() => {
     if (!open) return
@@ -80,7 +75,7 @@ export default function ReturnToFixes({ taskId, taskPath, sessionId, failedCheck
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy) return
-    if (!description && !hasSavedExplanation) {
+    if (!description) {
       setError('Describe what went wrong before returning the task.')
       return
     }
@@ -101,7 +96,7 @@ export default function ReturnToFixes({ taskId, taskPath, sessionId, failedCheck
       await api(sessionId ? `/testing-sessions/${sessionId}/return-to-fixes` : `/tasks/${taskId}/return-to-fixes`, {
         method: 'POST',
         body: JSON.stringify({
-          reason: description ? reason.trim() : null, attachment_id: selectedId,
+          reason: reason.trim(), attachment_id: selectedId,
           failed_result_ids: selectedChecks.map((check) => check.id),
         }),
       })
@@ -132,12 +127,7 @@ export default function ReturnToFixes({ taskId, taskPath, sessionId, failedCheck
         <input type="checkbox" checked={selectedIds.includes(check.id)} disabled={busy} onChange={(event) => {
           setSelectedIds((ids) => event.target.checked ? [...ids, check.id] : ids.filter((id) => id !== check.id))
         }} />
-        <span>
-          <strong>{check.item_text}</strong>
-          {check.expected_result && <span>Expected: {check.expected_result}</span>}
-          {check.actual_result && <span>Actual: {check.actual_result}</span>}
-          {check.comment && <span>Comment: {check.comment}</span>}
-        </span>
+        <span>{check.item_text}</span>
       </label>)}
     </fieldset>}
     <label>Existing attachment <select value={attachmentId} onChange={(event) => { setAttachmentId(event.target.value); setFile(undefined) }} disabled={busy}>
@@ -153,9 +143,9 @@ export default function ReturnToFixes({ taskId, taskPath, sessionId, failedCheck
       <span>{file.name}</span>
       <button type="button" className="button button-outline button-small" disabled={busy} onClick={() => setFile(undefined)}>Remove file</button>
     </div>}
-    <label>{hasSavedExplanation ? 'Additional explanation (optional)' : 'Problem description'}
+    <label>Problem description
       <textarea value={reason} onChange={(event) => setReason(event.target.value)} disabled={busy}
-        required={!hasSavedExplanation} maxLength={4000} rows={6} />
+        required maxLength={4000} rows={6} />
     </label>
     <button className="button button-outline button-small" type="button"
       disabled={busy || templateAdded || reason.trim().length + REASON_TEMPLATE.length + 2 > 4000}
@@ -165,7 +155,7 @@ export default function ReturnToFixes({ taskId, taskPath, sessionId, failedCheck
     {error && <p role="alert" className="project-error">{error}</p>}
     <div className="dialog-actions">
       <button type="button" className="button button-outline" disabled={busy} onClick={() => { setOpen(false); setError('') }}>Cancel</button>
-      <button type="submit" className="button button-primary" disabled={busy || (!description && !hasSavedExplanation)}>
+      <button type="submit" className="button button-primary" disabled={busy || !description}>
         {busy ? 'Returning…' : 'Return task'}
       </button>
     </div>

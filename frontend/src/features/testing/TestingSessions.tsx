@@ -127,12 +127,7 @@ function ResultEditor({ result, sessionId, readOnly, onSaved }: {
     try {
       onSaved(await api<Result>(`/testing-sessions/${sessionId}/results/${result.id}`, {
         method: 'PATCH',
-        body: JSON.stringify({
-          result: fields.get('result'),
-          expected_result: String(fields.get('expected_result')).trim() || null,
-          actual_result: String(fields.get('actual_result')).trim() || null,
-          comment: String(fields.get('comment')).trim() || null,
-        }),
+        body: JSON.stringify({ result: fields.get('result') }),
       }))
       setNotice('Result saved.')
     } catch (failure) {
@@ -158,9 +153,6 @@ function ResultEditor({ result, sessionId, readOnly, onSaved }: {
     <label>Result <select name="result" defaultValue={result.result} disabled={saving}>
       {outcomes.map((outcome) => <option key={outcome}>{outcome}</option>)}
     </select></label>
-    <label>Expected result <textarea name="expected_result" rows={2} maxLength={2000} defaultValue={result.expected_result ?? ''} disabled={saving} /></label>
-    <label>Actual result <textarea name="actual_result" rows={2} maxLength={2000} defaultValue={result.actual_result ?? ''} disabled={saving} /></label>
-    <label>Comment <textarea name="comment" rows={2} maxLength={2000} defaultValue={result.comment ?? ''} disabled={saving} /></label>
     {error && <p role="alert" className="project-error">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     <button type="submit" className="button button-primary button-small" disabled={saving}>{saving ? 'Saving…' : 'Save result'}</button>

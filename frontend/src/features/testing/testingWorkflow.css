@@ -1,17 +1,16 @@
 .task-testing-form { display: grid; gap: 10px; padding-block: 12px; }
 .task-testing-form h3 { margin: 0; font-size: 15px; }
 .task-testing-form label, .testing-result-form label { display: grid; gap: 5px; font-size: 12px; }
-.task-testing-form label > :is(select, textarea), .testing-result-form label > :is(select, textarea) {
+.task-testing-form label > :is(select, textarea), .testing-result-form label > select {
   width: 100%; padding: 8px 12px; border: 1px solid var(--card-border);
   color: var(--ink); background: var(--surface); font: inherit;
 }
-.task-testing-form textarea, .testing-result-form textarea { resize: vertical; }
+.task-testing-form textarea { resize: vertical; }
 .task-testing-form > button { justify-self: start; }
 .testing-return-checks { display: grid; gap: 8px; min-width: 0; margin: 0; border: 1px solid var(--card-border); border-radius: 12px; }
 .testing-return-checks label { grid-template-columns: auto minmax(0, 1fr); align-items: start; }
 .testing-return-checks label > input[type="checkbox"] { width: auto; margin: 2px 0 0; accent-color: var(--accent); }
-.testing-return-checks label > span { display: grid; gap: 3px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.testing-return-checks label > span > span { color: var(--muted); }
+.testing-return-checks label > span { white-space: pre-wrap; overflow-wrap: anywhere; }
 .task-testing-file { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; overflow-wrap: anywhere; }
 .task-testing-reason { white-space: pre-wrap; overflow-wrap: anywhere; }
 .testing-session-title { flex: 1 1 150px; min-width: 0; overflow-wrap: anywhere; }
