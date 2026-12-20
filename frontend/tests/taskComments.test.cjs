@@ -9,6 +9,7 @@ function harness(filename, imports) {
   const states = []
   const refs = []
   const pending = []
+  const cleanups = []
   let stateIndex = 0
   let refIndex = 0
   let first = true
@@ -39,10 +40,11 @@ function harness(filename, imports) {
       stateIndex = 0
       refIndex = 0
       const tree = exports.default(props)
-      if (first) pending.forEach(effect => effect())
+      if (first) pending.forEach(effect => cleanups.push(effect()))
       first = false
       return tree
     },
+    close() { cleanups.forEach(cleanup => cleanup?.()) },
   }
 }
 
@@ -122,4 +124,53 @@ test('testing feedback shows the selected historical report instead of the lates
   const tree = app.render({ ...props, feedbackSelection: { id: 110 } })
   assert.equal(findAll(tree, node => node.props.children === 'Earlier report').length, 1)
   assert.equal(findAll(tree, node => node.props.children === 'Latest report').length, 0)
+})
+
+test('live comments reconnect and refresh the feed after reconnecting', () => {
+  const old = { WebSocket: global.WebSocket, window: global.window, localStorage: global.localStorage }
+  const sockets = []
+  const timers = new Map()
+  let nextTimer = 0
+  let app
+  global.localStorage = { getItem: () => 'test-session' }
+  global.window = {
+    setTimeout(callback) { timers.set(++nextTimer, callback); return nextTimer },
+    clearTimeout(id) { timers.delete(id) },
+  }
+  global.WebSocket = class {
+    constructor(url) { this.url = url; sockets.push(this) }
+    send(data) { this.sent = data }
+    close() { this.closed = true }
+  }
+  function runTimer() {
+    const [id, callback] = timers.entries().next().value
+    timers.delete(id)
+    callback()
+  }
+  try {
+    app = harness('components/useTaskCommentActivity.ts', {
+      '../api/client': { apiWebSocketUrl: path => 'ws://example.test/api' + path },
+    })
+    assert.equal(app.render(taskPath), 0)
+    assert.equal(sockets[0].url, 'ws://example.test/api' + taskPath + '/comments/live')
+    sockets[0].onopen()
+    assert.equal(sockets[0].sent, 'test-session')
+    sockets[0].onmessage({ data: 'ready' })
+    sockets[0].onmessage({ data: 'comments_changed' })
+    assert.equal(timers.size, 1)
+    runTimer()
+    assert.equal(app.render(taskPath), 1)
+    sockets[0].onclose({ code: 1006 })
+    runTimer()
+    assert.equal(sockets.length, 2)
+    sockets[1].onmessage({ data: 'ready' })
+    runTimer()
+    assert.equal(app.render(taskPath), 2)
+    sockets[1].onclose({ code: 1008 })
+    assert.equal(timers.size, 0)
+  } finally {
+    app?.close()
+    Object.assign(global, old)
+  }
+  assert.equal(sockets[1].closed, true)
 })

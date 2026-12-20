@@ -13,6 +13,7 @@ from app.api.users import router as users_router
 from app.api.workspace_users import router as workspace_users_router
 from app.api.projects import router as projects_router
 from app.api.tasks import router as tasks_router
+from app.api.task_comment_socket import router as task_comment_socket_router
 from app.api.testing_queue import router as testing_queue_router
 from app.api.testing_sessions import router as testing_sessions_router
 from app.api.tester_checklists import router as tester_checklists_router
@@ -53,6 +54,7 @@ app.include_router(users_router)
 app.include_router(workspace_users_router)
 app.include_router(projects_router)
 app.include_router(tasks_router)
+app.include_router(task_comment_socket_router)
 app.include_router(testing_queue_router)
 app.include_router(testing_sessions_router)
 app.include_router(tester_checklists_router)

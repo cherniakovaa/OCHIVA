@@ -22,9 +22,10 @@ const PAGE_SIZE = 25
 const commentDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
 const commentTime = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 
-export default function TaskComments({ taskPath, status, onViewFeedback }: {
+export default function TaskComments({ taskPath, status, activityRevision, onViewFeedback }: {
   taskPath: string
   status: string
+  activityRevision: number
   onViewFeedback: (historyId: number) => void
 }) {
   const headingId = useId()
@@ -75,7 +76,7 @@ export default function TaskComments({ taskPath, status, onViewFeedback }: {
   useEffect(() => {
     void loadComments(0)
     return () => readRequest.current?.abort()
-  }, [loadComments, status])
+  }, [loadComments, status, activityRevision])
   useEffect(() => () => writeRequest.current?.abort(), [])
 
   async function sendComment(event: FormEvent<HTMLFormElement>) {

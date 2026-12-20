@@ -78,9 +78,10 @@ function ReviewSummary({ entry }: { entry: ReviewEntry }) {
   </>
 }
 
-export default function TaskStatusHistory({ taskPath, status, feedbackSelection, onViewFeedback }: {
+export default function TaskStatusHistory({ taskPath, status, activityRevision, feedbackSelection, onViewFeedback }: {
   taskPath: string
   status: string
+  activityRevision: number
   feedbackSelection?: { id: number }
   onViewFeedback: (id: number) => void
 }) {
@@ -107,7 +108,7 @@ export default function TaskStatusHistory({ taskPath, status, feedbackSelection,
       if (!controller.signal.aborted) setReviewsError(failure instanceof Error ? failure.message : 'Could not load test results.')
     })
     return () => controller.abort()
-  }, [taskPath, status])
+  }, [taskPath, status, activityRevision])
 
   async function download(attachmentId: number, filename: string) {
     setDownloading(attachmentId)

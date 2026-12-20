@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.api.dependencies import get_current_user
 from app.api.projects import can_manage_project, get_project_or_404, is_project_head, require_project_member
 from app.core.attachment_deletion import commit_protected_deletion, stage_task_deletion
+from app.core.task_comment_events import publish_task_comment_change
 from app.db.session import get_db
 from app.models.project_member import ProjectMember
 from app.models.project import Project
@@ -241,6 +242,7 @@ def create_task_comment(
     db.flush()
     response = task_comment_response(*db.execute(task_comment_query(task).where(TaskComment.id == comment.id)).one())
     db.commit()
+    publish_task_comment_change(task_id)
     return response
 
 
