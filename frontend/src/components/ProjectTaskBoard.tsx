@@ -13,6 +13,7 @@ export type ProjectTask = {
   project_id: number | null
   project_name?: string | null
   my_minutes?: number
+  tracked_label?: string
   tester_id?: number | null
   visibility?: TaskVisibility
   viewer_ids?: number[]
@@ -157,6 +158,7 @@ export default function ProjectTaskBoard({ tasks, assignees, onOpenTask, onAddTa
                           {task.source_label && <span className={`task-board-source task-board-source-${task.source_kind}`}>
                             <span aria-hidden="true">{task.source_kind === 'personal' ? '•' : '↗'}</span>{task.source_label}
                           </span>}
+                          {task.tracked_label && <span className="task-board-description">Tracked today · {task.tracked_label}</span>}
                           {showTaskContext && !task.source_label && <span className="task-board-description">{task.project_name ?? 'Personal task'}{task.my_minutes ? ` · ${task.my_minutes} min recorded` : ''}</span>}
                           {saving && <span className="task-board-description" role="status">Saving status...</span>}
                           {task.description && <span className="task-board-description">{task.description}</span>}

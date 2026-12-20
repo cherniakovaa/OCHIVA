@@ -1,11 +1,14 @@
 import { Feedback } from '../../components/feedback/Notifications'
 import { useEffect, useMemo, useState } from 'react'
-import { getPMWork, type PMWorkResponse, type ProjectManager } from '../../api/work'
+import { getPMWork, getPMWorkTimeSummary, pmWorkTimeKey, type PMWorkResponse, type ProjectManager } from '../../api/work'
 import WorkPage from './WorkPage'
 import UserAvatar from '../../components/UserAvatar'
 import WorkspacePageHeading from '../../components/WorkspacePageHeading'
 import { getMemberInitials } from '../../components/memberProfile'
 import type { WorkPersonalTask, WorkProject } from './types'
+import { useAuthSession } from '../auth/AuthSession'
+import { timeTrackingChangedEvent } from '../time-tracking/api'
+import { todayRange } from '../time-tracking/DashboardTimeSummary'
 
 type Props = { workspaceId?: number | null; workspaceName: string }
 
@@ -37,10 +40,16 @@ function mapManagerTasks(manager: ProjectManager) {
 }
 
 export default function PMWorkPage({ workspaceId, workspaceName }: Props) {
+  const { session } = useAuthSession()
+  const token = session.status === 'authenticated' ? session.token : null
   const [selectedManagerId, setSelectedManagerId] = useState('all')
   const [data, setData] = useState<PMWorkResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [timeSummary, setTimeSummary] = useState<Awaited<ReturnType<typeof getPMWorkTimeSummary>> | null>(null)
+  const [timeLoading, setTimeLoading] = useState(true)
+  const [timeError, setTimeError] = useState<string | null>(null)
+  const [timeRevision, setTimeRevision] = useState(0)
 
   useEffect(() => {
     if (!workspaceId) {
@@ -48,10 +57,11 @@ export default function PMWorkPage({ workspaceId, workspaceName }: Props) {
       setLoading(false)
       return
     }
-    const token = localStorage.getItem('access_token')
     if (!token) {
-      setError('Your session has expired. Please sign in again.')
-      setLoading(false)
+      if (session.status === 'anonymous' || session.status === 'error') {
+        setError(session.status === 'error' ? session.message : 'Your session has expired. Please sign in again.')
+        setLoading(false)
+      }
       return
     }
     const controller = new AbortController()
@@ -70,7 +80,35 @@ export default function PMWorkPage({ workspaceId, workspaceName }: Props) {
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
-  }, [workspaceId])
+  }, [session, token, workspaceId])
+
+  useEffect(() => {
+    const refresh = () => setTimeRevision((current) => current + 1)
+    window.addEventListener(timeTrackingChangedEvent, refresh)
+    return () => window.removeEventListener(timeTrackingChangedEvent, refresh)
+  }, [])
+
+  useEffect(() => {
+    if (!workspaceId || !token) {
+      setTimeSummary(null)
+      setTimeLoading(session.status === 'checking')
+      setTimeError(session.status === 'error' ? session.message : null)
+      return
+    }
+    const controller = new AbortController()
+    const range = todayRange()
+    setTimeLoading(true)
+    setTimeError(null)
+    void getPMWorkTimeSummary(workspaceId, token, range.start, range.end, controller.signal)
+      .then((summary) => {
+        if (!controller.signal.aborted) setTimeSummary(summary)
+      })
+      .catch((reason: unknown) => {
+        if (!controller.signal.aborted) setTimeError(reason instanceof Error ? reason.message : 'Could not load tracked time.')
+      })
+      .finally(() => { if (!controller.signal.aborted) setTimeLoading(false) })
+    return () => controller.abort()
+  }, [session, token, timeRevision, workspaceId])
 
   const managers = useMemo(() => {
     const availableManagers = data?.project_managers ?? []
@@ -78,6 +116,10 @@ export default function PMWorkPage({ workspaceId, workspaceName }: Props) {
       ? availableManagers
       : availableManagers.filter((manager) => String(manager.user_id) === selectedManagerId)
   }, [data, selectedManagerId])
+
+  const trackedSecondsByTask = useMemo(() => new Map(
+    (timeSummary?.tasks ?? []).map((item) => [pmWorkTimeKey(item.project_manager_id, item.personal_task_id), item.tracked_seconds]),
+  ), [timeSummary])
 
   return (
     <div className="work-page pm-work-page">
@@ -93,6 +135,15 @@ export default function PMWorkPage({ workspaceId, workspaceName }: Props) {
 
       {loading && <p className="work-empty-state" role="status">Loading PM work...</p>}
       {error && <Feedback>{error}</Feedback>}
+      <div className="pm-work-time-status" aria-live="polite">
+        <span className="panel-kicker">Time tracked today (local time)</span>
+        {timeLoading && <span role="status">Loading tracked time...</span>}
+        {timeError && <Feedback>
+          <span>{timeError}</span>{' '}
+          <button className="button button-outline button-small" type="button" onClick={() => setTimeRevision((current) => current + 1)}>Retry</button>
+        </Feedback>}
+        {!timeLoading && !timeError && !timeSummary?.tasks.length && <span>No authorized PM Work task time recorded today.</span>}
+      </div>
       {!loading && !error && !managers.length && <p className="work-empty-state">No Project Managers or Project Heads found in this Workspace.</p>}
       <div className="pm-work-manager-list">
         {!loading && !error && managers.map((manager) => {
@@ -127,6 +178,12 @@ export default function PMWorkPage({ workspaceId, workspaceName }: Props) {
                 ownerName={name}
                 ownerAvatarUrl={manager.avatar_url}
                 initialTasks={mapped.tasks}
+                trackedSecondsByPersonalTask={new Map(mapped.tasks.map((task) => [
+                  task.apiId,
+                  trackedSecondsByTask.get(pmWorkTimeKey(manager.user_id, task.apiId)) ?? 0,
+                ]))}
+                trackedTimeLoading={timeLoading}
+                trackedTimeError={Boolean(timeError)}
                 initialFilter="all"
                 allowCreate={false}
                 allowMove={false}

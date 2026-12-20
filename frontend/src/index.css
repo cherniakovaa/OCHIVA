@@ -522,6 +522,7 @@ textarea { border-radius: var(--control-radius-multiline); }
 .pm-work-manager-picker { display: grid; gap: 5px; min-width: 190px; color: #aaa7b2; font-size: 10px; text-transform: uppercase; letter-spacing: .08em; }
 .pm-work-manager-picker select { min-width: 190px; padding: 0 12px; border: 1px solid rgba(255,255,255,.17); border-radius: 9999px; color: #f0eef0; background: #30303d; font: inherit; font-size: 12px; text-transform: none; letter-spacing: normal; }
 .pm-work-manager-list { display: grid; gap: 18px; }
+.pm-work-time-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 14px; color: #aaa7b2; font-size: 12px; }
 .pm-work-manager-section { overflow: hidden; border: 1px solid rgba(255,255,255,.1); border-radius: 14px; background: rgba(38,39,49,.72); }
 .pm-work-manager-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 19px; border-bottom: 1px solid rgba(255,255,255,.1); }
 .pm-work-manager-heading h2 { margin: 5px 0 0; color: #f0eef0; font-size: 19px; }

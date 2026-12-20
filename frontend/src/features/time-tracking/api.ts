@@ -12,6 +12,12 @@ export const unassigned: TrackingContext = {
 }
 
 export const openTimerEvent = 'ochiva:open-work-timer'
+export const timeTrackingChannelName = 'ochiva-time-tracking'
+export const timeTrackingChangedEvent = 'ochiva:time-tracking-changed'
+
+export function notifyTimeTrackingChanged() {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(timeTrackingChangedEvent))
+}
 
 export function openTimerFor(context: TrackingContext) {
   window.dispatchEvent(new CustomEvent(openTimerEvent, { detail: context }))
@@ -47,6 +53,15 @@ export type TimeRevision = {
   previous_values: TimeEntry
   new_values: TimeEntry
   reason: string | null
+}
+
+export type TimeSummary = {
+  working_seconds: number
+  break_seconds: number
+  timer_seconds: number
+  manual_seconds: number
+  unassigned_task_seconds: number
+  buckets: { date: string; working_seconds: number; break_seconds: number }[]
 }
 
 export type ManualEntry = {
@@ -86,6 +101,16 @@ export function voidTimeEntry(token: string, entry: TimeEntry, reason: string) {
 
 export function getTimeRevisions(token: string, id: number, before?: number) {
   return request<TimeRevision[]>(`${base}/entries/${id}/revisions${before ? `?before_id=${before}` : ''}`, token)
+}
+
+export function getTimeSummary(token: string, start: string, end: string, signal?: AbortSignal) {
+  const query = new URLSearchParams({
+    start,
+    end,
+    scope: 'personal',
+    timezone_name: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+  })
+  return request<TimeSummary>(`${base}/summary?${query}`, token, { signal })
 }
 
 export function formatDuration(seconds: number) {

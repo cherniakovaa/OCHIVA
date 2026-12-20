@@ -1,14 +1,17 @@
-from datetime import date
+from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import or_, select
+from pydantic import AwareDatetime
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
+from app.core.time_tracking import as_utc, clipped_interval
 from app.db.session import get_db
 from app.models.personal_task import PersonalTask
 from app.models.project import Project
 from app.models.project_member import ProjectMember
+from app.models.time_tracking import TimeEntry, utc_now
 from app.models.user import User
 from app.models.workspace_member import WorkspaceMember
 from app.schemas.pm_work import (
@@ -16,6 +19,8 @@ from app.schemas.pm_work import (
     PMWorkProjectResponse,
     PMWorkResponse,
     PMWorkTaskResponse,
+    PMWorkTaskTimeSummary,
+    PMWorkTimeSummaryResponse,
     ProjectManagerResponse,
 )
 
@@ -205,3 +210,69 @@ def read_pm_work(
             for membership, user in managers
         ]
     )
+
+
+@router.get(
+    "/{workspace_id}/pm-work/time-summary",
+    response_model=PMWorkTimeSummaryResponse,
+)
+def read_pm_work_time_summary(
+    workspace_id: int,
+    start: AwareDatetime,
+    end: AwareDatetime,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    start, end = as_utc(start), as_utc(end)
+    if not timedelta(0) < end - start <= timedelta(days=367):
+        raise HTTPException(422, "Select a positive date range of up to 367 days.")
+
+    require_workspace_admin(db, workspace_id, current_user.id)
+    manager_ids = [user.id for _, user in get_project_managers(db, workspace_id)]
+    if not manager_ids:
+        return PMWorkTimeSummaryResponse(tasks=[])
+
+    now = utc_now()
+    matching_entries = and_(
+        TimeEntry.personal_task_id == PersonalTask.id,
+        TimeEntry.user_id == PersonalTask.owner_id,
+        TimeEntry.workspace_id == workspace_id,
+        TimeEntry.context_kind == "personal_task",
+        TimeEntry.entry_type == "work",
+        TimeEntry.voided_at.is_(None),
+        TimeEntry.started_at < min(end, now),
+        or_(TimeEntry.ended_at.is_(None), TimeEntry.ended_at > start),
+    )
+    rows = db.execute(
+        select(
+            PersonalTask.id,
+            PersonalTask.owner_id,
+            TimeEntry.started_at,
+            TimeEntry.ended_at,
+        )
+        .outerjoin(TimeEntry, matching_entries)
+        .where(
+            PersonalTask.workspace_id == workspace_id,
+            PersonalTask.owner_id.in_(manager_ids),
+            PersonalTask.visibility == "work",
+        )
+        .order_by(PersonalTask.owner_id, PersonalTask.id)
+    )
+
+    totals: dict[int, float] = {}
+    owners: dict[int, int] = {}
+    for task_id, owner_id, started_at, ended_at in rows:
+        owners[task_id] = owner_id
+        totals.setdefault(task_id, 0.0)
+        if started_at is not None:
+            _, _, seconds = clipped_interval(started_at, ended_at, start, end, now)
+            totals[task_id] += seconds
+
+    return PMWorkTimeSummaryResponse(tasks=[
+        PMWorkTaskTimeSummary(
+            project_manager_id=owners[task_id],
+            personal_task_id=task_id,
+            tracked_seconds=seconds,
+        )
+        for task_id, seconds in totals.items()
+    ])

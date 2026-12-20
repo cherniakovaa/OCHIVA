@@ -18,7 +18,7 @@ import UserAvatar from '../../components/UserAvatar'
 import { getMemberDisplayName, getMemberInitials } from '../../components/memberProfile'
 import { assignedTaskTransition } from '../../components/taskWorkflow'
 import { getDateKey } from '../calendar/calendarUtils'
-import { openTimerFor, unassigned } from '../time-tracking/api'
+import { formatDuration, openTimerFor, unassigned } from '../time-tracking/api'
 import { workTaskPriorities, workTaskStatuses, type WorkPersonalTask, type WorkProject, type WorkTask, type WorkTaskStatus } from './types'
 
 type Props = {
@@ -33,6 +33,9 @@ type Props = {
   allowMove?: boolean
   showHeader?: boolean
   assigneeDirectory?: TaskPeople
+  trackedSecondsByPersonalTask?: ReadonlyMap<number, number>
+  trackedTimeLoading?: boolean
+  trackedTimeError?: boolean
 }
 
 type TaskFilter = 'all' | 'project' | 'personal'
@@ -68,6 +71,7 @@ function mapPersonalTask(task: PersonalTask, projects: Map<number, WorkProject>,
 
 export default function WorkPage({
   workspaceId, role, ownerId, ownerName, ownerAvatarUrl, initialTasks, assigneeDirectory,
+  trackedSecondsByPersonalTask, trackedTimeLoading = false, trackedTimeError = false,
   initialFilter = 'all', allowCreate = true, allowMove = true, showHeader = true,
 }: Props) {
   const [filter, setFilter] = useState<TaskFilter>(initialFilter)
@@ -157,6 +161,9 @@ export default function WorkPage({
     assignee_ids: task.kind === 'personal' ? [task.ownerId] : task.assigneeIds ?? [],
     created_by: task.kind === 'personal' ? task.ownerId : 0, created_at: task.updatedAt, updated_at: task.updatedAt,
     source_kind: task.kind,
+    tracked_label: task.kind === 'personal' && !trackedTimeLoading
+      ? trackedTimeError ? 'Unavailable' : formatDuration(trackedSecondsByPersonalTask?.get(task.apiId) ?? 0)
+      : undefined,
     source_label: task.kind === 'personal'
       ? (task.project ? `Personal task · ${task.project.name}` : 'Personal task')
       : `Project task · ${task.project.name}`,

@@ -21,6 +21,18 @@ def as_utc(value: datetime) -> datetime:
     return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
 
 
+def clipped_interval(
+    started_at: datetime,
+    ended_at: datetime | None,
+    start: datetime,
+    end: datetime,
+    now: datetime,
+) -> tuple[datetime, datetime, float]:
+    first = max(as_utc(start), as_utc(started_at))
+    last = min(as_utc(end), as_utc(ended_at) if ended_at else as_utc(now))
+    return first, last, max(0, (last - first).total_seconds())
+
+
 def lock_user(db: Session, user_id: int) -> None:
     db.execute(select(User.id).where(User.id == user_id).with_for_update()).scalar_one()
 
