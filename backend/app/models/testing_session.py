@@ -49,6 +49,7 @@ class TestingResult(Base):
 
 class TaskStatusHistory(Base):
     __tablename__ = "task_status_history"
+    __table_args__ = (UniqueConstraint("task_id", "id", name="uq_task_history_task_id"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", name="fk_task_history_task"), index=True)
