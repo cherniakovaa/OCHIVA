@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.api.dependencies import get_current_user
 from app.api.projects import can_manage_project
 from app.core.time_tracking import (
-    as_utc, change_timer, commit, lock_user, manual_values, owned_entry, resolve_context,
+    as_utc, change_timer, clipped_interval, commit, lock_user, manual_values, owned_entry, resolve_context,
     revise, start_timer, timer_state, unfinished_session,
 )
 from app.db.session import get_db
@@ -199,9 +199,7 @@ def summary(
     totals: defaultdict[str, float] = defaultdict(float)
     buckets: defaultdict[str, list[float]] = defaultdict(lambda: [0.0, 0.0])
     for entry in rows:
-        first = max(start, as_utc(entry.started_at))
-        last = min(end, as_utc(entry.ended_at) if entry.ended_at else now)
-        seconds = max(0, (last - first).total_seconds())
+        first, last, seconds = clipped_interval(entry.started_at, entry.ended_at, start, end, now)
         totals[entry.entry_type] += seconds
         if entry.entry_type == "work":
             totals[entry.source] += seconds

@@ -27,6 +27,7 @@ import { api } from '../api/client'
 import TestingHub, { type TestingContext } from '../features/testing/TestingHub'
 import WorkTimer from '../features/time-tracking/WorkTimer'
 import { useAuthSession } from '../features/auth/AuthSession'
+import DashboardTimeSummary from '../features/time-tracking/DashboardTimeSummary'
 
 type View = 'dashboard' | 'my-work' | 'pm-work' | 'testing-hub' | 'projects' | 'users' | 'reports' | 'settings' | 'notifications' | 'chat' | 'calendar'
 type Workspace = Pick<ApiWorkspace, 'id' | 'name'> & Partial<Pick<ApiWorkspace, 'project_creation_policy'>>
@@ -375,11 +376,12 @@ export default function DashboardPage() {
         <section className="admin-content">
           {activeView === 'dashboard' ? (
             usesPersonalOverview && projectWorkspaceId && currentUser
-              ? <EmployeeOverview key={`dashboard:${projectWorkspaceId}`} workspaceId={projectWorkspaceId} mode="dashboard" />
+              ? <EmployeeOverview key={`dashboard:${projectWorkspaceId}`} workspaceId={projectWorkspaceId} mode="dashboard" accessToken={accessToken} />
               : <DashboardOverview
               workspaceName={workspaceName}
               workspaceId={projectWorkspaceId}
               adminWorkspaceId={position?.role === 'Admin' ? projectWorkspaceId : null}
+              token={accessToken}
             />
           ) : activeView === 'my-work' ? (
             projectWorkspaceId && currentUser && position ? <MyWorkPage
@@ -419,7 +421,7 @@ export default function DashboardPage() {
             />
           ) : activeView === 'reports' ? (
             usesPersonalOverview && projectWorkspaceId && currentUser
-              ? <EmployeeOverview key={`reports:${projectWorkspaceId}`} workspaceId={projectWorkspaceId} mode="reports" />
+              ? <EmployeeOverview key={`reports:${projectWorkspaceId}`} workspaceId={projectWorkspaceId} mode="reports" accessToken={accessToken} />
               : <StatisticsPage workspaceName={workspaceName} projects={statisticsProjects} />
           ) : activeView === 'calendar' ? (
             <CalendarPage
@@ -438,10 +440,11 @@ export default function DashboardPage() {
   )
 }
 
-function DashboardOverview({ workspaceName, workspaceId, adminWorkspaceId }: {
+function DashboardOverview({ workspaceName, workspaceId, adminWorkspaceId, token }: {
   workspaceName: string
   workspaceId: number | null
   adminWorkspaceId: number | null
+  token: string | null
 }) {
   return (
     <div className="dashboard-overview">
@@ -453,7 +456,7 @@ function DashboardOverview({ workspaceName, workspaceId, adminWorkspaceId }: {
 
       <div className="overview-grid">
         <FutureDashboardCard title="Activity" label="Team pulse" description="Team activity and active member insights will appear here." icon="dashboard" />
-        <FutureDashboardCard title="Work time" label="Team effort" description="Tracked hours and workload reports will appear here." icon="clock" />
+        <DashboardTimeSummary token={token} />
         {adminWorkspaceId !== null && <ManageMembersCard key={adminWorkspaceId} workspaceId={adminWorkspaceId} />}
         <DashboardCalendarPreview key={workspaceId} workspaceId={workspaceId} />
       </div>

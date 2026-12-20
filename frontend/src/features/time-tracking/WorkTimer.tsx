@@ -4,7 +4,8 @@ import { ApiError } from '../../api/errors'
 import ContextFields, { type WorkspaceOption } from './ContextFields'
 import TimeHistory from './TimeHistory'
 import {
-  changeTimer, formatDuration, getTimer, openTimerEvent, type TimerAction, type TimerState,
+  changeTimer, formatDuration, getTimer, notifyTimeTrackingChanged, openTimerEvent,
+  timeTrackingChannelName, type TimerAction, type TimerState,
   type TrackingContext, unassigned,
 } from './api'
 import './timeTracking.css'
@@ -55,11 +56,14 @@ export default function WorkTimer({ token, workspaces }: { token: string; worksp
   useEffect(() => {
     void sync()
     const interval = window.setInterval(() => void sync(), 15000)
-    const update = () => { void sync() }
+    const update = () => {
+      void sync()
+      notifyTimeTrackingChanged()
+    }
     window.addEventListener('focus', update)
     window.addEventListener('online', update)
     if (typeof BroadcastChannel !== 'undefined') {
-      channel.current = new BroadcastChannel('ochiva-time-tracking')
+      channel.current = new BroadcastChannel(timeTrackingChannelName)
       channel.current.onmessage = update
     }
     return () => {
@@ -107,6 +111,7 @@ export default function WorkTimer({ token, workspaces }: { token: string; worksp
       if (action === 'start') startKey.current = ''
       setDraft(result.context ?? unassigned)
       channel.current?.postMessage('changed')
+      notifyTimeTrackingChanged()
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not change the timer.')
       notify({
@@ -179,7 +184,11 @@ export default function WorkTimer({ token, workspaces }: { token: string; worksp
               <button type="button" className="button button-outline" disabled={busy || offline} onClick={() => void act('stop')}>Stop</button>
             </>}
           </div>
-        </div> : <TimeHistory token={token} workspaces={workspaces} onChanged={() => { void sync(); channel.current?.postMessage('changed') }} />}
+        </div> : <TimeHistory token={token} workspaces={workspaces} onChanged={() => {
+          void sync()
+          channel.current?.postMessage('changed')
+          notifyTimeTrackingChanged()
+        }} />}
       </div>}
     </dialog>
   </>

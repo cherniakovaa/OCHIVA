@@ -1,8 +1,9 @@
 import unittest
-from datetime import date
+from datetime import date, datetime, timezone
+from uuid import uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import Session
 
 from app.api import personal_tasks, pm_work, tasks
@@ -12,6 +13,7 @@ from app.models.personal_task import PersonalTask
 from app.models.project import Project
 from app.models.project_member import ProjectMember
 from app.models.task import Task, TaskComment
+from app.models.time_tracking import TimeEntry, WorkSession
 from app.models.user import User
 from app.models.workspace import Workspace
 from app.models.workspace_member import WorkspaceMember
@@ -44,6 +46,58 @@ def test_admin_pm_work_lists_each_project_manager_once(client, registered_user, 
     managers = response.json()["project_managers"]
     assert [entry["user_id"] for entry in managers] == [manager.id]
     assert [project["name"] for project in managers[0]["projects"]] == ["First", "Second"]
+
+
+def test_pm_work_time_summary_route_returns_admin_scoped_totals(client, registered_user, db_session):
+    admin = registered_user["user"]
+    workspace_id = db_session.scalar(select(Workspace.id).where(Workspace.created_by == admin.id))
+    manager = User(
+        username="time_summary_pm",
+        email="time-summary-pm@example.test",
+        password_hash="fixture",
+    )
+    project = Project(name="Tracked work", workspace_id=workspace_id, created_by=admin.id)
+    db_session.add_all([manager, project])
+    db_session.flush()
+    task = PersonalTask(workspace_id=workspace_id, owner_id=manager.id, title="Visible", visibility="work")
+    db_session.add_all([
+        WorkspaceMember(workspace_id=workspace_id, user_id=manager.id, role="PM"),
+        ProjectMember(project_id=project.id, user_id=manager.id, role="PM"),
+        task,
+    ])
+    db_session.flush()
+    db_session.add(TimeEntry(
+        user_id=manager.id,
+        workspace_id=workspace_id,
+        personal_task_id=task.id,
+        context_kind="personal_task",
+        request_key=str(uuid4()),
+        started_at=datetime(2026, 10, 25, 8, tzinfo=timezone.utc),
+        ended_at=datetime(2026, 10, 25, 8, 30, tzinfo=timezone.utc),
+        entry_type="work",
+        source="manual",
+    ))
+    db_session.commit()
+
+    params = {
+        "start": "2026-10-25T00:00:00Z",
+        "end": "2026-10-26T00:00:00Z",
+    }
+    path = f"/api/workspaces/{workspace_id}/pm-work/time-summary"
+    response = client.get(path, headers={"Authorization": f"Bearer {create_access_token(admin.id)}"}, params=params)
+    assert response.status_code == 200
+    assert response.json()["tasks"] == [{
+        "project_manager_id": manager.id,
+        "personal_task_id": task.id,
+        "tracked_seconds": 1800.0,
+    }]
+
+    forbidden = client.get(
+        path,
+        headers={"Authorization": f"Bearer {create_access_token(manager.id)}"},
+        params=params,
+    )
+    assert forbidden.status_code == 403
 
 
 class MyWorkApiTests(unittest.TestCase):
@@ -304,13 +358,140 @@ class MyWorkApiTests(unittest.TestCase):
         self.assertEqual(comment.body, "Fix the failing case")
 
     def test_pm_work_is_admin_only_and_workspace_scoped(self):
+        start = datetime(2026, 10, 25, 9, tzinfo=timezone.utc)
+        end = datetime(2026, 10, 25, 10, tzinfo=timezone.utc)
         with self.assertRaises(HTTPException) as non_admin:
             pm_work.read_pm_work(1, current_user=self.pm, db=self.db)
         self.assertEqual(non_admin.exception.status_code, 403)
+        with self.assertRaises(HTTPException) as time_non_admin:
+            pm_work.read_pm_work_time_summary(1, start, end, current_user=self.pm, db=self.db)
+        self.assertEqual(time_non_admin.exception.status_code, 403)
 
         with self.assertRaises(HTTPException) as unknown_workspace:
             pm_work.read_pm_work(2, current_user=self.admin, db=self.db)
         self.assertEqual(unknown_workspace.exception.status_code, 404)
+        with self.assertRaises(HTTPException) as time_unknown_workspace:
+            pm_work.read_pm_work_time_summary(2, start, end, current_user=self.admin, db=self.db)
+        self.assertEqual(time_unknown_workspace.exception.status_code, 404)
+
+    def test_pm_work_time_summary_is_batched_private_safe_and_workspace_scoped(self):
+        start = datetime(2026, 10, 25, 9, tzinfo=timezone.utc)
+        end = datetime(2026, 10, 25, 10, tzinfo=timezone.utc)
+        first_project = Project(id=1, workspace_id=1, name="First", created_by=self.admin.id)
+        second_project = Project(id=2, workspace_id=2, name="Second", created_by=self.other.id)
+        first_manager_task = PersonalTask(
+            workspace_id=1, owner_id=self.pm.id, title="Work task", visibility="work",
+        )
+        private_task = PersonalTask(
+            workspace_id=1, owner_id=self.pm.id, title="Private task", visibility="private",
+        )
+        second_manager_task = PersonalTask(
+            workspace_id=2, owner_id=self.other.id, title="Other workspace task", visibility="work",
+        )
+        self.db.add_all([
+            first_project,
+            second_project,
+            ProjectMember(project_id=1, user_id=self.pm.id, role="PM"),
+            ProjectMember(project_id=2, user_id=self.other.id, role="PM"),
+            first_manager_task,
+            private_task,
+            second_manager_task,
+        ])
+        self.db.flush()
+
+        def entry(
+            task,
+            owner,
+            workspace_id,
+            began,
+            finished,
+            *,
+            entry_type="work",
+            voided_at=None,
+            work_session_id=None,
+            source="manual",
+        ):
+            return TimeEntry(
+                work_session_id=work_session_id,
+                user_id=owner.id,
+                workspace_id=workspace_id,
+                personal_task_id=task.id,
+                context_kind="personal_task",
+                request_key=None if source == "timer" else str(uuid4()),
+                started_at=began,
+                ended_at=finished,
+                entry_type=entry_type,
+                source=source,
+                voided_at=voided_at,
+            )
+
+        break_start = datetime(2026, 10, 25, 9, tzinfo=timezone.utc)
+        break_end = datetime(2026, 10, 25, 10, tzinfo=timezone.utc)
+        break_session = WorkSession(
+            user_id=self.pm.id,
+            start_key=str(uuid4()),
+            started_at=break_start,
+            ended_at=break_end,
+            status="completed",
+        )
+        self.db.add(break_session)
+        self.db.flush()
+
+        self.db.add_all([
+            # The first interval is clipped to the requested hour (3600 seconds).
+            entry(first_manager_task, self.pm, 1,
+                  datetime(2026, 10, 25, 8, 30, tzinfo=timezone.utc),
+                  datetime(2026, 10, 25, 10, 30, tzinfo=timezone.utc)),
+            # This represents the current corrected interval (1800 seconds).
+            entry(first_manager_task, self.pm, 1,
+                  datetime(2026, 10, 25, 9, 15, tzinfo=timezone.utc),
+                  datetime(2026, 10, 25, 9, 45, tzinfo=timezone.utc)),
+            entry(first_manager_task, self.pm, 1,
+                  datetime(2026, 10, 25, 9, tzinfo=timezone.utc),
+                  datetime(2026, 10, 25, 10, tzinfo=timezone.utc),
+                  voided_at=datetime(2026, 10, 25, 10, 1, tzinfo=timezone.utc)),
+            entry(first_manager_task, self.pm, 1,
+                  break_start, break_end, entry_type="break",
+                  work_session_id=break_session.id, source="timer"),
+            entry(private_task, self.pm, 1,
+                  datetime(2026, 10, 25, 9, tzinfo=timezone.utc),
+                  datetime(2026, 10, 25, 10, tzinfo=timezone.utc)),
+            # A mismatched historical workspace id must not cross the workspace boundary.
+            entry(second_manager_task, self.other, 1,
+                  datetime(2026, 10, 25, 9, tzinfo=timezone.utc),
+                  datetime(2026, 10, 25, 10, tzinfo=timezone.utc)),
+            entry(second_manager_task, self.other, 2,
+                  datetime(2026, 10, 25, 9, 30, tzinfo=timezone.utc),
+                  datetime(2026, 10, 25, 9, 45, tzinfo=timezone.utc)),
+        ])
+        self.db.commit()
+
+        time_entry_queries = []
+
+        def capture_time_entry_query(_connection, _cursor, statement, _parameters, _context, _executemany):
+            if "time_entries" in statement.lower():
+                time_entry_queries.append(statement)
+
+        event.listen(self.engine, "before_cursor_execute", capture_time_entry_query)
+        try:
+            first_result = pm_work.read_pm_work_time_summary(
+                1, start, end, current_user=self.admin, db=self.db,
+            )
+        finally:
+            event.remove(self.engine, "before_cursor_execute", capture_time_entry_query)
+
+        self.assertEqual(len(time_entry_queries), 1)
+        self.assertEqual(len(first_result.tasks), 1)
+        self.assertEqual(first_result.tasks[0].personal_task_id, first_manager_task.id)
+        self.assertEqual(first_result.tasks[0].project_manager_id, self.pm.id)
+        self.assertEqual(first_result.tasks[0].tracked_seconds, 5400)
+
+        second_result = pm_work.read_pm_work_time_summary(
+            2, start, end, current_user=self.other, db=self.db,
+        )
+        self.assertEqual(len(second_result.tasks), 1)
+        self.assertEqual(second_result.tasks[0].personal_task_id, second_manager_task.id)
+        self.assertEqual(second_result.tasks[0].tracked_seconds, 900)
 
     def test_personal_task_updates_require_owner(self):
         task = PersonalTask(workspace_id=1, owner_id=self.pm.id, title="Private task")

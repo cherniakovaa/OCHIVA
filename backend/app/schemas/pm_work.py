@@ -45,3 +45,13 @@ class PMWorkManagerResponse(ProjectManagerResponse):
 
 class PMWorkResponse(BaseModel):
     project_managers: list[PMWorkManagerResponse]
+
+
+class PMWorkTaskTimeSummary(BaseModel):
+    project_manager_id: int
+    personal_task_id: int
+    tracked_seconds: float
+
+
+class PMWorkTimeSummaryResponse(BaseModel):
+    tasks: list[PMWorkTaskTimeSummary] = Field(default_factory=list)

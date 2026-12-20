@@ -98,6 +98,16 @@ export type PMWorkResponse = {
   project_managers: ProjectManager[]
 }
 
+export type PMWorkTimeSummary = {
+  tasks: Array<{
+    project_manager_id: number
+    personal_task_id: number
+    tracked_seconds: number
+  }>
+}
+
+export const pmWorkTimeKey = (projectManagerId: number, personalTaskId: number) => `${projectManagerId}:${personalTaskId}`
+
 export function getMyWork(workspaceId: number, token: string, signal?: AbortSignal) {
   return request<MyWorkResponse>(`/api/workspaces/${workspaceId}/work/my`, token, { signal })
 }
@@ -140,6 +150,11 @@ export function getProjectManagers(workspaceId: number, token: string, signal?: 
 export function getPMWork(workspaceId: number, token: string, projectManagerId?: number, signal?: AbortSignal) {
   const query = projectManagerId === undefined ? '' : `?project_manager_id=${projectManagerId}`
   return request<PMWorkResponse>(`/api/workspaces/${workspaceId}/pm-work${query}`, token, { signal })
+}
+
+export function getPMWorkTimeSummary(workspaceId: number, token: string, start: string, end: string, signal?: AbortSignal) {
+  const query = new URLSearchParams({ start, end })
+  return request<PMWorkTimeSummary>(`/api/workspaces/${workspaceId}/pm-work/time-summary?${query}`, token, { signal })
 }
 
 

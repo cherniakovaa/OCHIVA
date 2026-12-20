@@ -8,15 +8,18 @@ import WorkspacePageHeading from '../components/WorkspacePageHeading'
 import { formatTaskDate, TaskPriorityBadge, taskStatuses } from '../components/ProjectTaskBoard'
 import DashboardCalendarPreview from '../features/calendar/DashboardCalendarPreview'
 import { getDateKey } from '../features/calendar/calendarUtils'
+import { formatDuration } from '../features/time-tracking/api'
+import { useTodayTimeSummary } from '../features/time-tracking/DashboardTimeSummary'
 
 type OverviewTask = (MyWorkResponse['project_tasks'][number] | MyWorkResponse['personal_tasks'][number]) & {
   kind: 'project' | 'personal'
   project_name: string | null
 }
 
-export default function EmployeeOverview({ workspaceId, mode }: {
+export default function EmployeeOverview({ workspaceId, mode, accessToken }: {
   workspaceId: number
   mode: 'dashboard' | 'reports'
+  accessToken: string | null
 }) {
   const [period, setPeriod] = useState(reportPeriod)
   const [projectId, setProjectId] = useState('')
@@ -25,6 +28,7 @@ export default function EmployeeOverview({ workspaceId, mode }: {
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
   const dashboard = mode === 'dashboard'
+  const todayTime = useTodayTimeSummary(dashboard ? accessToken : null)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -66,6 +70,10 @@ export default function EmployeeOverview({ workspaceId, mode }: {
       && (!projectId || String(task.project_id) === projectId) && (!status || task.status === status)
   })
   const completed = reportTasks.filter((task) => task.status === 'Done')
+  const todayTimeValue = todayTime.state.status === 'ready'
+    ? formatDuration(todayTime.state.workingSeconds)
+    : todayTime.state.status === 'empty' ? '00:00:00'
+      : todayTime.state.status === 'error' ? 'Unavailable' : 'Loading…'
   const completionByProject = new Map<number | null, { key: number | string; label: string; count: number }>()
   for (const task of completed) {
     const group = completionByProject.get(task.project_id)
@@ -73,7 +81,7 @@ export default function EmployeeOverview({ workspaceId, mode }: {
     else completionByProject.set(task.project_id, { key: task.project_id ?? 'personal', label: task.project_name ?? 'Personal tasks', count: 1 })
   }
   const metrics: [string, string | number][] = dashboard ? [
-    ["Today's work time", '—'], ['My active tasks', active.length],
+    ["Today's work time", todayTimeValue], ['My active tasks', active.length],
     ['Completed this month', '—'], ['Overdue tasks', active.filter(overdue).length],
   ] : [
     ['Assigned tasks', reportTasks.length], ['Completed tasks', completed.length],
@@ -98,6 +106,12 @@ export default function EmployeeOverview({ workspaceId, mode }: {
       >
         {error ? <Feedback><p>{error}</p>{retryButton}</Feedback> : !work ? <p className="dashboard-summary-status" role="status">Loading work statistics…</p> : <>
           <DashboardSummaryStats metrics={metrics} />
+          {todayTime.state.status === 'loading' && <p className="dashboard-summary-status" role="status">Loading today’s work time…</p>}
+          {todayTime.state.status === 'empty' && <p className="dashboard-summary-status">No work time recorded today.</p>}
+          {todayTime.state.status === 'error' && <Feedback>
+            <p>{todayTime.state.message}</p>
+            <button type="button" className="button button-outline button-small" onClick={todayTime.retry}>Retry work time</button>
+          </Feedback>}
           <AssignedTaskPreview tasks={focus} />
         </>}
       </DashboardSummaryCard>
