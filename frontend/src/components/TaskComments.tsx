@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 'react'
+import { Fragment, type FormEvent, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { api } from '../api/client'
 import { Feedback, useNotify } from './feedback/Notifications'
 import { showApiFieldFeedback, showFieldFeedback } from './feedback/formValidation'
@@ -19,7 +19,8 @@ type CommentEntry = {
 }
 
 const PAGE_SIZE = 25
-const commentTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+const commentDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
+const commentTime = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 
 export default function TaskComments({ taskPath, status, onViewFeedback }: {
   taskPath: string
@@ -123,34 +124,50 @@ export default function TaskComments({ taskPath, status, onViewFeedback }: {
     {nextOffset != null && !loadError && <button type="button" className="button button-outline button-small"
       disabled={loading || saving} onClick={() => void loadComments(nextOffset)}>Load earlier comments</button>}
     {entries.length > 0 && <ol className="task-comments-list">
-      {entries.map((entry) => {
+      {entries.map((entry, index) => {
+        const timestamp = new Date(entry.created_at)
+        const dateLabel = commentDate.format(timestamp)
+        const previousEntry = entries[index - 1]
+        const startsDay = !previousEntry || commentDate.format(new Date(previousEntry.created_at)) !== dateLabel
         const historyId = entry.status_history_id
         const isReturn = entry.kind === 'testing_return' && historyId != null
-        return <li className="task-comments-entry" key={entry.id}>
-          {isReturn ? <span className="task-comments-return-icon" aria-hidden="true">↩</span>
-            : <UserAvatar className="users-avatar" avatarUrl={entry.avatar_url}
-              cacheKey={String(entry.user_id)} initials={getMemberInitials(entry.author)} alt="" />}
-          <div className="task-comments-entry-content">
-            <header>
-              <span><strong>{entry.author}</strong>{isReturn && ' returned this task to Needs Fixes'}</span>
-              <time dateTime={entry.created_at}>{commentTime.format(new Date(entry.created_at))}</time>
-            </header>
-            {isReturn
-              ? <button type="button" className="task-history-link" onClick={() => onViewFeedback(historyId)}>
-                View testing feedback
-              </button>
-              : <p>{entry.body}</p>}
-          </div>
-        </li>
+        return <Fragment key={entry.id}>
+          {startsDay && <li className="task-comments-day"><span>{dateLabel}</span></li>}
+          <li className={`task-comments-entry${isReturn ? ' task-comments-entry-return' : ''}`}>
+            {isReturn ? <span className="task-comments-return-icon" aria-hidden="true">↩</span>
+              : <UserAvatar className="users-avatar" avatarUrl={entry.avatar_url}
+                cacheKey={String(entry.user_id)} initials={getMemberInitials(entry.author)} alt="" />}
+            <div className="task-comments-entry-content">
+              <header>
+                <span><strong>{entry.author}</strong>{isReturn && <>
+                  {' returned this task to '}<span className="task-comments-return-status">Needs Fixes</span>
+                </>}</span>
+                <time dateTime={entry.created_at}>{commentTime.format(timestamp)}</time>
+              </header>
+              {isReturn
+                ? <button type="button" className="task-history-link" onClick={() => onViewFeedback(historyId)}>
+                  View testing feedback
+                </button>
+                : <p>{entry.body}</p>}
+            </div>
+          </li>
+        </Fragment>
       })}
     </ol>}
     <ValidatedForm className="task-comments-form" onSubmit={(event) => void sendComment(event)}>
       <label htmlFor={fieldId}>Write a comment</label>
-      <textarea id={fieldId} name="body" rows={3} maxLength={2000} required disabled={saving} />
+      <div className="task-comments-composer">
+        <textarea className="task-comments-input" id={fieldId} name="body" rows={2}
+          placeholder="Write a comment…" maxLength={2000} required disabled={saving} />
+        <button type="submit" className="button button-primary task-comments-send" disabled={saving || loading}
+          aria-label={saving ? 'Sending comment' : 'Send comment'} title={saving ? 'Sending comment' : 'Send comment'}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M12 19V5m-6 6 6-6 6 6" />
+          </svg>
+        </button>
+      </div>
       {saveError && <Feedback>{saveError}</Feedback>}
-      <button type="submit" className="button button-primary button-small" disabled={saving || loading}>
-        {saving ? 'Sending…' : 'Send comment'}
-      </button>
     </ValidatedForm>
   </section>
 }

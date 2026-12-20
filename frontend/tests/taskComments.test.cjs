@@ -80,6 +80,9 @@ test('comment feed links to the exact return and sends a new comment only once',
   const links = findAll(tree, node => node.props.children === 'View testing feedback')
   links.forEach(link => link.props.onClick())
   assert.deepEqual(viewed, [110, 112])
+  assert.equal(findAll(tree, node => node.props.className === 'task-comments-day').length, 1)
+  assert.equal(findAll(tree, node => node.type === 'time').length, 3)
+  assert.equal(findAll(tree, node => node.props['aria-label'] === 'Send comment').length, 1)
   assert.ok(calls[0].target.includes('newest_first=true'))
 
   const originalFormData = global.FormData
@@ -92,9 +95,11 @@ test('comment feed links to the exact return and sends a new comment only once',
     const posts = calls.filter(call => call.options.method === 'POST')
     assert.equal(posts.length, 1)
     assert.deepEqual(JSON.parse(posts[0].options.body), { body: 'A new comment.' })
-    resolveSave({ ...ordinary, id: 13, body: 'A new comment.' })
+    resolveSave({ ...ordinary, id: 13, body: 'A new comment.', created_at: '2026-12-21T12:00:00Z' })
     await sweep()
-    assert.equal(findAll(app.render(props), node => node.props.children === 'A new comment.').length, 1)
+    const updated = app.render(props)
+    assert.equal(findAll(updated, node => node.props.children === 'A new comment.').length, 1)
+    assert.equal(findAll(updated, node => node.props.className === 'task-comments-day').length, 2)
   } finally {
     global.FormData = originalFormData
   }
