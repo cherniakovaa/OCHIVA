@@ -84,6 +84,8 @@ class TestingWorkflowTests(unittest.TestCase):
         self.assertEqual(retry.exception.status_code, 409)
         self.assertEqual(self.db.scalar(select(func.count()).select_from(TaskStatusHistory)), 1)
         self.assertEqual(self.db.scalar(select(TaskComment.body).where(TaskComment.task_id == 1)), event.reason)
+        comment, = tasks.list_task_comments(1, 1, self.head, self.db)
+        self.assertEqual((comment.kind, comment.status_history_id), ("testing_return", event.id))
         self.assertEqual(self.db.scalar(select(func.count()).select_from(TestingSession)), 0)
         with self.assertRaises(HTTPException) as denied:
             workflow.list_status_history(1, 1, self.outside, self.db)
@@ -220,11 +222,17 @@ class TestingWorkflowTests(unittest.TestCase):
 
     def test_return_rolls_back_both_statuses_when_commit_fails(self):
         session = workflow.start_session(1, workflow.SessionStart(checklist_id=1), self.tester, self.db)
-        with patch.object(self.db, "commit", side_effect=RuntimeError("test transaction failure")), self.assertRaises(RuntimeError):
+
+        def fail_commit():
+            self.db.flush()
+            raise RuntimeError("test transaction failure")
+
+        with patch.object(self.db, "commit", side_effect=fail_commit), self.assertRaises(RuntimeError):
             workflow.return_from_task(1, workflow.ReturnToFixes(reason="Failed to sign in"), self.tester, self.db)
         self.assertEqual(self.db.get(Task, 1).status, "In Testing")
         self.assertEqual(self.db.get(TestingSession, session.id).status, "In Progress")
         self.assertEqual(self.db.scalar(select(func.count()).select_from(TaskStatusHistory)), 0)
+        self.assertEqual(self.db.scalar(select(func.count()).select_from(TaskComment)), 0)
 
     def test_return_from_card_closes_only_the_active_session(self):
         first = workflow.start_session(1, workflow.SessionStart(checklist_id=1), self.tester, self.db)
@@ -236,6 +244,37 @@ class TestingWorkflowTests(unittest.TestCase):
         self.assertEqual(self.db.get(TaskStatusHistory, returned.history_id).testing_session_id, second.id)
         self.assertEqual(self.db.get(TestingSession, first.id).status, "Passed")
         self.assertEqual(self.db.get(TestingSession, second.id).status, "Failed")
+
+    def test_repeated_returns_link_to_their_own_reports(self):
+        first = workflow.start_session(1, workflow.SessionStart(checklist_id=1), self.tester, self.db)
+        first_return = workflow.return_from_session(
+            first.id, workflow.ReturnToFixes(reason="First report"), self.tester, self.db,
+        )
+        tasks.update_task(1, 1, TaskUpdate(status="In Progress"), self.head, self.db)
+        tasks.update_task(1, 1, TaskUpdate(status="In Testing"), self.head, self.db)
+        second = workflow.start_session(1, workflow.SessionStart(checklist_id=1), self.tester, self.db)
+        second_return = workflow.return_from_session(
+            second.id, workflow.ReturnToFixes(reason="Second report", attachment_id=1), self.tester, self.db,
+        )
+        feed = tasks.list_task_comments(1, 1, self.head, self.db)
+        self.assertEqual(
+            [comment.status_history_id for comment in feed], [first_return.history_id, second_return.history_id],
+        )
+        history = {event.id: event for event in workflow.list_status_history(1, 1, self.head, self.db)}
+        self.assertEqual(history[feed[0].status_history_id].testing_session_id, first.id)
+        self.assertEqual(history[feed[1].status_history_id].testing_session_id, second.id)
+        self.assertEqual(history[feed[1].status_history_id].attachment_name, "login.png")
+
+    def test_postgresql_comment_link_is_unique_and_belongs_to_the_same_task(self):
+        if self.db.bind.dialect.name != "postgresql":
+            self.skipTest("Requires an isolated PostgreSQL database with the feature migration applied")
+        returned = workflow.return_from_task(1, workflow.ReturnToFixes(reason="Login is broken"), self.tester, self.db)
+        for task_id in (2, 1):
+            with self.subTest(task_id=task_id), self.assertRaises(IntegrityError), self.db.begin_nested():
+                self.db.add(TaskComment(
+                    task_id=task_id, user_id=self.tester.id, body="Invalid link", status_history_id=returned.history_id,
+                ))
+                self.db.flush()
 
     def test_task_testing_history_shows_successful_retest_to_project_members(self):
         first = workflow.start_session(1, workflow.SessionStart(checklist_id=1), self.tester, self.db)

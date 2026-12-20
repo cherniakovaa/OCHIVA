@@ -203,6 +203,8 @@ def task_comment_response(
     return TaskCommentResponse(
         id=comment.id, task_id=comment.task_id, user_id=comment.user_id, author=author_name,
         avatar_url=avatar_url, body=comment.body, created_at=comment.created_at.replace(tzinfo=timezone.utc),
+        kind="testing_return" if comment.status_history_id is not None else "comment",
+        status_history_id=comment.status_history_id,
     )
 
 

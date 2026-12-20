@@ -58,6 +58,7 @@ class TaskCommentTests(unittest.TestCase):
         self.assertEqual(created.body, "Can you confirm the build?\nThanks.")
         self.assertEqual((created.task_id, created.user_id, created.author), (1, 2, "Test Author"))
         self.assertEqual(created.avatar_url, "/api/workspaces/1/members/20/avatar")
+        self.assertEqual((created.kind, created.status_history_id), ("comment", None))
         self.assertEqual(created.created_at.tzinfo, timezone.utc)
         self.assertEqual(self.db.get(Task, 1).status, "In Testing")
         self.assertEqual(tasks.list_task_comments(1, 1, self.users["head"], self.db), [created])

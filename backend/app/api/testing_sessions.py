@@ -303,8 +303,10 @@ def return_task_to_fixes(
         )
         task.status = "Needs Fixes"
         db.add(history)
-        db.add(TaskComment(task_id=task.id, user_id=user.id, body=reason))
         db.flush()
+        db.add(TaskComment(
+            task_id=task.id, user_id=user.id, body=reason, created_at=history.created_at, status_history_id=history.id,
+        ))
         response = ReturnResponse(task_id=task.id, history_id=history.id)
         db.commit()
         return response

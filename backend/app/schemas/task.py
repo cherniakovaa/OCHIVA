@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
@@ -81,3 +81,5 @@ class TaskCommentResponse(BaseModel):
     avatar_url: str | None
     body: str
     created_at: datetime
+    kind: Literal["comment", "testing_return"]
+    status_history_id: int | None
