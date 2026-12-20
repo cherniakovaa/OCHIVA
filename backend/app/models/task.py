@@ -95,9 +95,18 @@ class TaskAccess(Base):
 
 class TaskComment(Base):
     __tablename__ = "task_comments"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["task_id", "status_history_id"], ["task_status_history.task_id", "task_status_history.id"],
+            name="fk_task_comment_history",
+        ),
+        UniqueConstraint("status_history_id", name="uq_task_comment_status_history"),
+        Index("ix_task_comments_feed", "task_id", "created_at", "id"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True, index=True)
     task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False, index=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
     body: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    status_history_id: Mapped[int | None] = mapped_column(nullable=True)

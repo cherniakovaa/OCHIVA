@@ -1,6 +1,7 @@
-from datetime import datetime
+from datetime import datetime, timezone
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import ValidationError
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
@@ -8,14 +9,15 @@ from sqlalchemy.orm import Session
 from app.api.dependencies import get_current_user
 from app.api.projects import can_manage_project, get_project_or_404, is_project_head, require_project_member
 from app.core.attachment_deletion import commit_protected_deletion, stage_task_deletion
+from app.core.task_comment_events import publish_task_comment_change
 from app.db.session import get_db
 from app.models.project_member import ProjectMember
 from app.models.project import Project
-from app.models.task import Task, TaskAccess, TaskAssignment
+from app.models.task import Task, TaskAccess, TaskAssignment, TaskComment
 from app.models.testing_session import TaskStatusHistory
 from app.models.user import User
 from app.models.workspace_member import WorkspaceMember
-from app.schemas.task import TaskCreate, TaskResponse, TaskUpdate
+from app.schemas.task import TaskCommentCreate, TaskCommentResponse, TaskCreate, TaskResponse, TaskUpdate
 
 
 router = APIRouter(prefix="/api/projects/{project_id}/tasks", tags=["tasks"])
@@ -81,9 +83,12 @@ def visible_task_filter(user_id: int):
     )
 
 
-def get_authorized_task(project_id: int, task_id: int, user: User, db: Session) -> Task:
+def get_authorized_task(project_id: int, task_id: int, user: User, db: Session, *, lock: bool = False) -> Task:
     project = get_authorized_project(project_id, user, db)
-    task = db.scalar(select(Task).where(Task.id == task_id, Task.project_id == project_id))
+    statement = select(Task).where(Task.id == task_id, Task.project_id == project_id)
+    if lock:
+        statement = statement.with_for_update()
+    task = db.scalar(statement)
     if task is None or not can_view_task(task, project, user, db):
         raise HTTPException(status_code=404, detail="Task not found")
     return task
@@ -173,6 +178,72 @@ def list_tasks(project_id: int, current_user: User = Depends(get_current_user), 
 @router.get("/{task_id}", response_model=TaskResponse)
 def read_task(project_id: int, task_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     return get_authorized_task(project_id, task_id, current_user, db)
+
+
+def task_comment_query(task: Task):
+    return (
+        select(TaskComment, User, Project.workspace_id, WorkspaceMember.id)
+        .join(Task, Task.id == TaskComment.task_id)
+        .join(Project, Project.id == Task.project_id)
+        .outerjoin(User, User.id == TaskComment.user_id)
+        .outerjoin(WorkspaceMember, (WorkspaceMember.user_id == User.id)
+                   & (WorkspaceMember.workspace_id == Project.workspace_id))
+        .where(TaskComment.task_id == task.id)
+    )
+
+
+def task_comment_response(
+    comment: TaskComment, author: User | None, workspace_id: int, membership_id: int | None,
+) -> TaskCommentResponse:
+    author_name = "Former project member"
+    avatar_url = None
+    if author is not None:
+        author_name = " ".join(filter(None, (author.first_name, author.last_name))) or author.username
+        if membership_id is not None and author.avatar_path:
+            avatar_url = f"/api/workspaces/{workspace_id}/members/{membership_id}/avatar"
+    return TaskCommentResponse(
+        id=comment.id, task_id=comment.task_id, user_id=comment.user_id, author=author_name,
+        avatar_url=avatar_url, body=comment.body, created_at=comment.created_at.replace(tzinfo=timezone.utc),
+        kind="testing_return" if comment.status_history_id is not None else "comment",
+        status_history_id=comment.status_history_id,
+    )
+
+
+@router.get("/{task_id}/comments", response_model=list[TaskCommentResponse])
+def list_task_comments(
+    project_id: int,
+    task_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    newest_first: bool = False,
+):
+    task = get_authorized_task(project_id, task_id, current_user, db)
+    order = (
+        (TaskComment.created_at.desc(), TaskComment.id.desc())
+        if newest_first else (TaskComment.created_at.asc(), TaskComment.id.asc())
+    )
+    rows = db.execute(task_comment_query(task).order_by(*order).limit(limit).offset(offset))
+    return [task_comment_response(*row) for row in rows]
+
+
+@router.post("/{task_id}/comments", response_model=TaskCommentResponse, status_code=status.HTTP_201_CREATED)
+def create_task_comment(
+    project_id: int,
+    task_id: int,
+    payload: TaskCommentCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    task = get_authorized_task(project_id, task_id, current_user, db, lock=True)
+    comment = TaskComment(task_id=task.id, user_id=current_user.id, body=payload.body)
+    db.add(comment)
+    db.flush()
+    response = task_comment_response(*db.execute(task_comment_query(task).where(TaskComment.id == comment.id)).one())
+    db.commit()
+    publish_task_comment_change(task_id)
+    return response
 
 
 @router.patch("/{task_id}", response_model=TaskResponse)

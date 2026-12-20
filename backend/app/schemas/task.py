@@ -1,6 +1,7 @@
 from datetime import date, datetime
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 
 class TaskAssignees(BaseModel):
@@ -64,3 +65,21 @@ class TaskResponse(BaseModel):
     access_user_ids: list[int] = Field(default_factory=list)
     viewer_ids: list[int] = Field(default_factory=list)
     tester_id: int | None = None
+
+
+class TaskCommentCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    body: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000, pattern=r"^[^\x00]+$")]
+
+
+class TaskCommentResponse(BaseModel):
+    id: int
+    task_id: int
+    user_id: int
+    author: str
+    avatar_url: str | None
+    body: str
+    created_at: datetime
+    kind: Literal["comment", "testing_return"]
+    status_history_id: int | None

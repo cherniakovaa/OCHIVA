@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
+from app.core.task_comment_events import publish_task_comment_change
 from app.api.tasks import can_view_task, visible_task_filter
 from app.api.projects import require_project_member
 from app.db.session import get_db
@@ -303,14 +304,17 @@ def return_task_to_fixes(
         )
         task.status = "Needs Fixes"
         db.add(history)
-        db.add(TaskComment(task_id=task.id, user_id=user.id, body=reason))
         db.flush()
+        db.add(TaskComment(
+            task_id=task.id, user_id=user.id, body=reason, created_at=history.created_at, status_history_id=history.id,
+        ))
         response = ReturnResponse(task_id=task.id, history_id=history.id)
         db.commit()
-        return response
     except Exception:
         db.rollback()
         raise
+    publish_task_comment_change(task_id)
+    return response
 
 
 @router.post("/tasks/{task_id}/return-to-fixes", response_model=ReturnResponse)

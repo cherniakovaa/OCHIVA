@@ -154,7 +154,7 @@ export default function PMWorkPage({ workspaceId, workspaceName }: Props) {
               <header className="pm-work-manager-heading">
                 <div className="pm-work-manager-identity">
                   <UserAvatar
-                    className="pm-work-manager-avatar"
+                    className="users-avatar pm-work-manager-avatar"
                     avatarUrl={manager.avatar_url}
                     cacheKey={`pm-work-manager-${manager.user_id}`}
                     alt={`${name} profile photo`}
