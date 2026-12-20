@@ -127,6 +127,7 @@ class WorkspaceUsersTest(unittest.TestCase):
         _, token = self.create_invite("new@example.com")
         invitation_info = validate_invitation(token, self.db)
         self.assertEqual(invitation_info["workspace_name"], self.workspace.name)
+        self.assertFalse(invitation_info["account_exists"])
 
         registration = register_with_invitation(
             UserCreateWithInvitation(
@@ -143,6 +144,7 @@ class WorkspaceUsersTest(unittest.TestCase):
         self.assertEqual(registration.email, "new@example.com")
         self.assertTrue(registration.verification_required)
         self.assertIsNotNone(user)
+        self.assertTrue(validate_invitation(token, self.db)["account_exists"])
 
         membership = self.db.scalar(select(WorkspaceMember).where(
             WorkspaceMember.workspace_id == self.workspace.id,
@@ -200,10 +202,11 @@ class WorkspaceUsersTest(unittest.TestCase):
         self.assertEqual(raised.exception.status_code, 403)
 
     def test_existing_invited_user_can_accept_and_repeat_safely(self):
-        existing_user = self.make_user("existing", "existing@example.com")
+        existing_user = self.make_user("existing", "Existing@example.com")
         existing_user.email_verified_at = datetime.utcnow()
         self.db.commit()
         _, token = self.create_invite("existing@example.com")
+        self.assertTrue(validate_invitation(token, self.db)["account_exists"])
         self.assertEqual(accept_invitation(token, existing_user, self.db)["message"], "Invitation accepted")
         self.assertEqual(accept_invitation(token, existing_user, self.db)["message"], "Invitation already accepted")
         membership = self.db.scalar(select(WorkspaceMember).where(

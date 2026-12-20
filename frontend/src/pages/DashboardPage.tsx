@@ -5,7 +5,7 @@ import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'rea
 import { Link, useLocation, useNavigate } from 'react-router'
 import ochivaLogo from '../assets/ochiva-logo.png'
 import {
-  ApiError, createWorkspace, getCurrentUser, getMyWorkspaces, getWorkspaceMembers,
+  ApiError, createWorkspace, getMyWorkspaces, getWorkspaceMembers,
   getWorkspaceSettings, getWorkspaceStats, workspacePositionLabel,
   type ApiUser, type ApiWorkspace, type ApiWorkspaceMember, type ApiWorkspaceSettings, type ApiWorkspaceStats, type WorkspacePosition,
 } from '../api/users'
@@ -26,6 +26,7 @@ import WorkspacePageHeading from '../components/WorkspacePageHeading'
 import { api } from '../api/client'
 import TestingHub, { type TestingContext } from '../features/testing/TestingHub'
 import WorkTimer from '../features/time-tracking/WorkTimer'
+import { useAuthSession } from '../features/auth/AuthSession'
 
 type View = 'dashboard' | 'my-work' | 'pm-work' | 'testing-hub' | 'projects' | 'users' | 'reports' | 'settings' | 'notifications' | 'chat' | 'calendar'
 type Workspace = Pick<ApiWorkspace, 'id' | 'name'> & Partial<Pick<ApiWorkspace, 'project_creation_policy'>>
@@ -61,21 +62,6 @@ const routeViews: Record<string, View> = {
   '/calendar': 'calendar',
 }
 
-function getInitialWorkspace(locationName: string) {
-  const fallback = [{ id: 1, name: 'OCHIVA Studio' }]
-  try {
-    const stored = localStorage.getItem('ochiva_workspaces')
-    const workspaces = stored ? JSON.parse(stored) as Workspace[] : fallback
-    if (!Array.isArray(workspaces) || workspaces.length === 0) return fallback
-    if (locationName && !workspaces.some((workspace) => workspace.name === locationName)) {
-      return [...workspaces, { id: Date.now(), name: locationName }]
-    }
-    return workspaces
-  } catch {
-    return fallback
-  }
-}
-
 function getUserDisplayName(user: CurrentUser) {
   return `${user.first_name ?? ''} ${user.last_name ?? ''}`.trim() || user.username
 }
@@ -89,28 +75,25 @@ export default function DashboardPage() {
   const notify = useNotify()
   const location = useLocation()
   const navigate = useNavigate()
-  const accessToken = localStorage.getItem('access_token')
+  const { session, signOut, updateUser } = useAuthSession()
+  const accessToken = session.status === 'authenticated' ? session.token : null
+  const currentUser = session.status === 'authenticated' ? session.user : null
+  const currentUserId = currentUser?.id
   const projectId = location.pathname.match(/^\/projects\/([^/]+)$/)?.[1]
   const locationState = location.state as WorkspaceState | null
-  const onboardingWorkspace = locationState?.workspaceName?.trim() ?? ''
-  const [workspaces, setWorkspaces] = useState<Workspace[]>(() => getInitialWorkspace(onboardingWorkspace))
-  const [initialWorkspaceName] = useState(() => {
-    if (onboardingWorkspace) return onboardingWorkspace
-    const savedActive = localStorage.getItem('ochiva_active_workspace')
-    return savedActive || getInitialWorkspace('').at(0)?.name || 'OCHIVA Studio'
-  })
+  const [initialWorkspace] = useState(locationState)
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([])
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false)
   const workspaceMenuRef = useRef<HTMLDivElement>(null)
   const [creatingWorkspace, setCreatingWorkspace] = useState(false)
   const [newWorkspaceName, setNewWorkspaceName] = useState('')
   const [workspaceCreationError, setWorkspaceCreationError] = useState('')
   const activeView = projectId ? 'projects' : location.pathname.startsWith('/settings') ? 'settings' : routeViews[location.pathname] ?? 'dashboard'
-  const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null)
   const [workspacePositions, setWorkspacePositions] = useState<Record<number, WorkspacePosition>>({})
   const [profileMenuOpen, setProfileMenuOpen] = useState(false)
   const profileMenuRef = useRef<HTMLDivElement>(null)
-  const [authLoading, setAuthLoading] = useState(true)
-  const [authError, setAuthError] = useState('')
+  const [workspacesLoading, setWorkspacesLoading] = useState(true)
+  const [workspacesError, setWorkspacesError] = useState('')
   const [projectWorkspaceId, setProjectWorkspaceId] = useState<number | null>(null)
   const activeWorkspace = workspaces.find((workspace) => workspace.id === projectWorkspaceId)
   const workspaceName = activeWorkspace?.name ?? ''
@@ -138,69 +121,51 @@ export default function DashboardPage() {
   }, [currentUser, projectWorkspaceId, location.pathname])
 
   useEffect(() => {
-    const token = localStorage.getItem('access_token')
-    if (!token) {
-      navigate('/login', { replace: true })
-      return
-    }
-    const authToken = token
+    if (!accessToken || currentUserId === undefined) return
     const controller = new AbortController()
-    async function loadSession() {
-      try {
-        const user = await getCurrentUser(authToken, controller.signal)
+    getMyWorkspaces(accessToken, controller.signal)
+      .then((memberships) => {
         if (controller.signal.aborted) return
-        const memberships = await getMyWorkspaces(authToken, controller.signal)
-        if (controller.signal.aborted) return
-        setCurrentUser(user)
         const actualWorkspaces = memberships.map(({ workspace: { id, name, project_creation_policy } }) => (
           { id, name, project_creation_policy }
         ))
         setWorkspacePositions(Object.fromEntries(memberships.map(({ workspace, role, qualification }) => [workspace.id, { role, qualification }])))
         setWorkspaces(actualWorkspaces)
-        if (actualWorkspaces.length) {
-          const selected = actualWorkspaces.find((workspace) => workspace.id === locationState?.workspaceId)
-            ?? actualWorkspaces.find((workspace) => workspace.name === onboardingWorkspace)
-            ?? actualWorkspaces.find((workspace) => workspace.id === Number(localStorage.getItem(`ochiva_active_workspace_id_${user.id}`)))
-            ?? actualWorkspaces.find((workspace) => workspace.name === initialWorkspaceName)
-            ?? actualWorkspaces[0]
-          setProjectWorkspaceId(selected.id)
-        } else {
-          setProjectWorkspaceId(null)
-        }
-      } catch (requestError) {
+        const savedId = Number(localStorage.getItem(`ochiva_active_workspace_id_${currentUserId}`))
+        const selected = actualWorkspaces.find((workspace) => workspace.id === initialWorkspace?.workspaceId)
+          ?? actualWorkspaces.find((workspace) => workspace.name === initialWorkspace?.workspaceName?.trim())
+          ?? actualWorkspaces.find((workspace) => workspace.id === savedId)
+          ?? actualWorkspaces[0]
+        setProjectWorkspaceId(selected?.id ?? null)
+      }).catch((requestError: unknown) => {
         if (controller.signal.aborted) return
         if (requestError instanceof ApiError && requestError.status === 401) {
-          localStorage.removeItem('access_token')
-          navigate('/login', { replace: true })
+          signOut()
           return
         }
-        setAuthError(requestError instanceof Error ? requestError.message : 'Could not verify your session.')
-      } finally {
-        if (!controller.signal.aborted) setAuthLoading(false)
-      }
-    }
-    void loadSession()
+        setWorkspacesError(requestError instanceof Error ? requestError.message : 'Could not load your Workspaces.')
+      }).finally(() => {
+        if (!controller.signal.aborted) setWorkspacesLoading(false)
+      })
     return () => controller.abort()
-  }, [])
+  }, [accessToken, currentUserId, initialWorkspace, signOut])
 
   useEffect(() => {
-    if (!currentUser) return
-    localStorage.setItem('ochiva_workspaces', JSON.stringify(workspaces))
-    localStorage.setItem('ochiva_active_workspace', workspaceName)
-    if (projectWorkspaceId) localStorage.setItem(`ochiva_active_workspace_id_${currentUser.id}`, String(projectWorkspaceId))
-  }, [currentUser, workspaces, workspaceName, projectWorkspaceId])
+    if (currentUserId !== undefined && projectWorkspaceId) {
+      localStorage.setItem(`ochiva_active_workspace_id_${currentUserId}`, String(projectWorkspaceId))
+    }
+  }, [currentUserId, projectWorkspaceId])
 
   useEffect(() => {
-    const token = localStorage.getItem('access_token')
     const workspaceId = projectWorkspaceId
-    if (!token || !workspaceId) {
+    if (!accessToken || !workspaceId) {
       setStatisticsProjects([])
       return
     }
     const controller = new AbortController()
     const apiBase = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
     fetch(`${apiBase}/api/projects?workspace_id=${workspaceId}`, {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Authorization: `Bearer ${accessToken}` },
       signal: controller.signal,
     }).then(async (response) => {
       if (!response.ok) throw new Error('Could not load workspace projects')
@@ -210,7 +175,7 @@ export default function DashboardPage() {
         if (!(error instanceof DOMException && error.name === 'AbortError')) setStatisticsProjects([])
       })
     return () => controller.abort()
-  }, [projectWorkspaceId])
+  }, [accessToken, projectWorkspaceId])
 
   useEffect(() => {
     if (!workspaceMenuOpen) return
@@ -238,14 +203,10 @@ export default function DashboardPage() {
       showFieldFeedback(form, 'name', 'Enter a Workspace name.')
       return
     }
-    const token = localStorage.getItem('access_token')
-    if (!token) {
-      navigate('/login', { replace: true })
-      return
-    }
+    if (!accessToken) return
     try {
       setWorkspaceCreationError('')
-      const membership = await createWorkspace(name, token)
+      const membership = await createWorkspace(name, accessToken)
       const { id, name: workspaceName, project_creation_policy } = membership.workspace
       setWorkspaces((current) => [...current, { id, name: workspaceName, project_creation_policy }])
       setWorkspacePositions((current) => ({ ...current, [id]: membership }))
@@ -260,21 +221,8 @@ export default function DashboardPage() {
     }
   }
 
-  function logOut() {
-    localStorage.removeItem('access_token')
-    localStorage.removeItem('ochiva_active_workspace')
-    localStorage.removeItem('ochiva_workspaces')
-    setCurrentUser(null)
-    setWorkspacePositions({})
-    setWorkspaces([])
-    setProjectWorkspaceId(null)
-    setStatisticsProjects([])
-    setProfileMenuOpen(false)
-    navigate('/login', { replace: true })
-  }
-
   function updateCurrentUser(user: ApiUser) {
-    setCurrentUser(user)
+    if (accessToken) updateUser(accessToken, user)
   }
 
   function updateWorkspace(workspace: ApiWorkspaceSettings) {
@@ -283,22 +231,26 @@ export default function DashboardPage() {
   }
 
   useEffect(() => {
-    if (!authLoading && activeView === 'users' && !canSeeUsers) navigate('/dashboard', { replace: true })
-  }, [activeView, authLoading, canSeeUsers, navigate])
+    if (accessToken && !workspacesLoading && !workspacesError && activeView === 'users' && !canSeeUsers) {
+      navigate('/dashboard', { replace: true })
+    }
+  }, [accessToken, activeView, workspacesLoading, workspacesError, canSeeUsers, navigate])
 
   function navigateToView(view: View) {
     const destination = view === 'dashboard' ? '/dashboard' : `/${view}`
     if (location.pathname !== destination) navigate(destination)
   }
 
-  if (authLoading) {
+  if (!currentUser) return null
+
+  if (workspacesLoading) {
     return <main className="admin-shell" role="status">Checking your session…</main>
   }
 
-  if (authError) {
+  if (workspacesError) {
     return (
       <main className="admin-shell" role="alert">
-        <p>{authError}</p>
+        <p>{workspacesError}</p>
         <Link to="/login">Return to Login</Link>
       </main>
     )
@@ -414,8 +366,8 @@ export default function DashboardPage() {
               </div>
               <button className="icon-button profile-menu-button" type="button" aria-label="Profile options" aria-haspopup="menu" aria-expanded={profileMenuOpen} onClick={() => setProfileMenuOpen((open) => !open)}><Icon name="more" /></button>
               {profileMenuOpen && <div className="profile-account-menu" role="menu">
-                <button type="button" role="menuitem" onClick={logOut}>Switch Account</button>
-                <button type="button" role="menuitem" onClick={logOut}>Log Out</button>
+                <button type="button" role="menuitem" onClick={signOut}>Switch Account</button>
+                <button type="button" role="menuitem" onClick={signOut}>Log Out</button>
               </div>}
             </div>
         </aside>

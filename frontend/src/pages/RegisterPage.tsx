@@ -4,7 +4,9 @@ import ValidatedForm from '../components/feedback/ValidatedForm'
 import { type FormEvent, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import ochivaLogo from '../assets/ochiva-logo.png'
-import { registerAccount } from '../api/users'
+import { registerAccount, registerWithInvitation } from '../api/users'
+import useAuthRequest from '../features/auth/useAuthRequest'
+import { invitationAuthUrl, useInvitation, verificationUrl } from './InvitationPage'
 
 type RegisterField = 'first_name' | 'last_name' | 'username' | 'email' | 'password'
 type FieldErrors = Partial<Record<RegisterField, string>>
@@ -35,10 +37,13 @@ function validatePassword(value: string) {
 
 export default function RegisterPage() {
   const navigate = useNavigate()
+  const invitation = useInvitation()
+  const beginRequest = useAuthRequest()
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
   const [username, setUsername] = useState('')
-  const [email, setEmail] = useState('')
+  const [accountEmail, setEmail] = useState('')
+  const email = invitation?.email ?? accountEmail
   const [password, setPassword] = useState('')
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [error, setError] = useState('')
@@ -58,6 +63,7 @@ export default function RegisterPage() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (isLoading) return
     const form = event.currentTarget
 
     const nextErrors: FieldErrors = {
@@ -75,12 +81,18 @@ export default function RegisterPage() {
       return
     }
 
+    const signal = beginRequest()
     setIsLoading(true)
     try {
-      const result = await registerAccount({ first_name: firstName.trim(), last_name: lastName.trim(), username, email, password })
+      const account = { first_name: firstName.trim(), last_name: lastName.trim(), username, email, password }
+      const result = invitation
+        ? await registerWithInvitation({ ...account, token: invitation.token }, signal)
+        : await registerAccount(account, signal)
+      if (signal.aborted) return
       const resendUntil = Date.now() + result.resend_after_seconds * 1000
-      navigate(`/verify-email?email=${encodeURIComponent(result.email)}&resendUntil=${resendUntil}${result.email_sent ? '' : '&deliveryFailed=1'}`, { replace: true })
+      navigate(verificationUrl(result.email, resendUntil, invitation?.token, !result.email_sent), { replace: true })
     } catch (requestError) {
+      if (signal.aborted) return
       if (showApiFieldFeedback(form, requestError)) return
       const message = requestError instanceof Error ? requestError.message : 'Something went wrong. Please try again.'
       if (message === 'Email already registered') {
@@ -95,7 +107,7 @@ export default function RegisterPage() {
       }
       setError(message)
     } finally {
-      setIsLoading(false)
+      if (!signal.aborted) setIsLoading(false)
     }
   }
 
@@ -110,7 +122,9 @@ export default function RegisterPage() {
       <section className="auth-card" aria-labelledby="register-title">
         <span className="eyebrow">JOIN OCHIVA</span>
         <h1 id="register-title">Create your account</h1>
-        <p className="auth-intro">Fill in your details to set up your account.</p>
+        <p className="auth-intro">
+          {invitation ? <>Create your account to join <strong>{invitation.workspace_name}</strong>.</> : 'Fill in your details to set up your account.'}
+        </p>
 
         <ValidatedForm className="auth-form" onSubmit={handleSubmit}>
           {error && <div data-testid="register-error"><Feedback>{error}</Feedback></div>}
@@ -163,6 +177,7 @@ export default function RegisterPage() {
               autoComplete="email"
               placeholder="you@example.com"
               value={email}
+              readOnly={Boolean(invitation)}
               onChange={(event) => {
                 setEmail(event.currentTarget.value)
                 updateFieldError('email', event.currentTarget.value)
@@ -209,7 +224,7 @@ export default function RegisterPage() {
         </ValidatedForm>
 
         <p className="auth-switch">
-          Already have an account? <Link to="/login" data-testid="register-login-link">Log in</Link>
+          Already have an account? <Link to={invitationAuthUrl('/login', invitation?.token)} data-testid="register-login-link">Log in</Link>
         </p>
       </section>
     </main>

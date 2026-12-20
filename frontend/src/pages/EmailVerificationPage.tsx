@@ -7,15 +7,19 @@ import ResendCodeControl from '../components/ResendCodeControl'
 import { Feedback, useNotify } from '../components/feedback/Notifications'
 import { showApiFieldFeedback, showFieldFeedback } from '../components/feedback/formValidation'
 import { ApiError } from '../api/errors'
+import { needsOnboarding, useAuthSession } from '../features/auth/AuthSession'
+import useAuthRequest from '../features/auth/useAuthRequest'
+import { invitationAuthUrl, useInvitation } from './InvitationPage'
 
 export default function EmailVerificationPage({ legacyChange = false }: { legacyChange?: boolean }) {
   const location = useLocation()
   const navigate = useNavigate()
   const notify = useNotify()
+  const { signIn } = useAuthSession()
+  const beginRequest = useAuthRequest()
+  const invitation = useInvitation()
   const query = new URLSearchParams(location.search)
-  const email = query.get('email') ?? ''
-  const invitationToken = query.get('invitationToken') ?? ''
-  const invitationWorkspaceId = query.get('workspaceId')
+  const email = invitation?.email ?? query.get('email') ?? ''
   const deliveryFailed = query.get('deliveryFailed') === '1'
   const resendUntil = Number(query.get('resendUntil') ?? 0)
   const initialCooldownSeconds = Number.isFinite(resendUntil)
@@ -28,23 +32,26 @@ export default function EmailVerificationPage({ legacyChange = false }: { legacy
   async function verify(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = event.currentTarget
-    if (!email || code.length !== 6) return
+    if (busy || !email || code.length !== 6) return
+    const signal = beginRequest()
     setBusy(true); setError('')
     try {
-      const { access_token } = await verifyAccountEmail(email, code)
-      if (invitationToken) await acceptInvitation(invitationToken, access_token)
-      localStorage.setItem('access_token', access_token)
+      const { access_token } = await verifyAccountEmail(email, code, signal)
+      const user = await getCurrentUser(access_token, signal)
+      if (invitation) await acceptInvitation(invitation.token, access_token, signal)
+      if (signal.aborted) return
+      signIn(access_token, user)
       notify({ variant: 'success', title: 'Email verified' })
-      const user = await getCurrentUser(access_token)
-      navigate(user.onboarding_required && !user.onboarding_completed ? '/onboarding' : '/dashboard', {
+      navigate(needsOnboarding(user) ? '/onboarding' : '/dashboard', {
         replace: true,
-        state: invitationToken && invitationWorkspaceId ? { workspaceId: Number(invitationWorkspaceId) } : undefined,
+        state: invitation ? { workspaceId: invitation.workspace_id } : undefined,
       })
     } catch (reason) {
+      if (signal.aborted) return
       if (showApiFieldFeedback(form, reason)) return
       if (reason instanceof ApiError && reason.status === 400 && showFieldFeedback(form, 'code', reason.message)) return
       setError(reason instanceof Error ? reason.message : 'Could not verify this code.')
-    } finally { setBusy(false) }
+    } finally { if (!signal.aborted) setBusy(false) }
   }
 
   async function resend(): Promise<number> {
@@ -97,7 +104,7 @@ export default function EmailVerificationPage({ legacyChange = false }: { legacy
             <button className="button button-primary auth-submit" type="submit" disabled={busy}>{busy ? 'Verifying…' : 'Verify Email'}</button>
           </ValidatedForm>
           <ResendCodeControl initialCooldownSeconds={initialCooldownSeconds} onResend={resend} />
-          <p className="auth-switch"><Link to="/login">Back to log in</Link></p>
+          <p className="auth-switch"><Link to={invitationAuthUrl('/login', invitation?.token)}>Back to log in</Link></p>
         </>}
       </section>
     </main>

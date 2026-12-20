@@ -12,12 +12,16 @@ export default function App() {
   return (
     <Routes>
       <Route path="/" element={<PreLoginPage />} />
-      <Route path="/login" element={<LoginPage />} />
-      <Route path="/register" element={<RegisterPage />} />
-      <Route path="/invite/:token" element={<InvitationPage />} />
-      <Route path="/verify-email" element={<EmailVerificationPage />} />
+      <Route element={<InvitationPage />}>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/register" element={<RegisterPage />} />
+        <Route path="/invite/:token" element={null} />
+        <Route path="/verify-email" element={<EmailVerificationPage />} />
+      </Route>
       <Route path="/email-confirmation" element={<EmailVerificationPage legacyChange />} />
-      <Route path="/onboarding" element={<OnboardingPage />} />
+      <Route element={<OnboardingAccessGate allowOnboarding />}>
+        <Route path="/onboarding" element={<OnboardingPage />} />
+      </Route>
       <Route element={<OnboardingAccessGate />}>
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/my-work" element={<DashboardPage />} />

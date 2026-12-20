@@ -56,6 +56,7 @@ class InvitationValidation(BaseModel):
     workspace_id: int
     workspace_name: str
     email: EmailStr
+    account_exists: bool
     role: str
     qualification: str | None = None
     expires_at: datetime
