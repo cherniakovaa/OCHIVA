@@ -534,8 +534,11 @@ class TesterAssignmentTests(unittest.TestCase):
             Task(project_id=1, title="Login due sooner", created_by=1, tester_id=6, status="In Testing", priority="High", due_date=date(2026, 12, 5)),
             Task(project_id=1, title="Login low", created_by=1, tester_id=6, status="In Testing", priority="Low"),
             Task(project_id=1, title="Login new", created_by=1, tester_id=6),
-            Task(project_id=2, title="Login private", created_by=1, tester_id=6),
-            Task(project_id=1, title="Unassigned", created_by=1),
+            Task(project_id=1, title="Login being fixed", created_by=1, tester_id=6, status="In Progress"),
+            Task(project_id=1, title="Login returned", created_by=1, tester_id=6, status="Needs Fixes"),
+            Task(project_id=1, title="Login completed", created_by=1, tester_id=6, status="Done"),
+            Task(project_id=2, title="Login private", created_by=1, tester_id=6, status="In Testing"),
+            Task(project_id=1, title="Unassigned", created_by=1, status="In Testing"),
         ])
         self.db.commit()
 
@@ -543,15 +546,21 @@ class TesterAssignmentTests(unittest.TestCase):
             return testing_queue.list_testing_queue(self.users["tester"], self.db, **filters)
 
         first_page = queue(limit=1)
-        self.assertEqual(first_page.total, 5)
+        self.assertEqual(first_page.total, 4)
         self.assertEqual([task.title for task in first_page.tasks], ["Login due sooner"])
         self.assertEqual(
             [task.title for task in queue(limit=3, offset=1).tasks],
             ["Login due later", "Login 100%", "Login low"],
         )
-        filtered = queue(workspace_id=1, project_id=1, status="In Testing", priority="High", search="100%")
+        filtered = queue(workspace_id=1, project_id=1, priority="High", search="100%")
         self.assertEqual([(task.title, task.project_name) for task in filtered.tasks], [("Login 100%", "Visible")])
         self.assertEqual(queue(project_id=2).tasks, [])
+        task = self.db.get(Task, filtered.tasks[0].id)
+        for status, expected_total in (("Needs Fixes", 0), ("In Progress", 0), ("In Testing", 1), ("Done", 0)):
+            with self.subTest(status=status):
+                task.status = status
+                self.db.flush()
+                self.assertEqual(queue(search="100%").total, expected_total)
         self.db.query(ProjectMember).filter_by(project_id=1, user_id=6).delete()
         self.db.commit()
         self.assertEqual(queue().tasks, [])
