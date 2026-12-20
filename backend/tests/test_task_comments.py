@@ -95,6 +95,8 @@ class TaskCommentTests(unittest.TestCase):
         second_page = tasks.list_task_comments(1, 1, self.users["head"], self.db, limit=1, offset=1)
         self.assertEqual([comment.id for comment in first_page + second_page], [2, 3])
         self.assertIsNone(second_page[0].avatar_url)
+        latest = tasks.list_task_comments(1, 1, self.users["head"], self.db, limit=1, newest_first=True)
+        self.assertEqual([comment.id for comment in latest], [3])
 
     def test_payload_rejects_empty_text_and_client_supplied_event_fields(self):
         invalid_payloads = [

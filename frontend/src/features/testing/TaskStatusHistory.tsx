@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../../api/client'
 import { downloadTaskAttachment } from '../../api/taskAttachments'
+import { Feedback } from '../../components/feedback/Notifications'
 import { ResultBadge } from './TestingSessions'
 import './taskStatusHistory.css'
 
@@ -77,15 +78,20 @@ function ReviewSummary({ entry }: { entry: ReviewEntry }) {
   </>
 }
 
-export default function TaskStatusHistory({ taskPath, status }: { taskPath: string; status: string }) {
+export default function TaskStatusHistory({ taskPath, status, feedbackSelection, onViewFeedback }: {
+  taskPath: string
+  status: string
+  feedbackSelection?: { id: number }
+  onViewFeedback: (id: number) => void
+}) {
   const [events, setEvents] = useState<Event[]>()
   const [reviews, setReviews] = useState<Review[]>([])
   const [reviewsError, setReviewsError] = useState('')
-  const [selectedId, setSelectedId] = useState<number>()
   const [error, setError] = useState('')
   const [downloadError, setDownloadError] = useState('')
   const [downloading, setDownloading] = useState<number>()
   const feedbackDetails = useRef<HTMLDetailsElement>(null)
+  const fullReport = useRef<HTMLDetailsElement>(null)
   const returnHeading = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => {
@@ -102,10 +108,6 @@ export default function TaskStatusHistory({ taskPath, status }: { taskPath: stri
     })
     return () => controller.abort()
   }, [taskPath, status])
-
-  useEffect(() => {
-    if (selectedId != null) returnHeading.current?.focus()
-  }, [selectedId])
 
   async function download(attachmentId: number, filename: string) {
     setDownloading(attachmentId)
@@ -142,22 +144,27 @@ export default function TaskStatusHistory({ taskPath, status }: { taskPath: stri
   entries.sort((a, b) => Date.parse(utcTimestamp(b.date)) - Date.parse(utcTimestamp(a.date)))
   const [latest, ...earlierEntries] = entries
   const latestFeedbackId = latest?.feedback?.id
-  const feedback = returns.find((event) => event.id === selectedId) ?? latest?.feedback
+  const feedback = feedbackSelection
+    ? returns.find((event) => event.id === feedbackSelection.id)
+    : latest?.feedback
+  const feedbackId = feedback?.id
   const attachmentId = feedback?.attachment_id
   const attachmentName = feedback?.attachment_name
   const failedChecks = [...(feedback?.reason ?? '').matchAll(failedCheckHeading)].map((match) => match[1].trim())
 
-  function viewFeedback(id: number) {
-    setSelectedId(id)
+  useEffect(() => {
+    if (!feedbackSelection || feedbackId !== feedbackSelection.id) return
     setDownloadError('')
     if (feedbackDetails.current) feedbackDetails.current.open = true
-    if (id === selectedId) returnHeading.current?.focus()
-  }
+    if (fullReport.current) fullReport.current.open = true
+    returnHeading.current?.focus()
+  }, [feedbackSelection, feedbackId])
 
   if (!events && !error && !latest && !reviewsError) return null
   return <section className="task-history" aria-label="Task history">
     {error && <p role="alert" className="project-error">{error}</p>}
     {reviewsError && <p role="alert" className="project-error">{reviewsError}</p>}
+    {feedbackSelection && events && !feedback && !error && <Feedback>Testing feedback for this return is unavailable.</Feedback>}
     {latest && <details ref={feedbackDetails} className="task-history-disclosure">
       <summary>
         <span>
@@ -167,14 +174,14 @@ export default function TaskStatusHistory({ taskPath, status }: { taskPath: stri
       </summary>
       <div className="task-history-feedback-body">
         {latestFeedbackId != null && feedback?.id !== latestFeedbackId &&
-          <button type="button" className="task-history-link" onClick={() => viewFeedback(latestFeedbackId)}>View latest feedback</button>}
+          <button type="button" className="task-history-link" onClick={() => onViewFeedback(latestFeedbackId)}>View latest feedback</button>}
         {earlierEntries.length > 0 && <ol className="task-history-reviews" aria-label="Earlier tests and returns">
           {earlierEntries.map((entry) => {
             const eventId = entry.feedback?.id
             return <li key={entry.key}>
               <ReviewSummary entry={entry} />
               {eventId != null && <button type="button" className="task-history-link"
-                onClick={() => viewFeedback(eventId)}>View feedback</button>}
+                onClick={() => onViewFeedback(eventId)}>View feedback</button>}
             </li>
           })}
         </ol>}
@@ -185,7 +192,7 @@ export default function TaskStatusHistory({ taskPath, status }: { taskPath: stri
           {failedChecks.length > 0 && <ul className="task-history-failed-checks" aria-label="Failed checklist items">
             {failedChecks.map((check, index) => <li key={index}><strong>Failed check:</strong> {check}</li>)}
           </ul>}
-          {feedback.reason && <details className="task-history-full-report">
+          {feedback.reason && <details ref={fullReport} className="task-history-full-report">
             <summary>Full report</summary>
             <p>{feedback.reason}</p>
           </details>}
@@ -213,7 +220,7 @@ export default function TaskStatusHistory({ taskPath, status }: { taskPath: stri
           <div className="task-history-event-detail">
             <HistoryMeta author={event.author} date={event.created_at} />
             {event.new_status === 'Needs Fixes' && (event.reason || event.attachment_name) &&
-              <button type="button" className="task-history-link" onClick={() => viewFeedback(event.id)}>View feedback</button>}
+              <button type="button" className="task-history-link" onClick={() => onViewFeedback(event.id)}>View feedback</button>}
           </div>
         </li>)}
       </ol>}

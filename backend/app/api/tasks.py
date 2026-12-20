@@ -216,11 +216,14 @@ def list_task_comments(
     db: Session = Depends(get_db),
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
+    newest_first: bool = False,
 ):
     task = get_authorized_task(project_id, task_id, current_user, db)
-    rows = db.execute(task_comment_query(task).order_by(
-        TaskComment.created_at.asc(), TaskComment.id.asc(),
-    ).limit(limit).offset(offset))
+    order = (
+        (TaskComment.created_at.desc(), TaskComment.id.desc())
+        if newest_first else (TaskComment.created_at.asc(), TaskComment.id.asc())
+    )
+    rows = db.execute(task_comment_query(task).order_by(*order).limit(limit).offset(offset))
     return [task_comment_response(*row) for row in rows]
 
 

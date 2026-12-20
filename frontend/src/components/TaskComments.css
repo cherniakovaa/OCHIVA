@@ -1,0 +1,41 @@
+.task-comments {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  min-width: 0;
+  margin-block: 14px;
+  padding-block: 12px;
+  border-top: 1px solid var(--line);
+}
+.task-comments h3 { margin: 0; font-size: 14px; }
+.task-comments-state { margin: 0; color: var(--muted); font-size: 12px; }
+.task-comments-list {
+  display: grid;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.task-comments-entry {
+  display: grid;
+  grid-template-columns: 31px minmax(0, 1fr);
+  gap: 10px;
+  padding-block: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.task-comments-return-icon {
+  display: grid;
+  place-items: center;
+  width: 31px;
+  height: 31px;
+  border-radius: 50%;
+  color: var(--accent);
+  background: var(--surface-raised);
+}
+.task-comments-entry-content { display: grid; justify-items: start; gap: 3px; overflow-wrap: anywhere; }
+.task-comments-entry-content header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.task-comments-entry-content time { color: var(--muted); font-size: 12px; }
+.task-comments-entry-content p { margin: 0; white-space: pre-wrap; }
+.task-comments-form { display: grid; gap: 6px; justify-self: stretch; }
+.task-comments-form textarea { width: 100%; }
+.task-comments-form > .button { justify-self: start; }
