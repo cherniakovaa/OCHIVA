@@ -413,6 +413,9 @@ def validate_invitation(token: str, db: Session = Depends(get_db)):
         "workspace_id": workspace.id,
         "workspace_name": workspace.name,
         "email": invitation.email,
+        "account_exists": db.scalar(select(User.id).where(
+            func.lower(User.email) == invitation.email.lower()
+        )) is not None,
         "role": invitation.role,
         "qualification": invitation.qualification,
         "expires_at": invitation.expires_at,

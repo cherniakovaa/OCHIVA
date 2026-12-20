@@ -3,11 +3,12 @@ import { Feedback, useNotify } from '../components/feedback/Notifications'
 import { showApiFieldFeedback } from '../components/feedback/formValidation'
 import ValidatedForm from '../components/feedback/ValidatedForm'
 import { type FormEvent, useEffect, useMemo, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router'
+import { useLocation } from 'react-router'
 import WorkspacePositionFields, { hasWorkspaceQualification } from '../components/WorkspacePositionFields'
 import UserAvatar from '../components/UserAvatar'
 import WorkspacePageHeading from '../components/WorkspacePageHeading'
 import { getMemberDisplayName as getDisplayName, getMemberInitials } from '../components/memberProfile'
+import { useAuthSession } from '../features/auth/AuthSession'
 import {
   ApiError,
   createWorkspaceInvitation,
@@ -51,9 +52,9 @@ function isRecentlyActive(value: string | null) {
 }
 
 export default function UsersPage({ workspaceName, workspaceId, currentUserId, onCurrentUserRoleChanged }: Props) {
-  const navigate = useNavigate()
+  const { session, signOut } = useAuthSession()
+  const token = session.status === 'authenticated' ? session.token : null
   const location = useLocation()
-  const [authenticated] = useState(() => Boolean(localStorage.getItem('access_token')))
   const [members, setMembers] = useState<ApiWorkspaceMember[]>([])
   const [invitations, setInvitations] = useState<ApiInvitation[]>([])
   const [stats, setStats] = useState<ApiWorkspaceStats | null>(null)
@@ -87,8 +88,7 @@ export default function UsersPage({ workspaceName, workspaceId, currentUserId, o
   }, [workspaceName, workspaceId, location.search])
 
   useEffect(() => {
-    const token = localStorage.getItem('access_token')
-    if (!token) { navigate('/login', { replace: true }); return }
+    if (!token) return
     if (workspaceId === null) {
       setMembers([])
       setInvitations([])
@@ -134,14 +134,13 @@ export default function UsersPage({ workspaceName, workspaceId, currentUserId, o
     }).catch((requestError: unknown) => {
       if (controller.signal.aborted) return
       if (requestError instanceof ApiError && requestError.status === 401) {
-        localStorage.removeItem('access_token')
-        navigate('/login', { replace: true })
+        signOut()
         return
       }
       setError(requestError instanceof Error ? requestError.message : 'Could not load Workspace users.')
     }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
-  }, [currentUserId, navigate, retryKey, workspaceId, workspaceName])
+  }, [currentUserId, retryKey, signOut, token, workspaceId, workspaceName])
 
   const positions = [...new Set(members.map(workspacePositionLabel))].sort()
   const activePosition = positions.includes(roleFilter) ? roleFilter : ''
@@ -155,14 +154,13 @@ export default function UsersPage({ workspaceName, workspaceId, currentUserId, o
       })
   }, [members, query, activePosition, sortOrder])
 
-  if (!authenticated) return null
+  if (!token) return null
 
   function refresh() { setRetryKey((key) => key + 1) }
 
   function handleUnauthorized(requestError: unknown) {
     if (!(requestError instanceof ApiError) || requestError.status !== 401) return false
-    localStorage.removeItem('access_token')
-    navigate('/login', { replace: true })
+    if (localStorage.getItem('access_token') === token) signOut()
     return true
   }
 

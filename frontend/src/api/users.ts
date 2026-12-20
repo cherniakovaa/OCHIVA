@@ -170,15 +170,15 @@ export function saveMyOnboarding(payload: OnboardingUpdate, token: string) {
   })
 }
 
-export function registerAccount(payload: { first_name: string; last_name: string; username: string; email: string; password: string }) {
+export function registerAccount(payload: { first_name: string; last_name: string; username: string; email: string; password: string }, signal?: AbortSignal) {
   return request<{ email: string; verification_required: boolean; email_sent: boolean; resend_after_seconds: number }>('/api/auth/register', undefined, {
-    method: 'POST', body: JSON.stringify(payload),
+    method: 'POST', body: JSON.stringify(payload), signal,
   })
 }
 
-export function verifyAccountEmail(email: string, code: string) {
+export function verifyAccountEmail(email: string, code: string, signal?: AbortSignal) {
   return request<{ message: string; access_token: string; token_type: string }>('/api/auth/verify-email-code', undefined, {
-    method: 'POST', body: JSON.stringify({ email, code }),
+    method: 'POST', body: JSON.stringify({ email, code }), signal,
   })
 }
 
@@ -335,16 +335,19 @@ export function revokeWorkspaceInvitation(workspaceId: number, invitationId: num
   return request<ApiInvitation>(`/api/workspaces/${workspaceId}/invitations/${invitationId}/revoke`, token, { method: 'POST' })
 }
 
-export function validateInvitation(invitationToken: string) {
-  return request<Pick<ApiInvitation, 'workspace_id' | 'email' | 'role' | 'qualification' | 'expires_at' | 'status'> & { workspace_name: string }>(`/api/invitations/${encodeURIComponent(invitationToken)}`)
+export function validateInvitation(invitationToken: string, signal?: AbortSignal) {
+  return request<Pick<ApiInvitation, 'workspace_id' | 'email' | 'role' | 'qualification' | 'expires_at' | 'status'> & {
+    workspace_name: string
+    account_exists: boolean
+  }>(`/api/invitations/${encodeURIComponent(invitationToken)}`, undefined, { cache: 'no-store', signal })
 }
 
-export function acceptInvitation(invitationToken: string, token: string) {
-  return request<{ message: string }>(`/api/invitations/${encodeURIComponent(invitationToken)}/accept`, token, { method: 'POST' })
+export function acceptInvitation(invitationToken: string, token: string, signal?: AbortSignal) {
+  return request<{ message: string }>(`/api/invitations/${encodeURIComponent(invitationToken)}/accept`, token, { method: 'POST', signal })
 }
 
-export function registerWithInvitation(payload: { username: string; first_name: string; last_name: string; email: string; password: string; token: string }) {
+export function registerWithInvitation(payload: { username: string; first_name: string; last_name: string; email: string; password: string; token: string }, signal?: AbortSignal) {
   return request<{ email: string; verification_required: boolean; email_sent: boolean; resend_after_seconds: number }>('/api/auth/register-with-invitation', undefined, {
-    method: 'POST', body: JSON.stringify(payload),
+    method: 'POST', body: JSON.stringify(payload), signal,
   })
 }

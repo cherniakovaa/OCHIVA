@@ -2,11 +2,12 @@ import { Feedback } from '../components/feedback/Notifications'
 import { showApiFieldFeedback } from '../components/feedback/formValidation'
 import ValidatedForm from '../components/feedback/ValidatedForm'
 import { type ChangeEvent, type FormEvent, useEffect, useState } from 'react'
-import { Link, Navigate, useLocation, useNavigate } from 'react-router'
-import { deleteCurrentAvatar, getMyOnboarding, saveMyOnboarding, uploadCurrentAvatar } from '../api/users'
+import { Link, useLocation, useNavigate } from 'react-router'
+import { deleteCurrentAvatar, getMyOnboarding, saveMyOnboarding, uploadCurrentAvatar, type ApiOnboarding } from '../api/users'
 import ochivaLogo from '../assets/ochiva-logo.png'
 import UserAvatar from '../components/UserAvatar'
 import { ABOUT_ME_MAX_LENGTH } from '../features/profile/aboutMe'
+import { useAuthSession } from '../features/auth/AuthSession'
 
 type StepId =
   | 'identity'
@@ -132,10 +133,23 @@ const initialAnswers: Answers = {
   workspaceDescription: '',
 }
 
+function onboardingProfile(data: ApiOnboarding) {
+  return {
+    first_name: data.first_name,
+    last_name: data.last_name,
+    about_me: data.about_me,
+    onboarding_purposes: data.purposes,
+    avatar_url: data.avatar_url,
+    onboarding_required: data.onboarding_required,
+    onboarding_completed: data.onboarding_completed,
+  }
+}
+
 export default function OnboardingPage() {
   const location = useLocation()
   const navigate = useNavigate()
-  const token = localStorage.getItem('access_token')
+  const { session, updateUser } = useAuthSession()
+  const token = session.status === 'authenticated' ? session.token : null
   const invitationWorkspaceId = (location.state as { workspaceId?: number } | null)?.workspaceId
   const [answers, setAnswers] = useState<Answers>(initialAnswers)
   const [stepIndex, setStepIndex] = useState(0)
@@ -164,6 +178,7 @@ export default function OnboardingPage() {
     getMyOnboarding(token, controller.signal).then((data) => {
       if (controller.signal.aborted) return
       if (!data.onboarding_required || data.onboarding_completed) {
+        updateUser(token, onboardingProfile(data))
         navigate('/dashboard', {
           replace: true,
           state: invitationWorkspaceId ? { workspaceId: invitationWorkspaceId } : undefined,
@@ -192,7 +207,7 @@ export default function OnboardingPage() {
     })
 
     return () => controller.abort()
-  }, [invitationWorkspaceId, navigate, token])
+  }, [invitationWorkspaceId, navigate, token, updateUser])
 
   useEffect(() => {
     if (!answers.photo) {
@@ -277,6 +292,8 @@ export default function OnboardingPage() {
 
       if (isLastStep) {
         if (!saved.onboarding_completed) throw new Error('Your details were saved, but onboarding could not be completed. Please try again.')
+        if (localStorage.getItem('access_token') !== token) return
+        updateUser(token, onboardingProfile(saved))
         navigate('/dashboard', {
           replace: true,
           state: {
@@ -296,7 +313,7 @@ export default function OnboardingPage() {
     }
   }
 
-  if (!token) return <Navigate to="/login" replace />
+  if (!token) return null
 
   return (
     <main className="auth-page onboarding-page">

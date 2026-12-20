@@ -1,74 +1,29 @@
-import ValidatedForm from '../components/feedback/ValidatedForm'
-import { Feedback } from '../components/feedback/Notifications'
-import { showApiFieldFeedback } from '../components/feedback/formValidation'
-import { type FormEvent, useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { useEffect, useState, type ReactNode } from 'react'
+import { Link, Outlet, useLocation, useMatch, useOutletContext } from 'react-router'
 import ochivaLogo from '../assets/ochiva-logo.png'
-import { acceptInvitation, ApiError, getCurrentUser, registerWithInvitation, validateInvitation, workspacePositionLabel } from '../api/users'
+import { acceptInvitation, validateInvitation, workspacePositionLabel } from '../api/users'
+import { Feedback } from '../components/feedback/Notifications'
+import AuthRedirect from '../features/auth/AuthRedirect'
+import { needsOnboarding, useAuthSession } from '../features/auth/AuthSession'
 
-type InvitationInfo = Awaited<ReturnType<typeof validateInvitation>>
+type Invitation = Awaited<ReturnType<typeof validateInvitation>> & { token: string }
 
-export default function InvitationPage() {
-  const { token = '' } = useParams()
-  const navigate = useNavigate()
-  const [invitation, setInvitation] = useState<InvitationInfo | null>(null)
-  const [username, setUsername] = useState('')
-  const [firstName, setFirstName] = useState('')
-  const [lastName, setLastName] = useState('')
-  const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
-  const [loading, setLoading] = useState(true)
-  const [busy, setBusy] = useState(false)
-  const [sessionActive, setSessionActive] = useState(false)
-  const [requiresAccountSwitch, setRequiresAccountSwitch] = useState(false)
-  const [continueToOnboarding, setContinueToOnboarding] = useState(false)
+export function useInvitation() {
+  return useOutletContext<Invitation | null>()
+}
 
-  useEffect(() => {
-    let cancelled = false
-    validateInvitation(token).then(async (result) => {
-      if (cancelled) return
-      setInvitation(result)
-      const accessToken = localStorage.getItem('access_token')
-      if (accessToken) {
-        setSessionActive(true)
-        try {
-          await acceptInvitation(token, accessToken)
-          const user = await getCurrentUser(accessToken)
-          if (!cancelled) {
-            setContinueToOnboarding(user.onboarding_required && !user.onboarding_completed)
-            setMessage('Invitation accepted. You are now a member of this Workspace.')
-          }
-        } catch (requestError) {
-          if (!cancelled) {
-            setError(requestError instanceof Error ? requestError.message : 'Could not accept this invitation.')
-            setRequiresAccountSwitch(requestError instanceof ApiError && requestError.status === 403 && requestError.message.toLowerCase().includes('invited'))
-          }
-        }
-      }
-    }).catch((requestError: unknown) => {
-      if (!cancelled) setError(requestError instanceof Error ? requestError.message : 'This invitation is invalid or expired.')
-    }).finally(() => { if (!cancelled) setLoading(false) })
-    return () => { cancelled = true }
-  }, [token])
+export function invitationAuthUrl(path: '/login' | '/register', token?: string) {
+  return token ? `${path}?invitationToken=${encodeURIComponent(token)}` : path
+}
 
-  async function register(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const form = event.currentTarget
-    if (!invitation) return
-    setBusy(true); setError('')
-    try {
-      const result = await registerWithInvitation({ username, first_name: firstName, last_name: lastName, email: invitation.email, password, token })
-      const resendUntil = Date.now() + result.resend_after_seconds * 1000
-      navigate(`/verify-email?email=${encodeURIComponent(result.email)}&invitationToken=${encodeURIComponent(token)}&workspaceId=${invitation.workspace_id}&resendUntil=${resendUntil}${result.email_sent ? '' : '&deliveryFailed=1'}`, { replace: true })
-    } catch (requestError) {
-      if (showApiFieldFeedback(form, requestError)) return
-      setError(requestError instanceof ApiError ? requestError.message : 'Could not complete registration.')
-    } finally { setBusy(false) }
-  }
+export function verificationUrl(email: string, resendUntil: number, token?: string, deliveryFailed = false) {
+  const query = new URLSearchParams({ email, resendUntil: String(resendUntil) })
+  if (token) query.set('invitationToken', token)
+  if (deliveryFailed) query.set('deliveryFailed', '1')
+  return `/verify-email?${query}`
+}
 
-  const signInUrl = `/login?invitationToken=${encodeURIComponent(token)}`
-
+function InvitationCard({ children }: { children: ReactNode }) {
   return (
     <main className="auth-page">
       <div className="auth-page-top">
@@ -79,57 +34,91 @@ export default function InvitationPage() {
       <section className="auth-card" aria-labelledby="invite-title">
         <span className="eyebrow">WORKSPACE INVITATION</span>
         <h1 id="invite-title">Join OCHIVA</h1>
-        {loading && <p className="auth-intro">Checking invitation…</p>}
-        {error && <Feedback>{error}</Feedback>}
-        {requiresAccountSwitch && <button className="button button-outline auth-submit" type="button" onClick={() => { localStorage.removeItem('access_token'); navigate(signInUrl, { replace: true }) }}>Switch account</button>}
-        {!loading && invitation && (
-          <>
-            <p className="auth-intro">
-              You have been invited to <strong>{invitation.workspace_name}</strong> as {workspacePositionLabel(invitation)}.
-            </p>
-            {message ? (
-              <>
-                <Feedback variant="success">{message}</Feedback>
-                <button
-                  className="button button-primary auth-submit"
-                  type="button"
-                  onClick={() => navigate(continueToOnboarding ? '/onboarding' : '/dashboard', { replace: true, state: { workspaceId: invitation.workspace_id } })}
-                >
-                  Go to OCHIVA
-                </button>
-              </>
-            ) : sessionActive ? null : (
-              <ValidatedForm className="auth-form" onSubmit={(event) => void register(event)}>
-                <div className="auth-field">
-                  <label htmlFor="invite-email">Email</label>
-                  <input id="invite-email" name="email" type="email" value={invitation.email} readOnly />
-                </div>
-                <div className="auth-field">
-                  <label htmlFor="invite-first-name">First name</label>
-                  <input id="invite-first-name" name="first_name" value={firstName} onChange={(event) => setFirstName(event.currentTarget.value)} maxLength={80} required autoComplete="given-name" />
-                </div>
-                <div className="auth-field">
-                  <label htmlFor="invite-last-name">Last name</label>
-                  <input id="invite-last-name" name="last_name" value={lastName} onChange={(event) => setLastName(event.currentTarget.value)} maxLength={80} required autoComplete="family-name" />
-                </div>
-                <div className="auth-field">
-                  <label htmlFor="invite-username">Username</label>
-                  <input id="invite-username" name="username" value={username} onChange={(event) => setUsername(event.currentTarget.value)} minLength={3} maxLength={30} pattern="[A-Za-z0-9_\-]+" data-pattern-message="Use letters, numbers, underscores, or hyphens." required autoComplete="username" />
-                </div>
-                <div className="auth-field">
-                  <label htmlFor="invite-password">Password</label>
-                  <input id="invite-password" name="password" type="password" value={password} onChange={(event) => setPassword(event.currentTarget.value)} minLength={8} required autoComplete="new-password" />
-                  <small>Use at least 8 characters with uppercase, lowercase, number, and special character.</small>
-                </div>
-                <button className="button button-primary auth-submit" type="submit" disabled={busy}>
-                  {busy ? 'Creating account…' : 'Create account and join'}
-                </button>
-                <p className="auth-switch">Already have an account? <Link to={signInUrl}>Sign in to accept</Link></p>
-              </ValidatedForm>
-            )}
-          </>
-        )}
+        {children}
       </section>
     </main>
   )
+}
+
+export default function InvitationPage() {
+  const { search } = useLocation()
+  const entry = useMatch('/invite/:token')
+  const token = entry?.params.token ?? new URLSearchParams(search).get('invitationToken')
+
+  return token
+    ? <InvitationFlow key={token} token={token} entry={Boolean(entry)} />
+    : <Outlet context={null} />
+}
+
+function InvitationFlow({ token, entry }: { token: string; entry: boolean }) {
+  const { session, signOut } = useAuthSession()
+  const [invitation, setInvitation] = useState<Invitation | null>(null)
+  const [validationError, setValidationError] = useState('')
+  const [acceptRequested, setAcceptRequested] = useState(false)
+  const [acceptance, setAcceptance] = useState<{ token: string; error?: string }>()
+  const matchesInvitation = session.status === 'authenticated' && invitation
+    && session.user.email.toLowerCase() === invitation.email.toLowerCase()
+  const accessToken = matchesInvitation ? session.token : null
+  const shouldAccept = entry || acceptRequested
+
+  useEffect(() => {
+    const controller = new AbortController()
+    validateInvitation(token, controller.signal).then((result) => {
+      if (!controller.signal.aborted) setInvitation({ ...result, token })
+    }).catch((reason: unknown) => {
+      if (!controller.signal.aborted) {
+        setValidationError(reason instanceof Error ? reason.message : 'This invitation is invalid or expired.')
+      }
+    })
+    return () => controller.abort()
+  }, [token])
+
+  useEffect(() => {
+    if (!accessToken || !shouldAccept) return
+
+    const controller = new AbortController()
+    acceptInvitation(token, accessToken, controller.signal).then(() => {
+      if (!controller.signal.aborted) setAcceptance({ token: accessToken })
+    }).catch((reason: unknown) => {
+      if (!controller.signal.aborted) setAcceptance({
+        token: accessToken,
+        error: reason instanceof Error ? reason.message : 'Could not accept this invitation.',
+      })
+    })
+    return () => controller.abort()
+  }, [accessToken, shouldAccept, token])
+
+  if (validationError) return <InvitationCard><Feedback>{validationError}</Feedback></InvitationCard>
+  if (!invitation || session.status === 'checking') {
+    return <InvitationCard><p className="auth-intro" role="status">Checking invitation…</p></InvitationCard>
+  }
+
+  if (session.status === 'anonymous') {
+    if (entry) {
+      const path = invitation.account_exists ? '/login' : '/register'
+      return <AuthRedirect to={invitationAuthUrl(path, token)} />
+    }
+    return <Outlet context={invitation} />
+  }
+
+  const result = acceptance?.token === accessToken ? acceptance : undefined
+  return <InvitationCard>
+    <p className="auth-intro">
+      You have been invited to <strong>{invitation.workspace_name}</strong> as {workspacePositionLabel(invitation)}.
+    </p>
+    {session.status === 'error' || !matchesInvitation ? <>
+      <Feedback>{session.status === 'error' ? session.message : `Switch to ${invitation.email} to accept this invitation.`}</Feedback>
+      <button className="button button-outline auth-submit" type="button" onClick={signOut}>Switch account</button>
+    </> : !shouldAccept ? (
+      <button className="button button-primary auth-submit" type="button" onClick={() => setAcceptRequested(true)}>Accept invitation</button>
+    ) : !result ? (
+      <p className="auth-intro" role="status">Accepting invitation…</p>
+    ) : result.error ? (
+      <Feedback>{result.error}</Feedback>
+    ) : <>
+      <Feedback variant="success">Invitation accepted. You are now a member of this Workspace.</Feedback>
+      <Link className="button button-primary auth-submit" to={needsOnboarding(session.user) ? '/onboarding' : '/dashboard'}
+        replace state={{ workspaceId: invitation.workspace_id }}>Go to OCHIVA</Link>
+    </>}
+  </InvitationCard>
 }
