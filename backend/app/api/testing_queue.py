@@ -46,7 +46,6 @@ def list_testing_queue(
     db: Session = Depends(get_db),
     workspace_id: Annotated[int | None, Query(gt=0)] = None,
     project_id: Annotated[int | None, Query(gt=0)] = None,
-    status: Literal["New", "In Progress", "In Testing", "Needs Fixes", "Done"] | None = None,
     priority: Literal["Low", "Medium", "High"] | None = None,
     search: Annotated[str | None, Query(max_length=120)] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
@@ -66,6 +65,7 @@ def list_testing_queue(
         & (TestingSession.status == "In Progress")
     )).outerjoin(progress, progress.c.session_id == TestingSession.id).where(
         Task.tester_id == current_user.id,
+        Task.status == "In Testing",
         select(ProjectMember.id).where(
             ProjectMember.project_id == Task.project_id,
             ProjectMember.user_id == current_user.id,
@@ -80,23 +80,16 @@ def list_testing_queue(
         query = query.where(Project.workspace_id == workspace_id)
     if project_id is not None:
         query = query.where(Task.project_id == project_id)
-    if status is not None:
-        query = query.where(Task.status == status)
     if priority is not None:
         query = query.where(Task.priority == priority)
     if search and search.strip():
         query = query.where(Task.title.icontains(search.strip(), autoescape=True))
 
     total = db.scalar(select(func.count()).select_from(query.subquery()))
-    status_order = case(
-        {"In Testing": 0, "Needs Fixes": 1, "In Progress": 2, "New": 3, "Done": 4},
-        value=Task.status,
-        else_=5,
-    )
     priority_order = case({"High": 0, "Medium": 1, "Low": 2}, value=Task.priority, else_=3)
     rows = db.execute(
         query.order_by(
-            status_order, priority_order, Task.due_date.asc().nulls_last(), Task.updated_at.desc(), Task.id.desc(),
+            priority_order, Task.due_date.asc().nulls_last(), Task.updated_at.desc(), Task.id.desc(),
         ).limit(limit).offset(offset)
     ).mappings()
     return TestingQueueResponse(

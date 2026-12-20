@@ -167,7 +167,7 @@ function QueueTaskPreview({ task, workspaceId, userId, onClose, onUpdated, onSes
 function TestingQueue({ workspaceId, userId, projects, onSessionOpened }: Pick<Props, 'workspaceId' | 'userId' | 'projects'> & {
   onSessionOpened: (id: number) => void
 }) {
-  const [filters, setFilters] = useState({ project_id: '', status: '', priority: '', search: '' })
+  const [filters, setFilters] = useState({ project_id: '', priority: '', search: '' })
   const [offset, setOffset] = useState(0)
   const [selectedTask, setSelectedTask] = useState<QueueTask | null>(null)
   const params = new URLSearchParams({ workspace_id: String(workspaceId), offset: String(offset) })
@@ -177,6 +177,11 @@ function TestingQueue({ workspaceId, userId, projects, onSessionOpened }: Pick<P
   function filter(name: keyof typeof filters, value: string) {
     setOffset(0)
     setFilters((current) => ({ ...current, [name]: value }))
+  }
+
+  function refreshAfterTaskUpdate() {
+    if (offset > 0 && data?.tasks.length === 1) setOffset(offset - PAGE_SIZE)
+    else reload()
   }
 
   return <section className="panel testing-hub-panel testing-queue" aria-labelledby="testing-queue-title">
@@ -190,10 +195,6 @@ function TestingQueue({ workspaceId, userId, projects, onSessionOpened }: Pick<P
         <option value="">All projects</option>
         {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
       </select></label>
-      <label>Status <select value={filters.status} onChange={(event) => filter('status', event.target.value)}>
-        <option value="">All statuses</option>
-        {taskStatuses.map((status) => <option key={status}>{status}</option>)}
-      </select></label>
       <label>Priority <select value={filters.priority} onChange={(event) => filter('priority', event.target.value)}>
         <option value="">All priorities</option>
         {taskPriorities.map((priority) => <option key={priority}>{priority}</option>)}
@@ -202,7 +203,8 @@ function TestingQueue({ workspaceId, userId, projects, onSessionOpened }: Pick<P
     {loading && <p role="status">Loading assignments…</p>}
     {error && <p role="alert">{error} <button className="button button-outline" onClick={reload}>Retry</button></p>}
     {data && <>
-      {data.tasks.length === 0 && <p>No assignments match these filters.</p>}
+      {data.tasks.length === 0 && <p>{Object.values(filters).some(Boolean)
+        ? 'No assignments match these filters.' : 'No assigned tasks are currently in testing.'}</p>}
       {data.tasks.length > 0 && <>
         <div className="testing-queue-columns" aria-hidden="true">
           <span>Task</span><span>Status</span><span>Priority</span><span>Deadline</span><span />
@@ -224,7 +226,7 @@ function TestingQueue({ workspaceId, userId, projects, onSessionOpened }: Pick<P
       <Pagination offset={offset} total={data.total} onChange={setOffset} />
     </>}
     {selectedTask && <QueueTaskPreview task={selectedTask} workspaceId={workspaceId} userId={userId}
-      onClose={() => setSelectedTask(null)} onUpdated={reload} onSessionOpened={onSessionOpened} />}
+      onClose={() => setSelectedTask(null)} onUpdated={refreshAfterTaskUpdate} onSessionOpened={onSessionOpened} />}
   </section>
 }
 
