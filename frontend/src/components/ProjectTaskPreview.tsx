@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import TaskAttachments from './TaskAttachments'
 import TaskComments from './TaskComments'
+import useTaskCommentActivity from './useTaskCommentActivity'
 import './TaskAttachments.css'
 import UserAvatar from './UserAvatar'
 import { getMemberInitials } from './memberProfile'
@@ -26,6 +27,7 @@ export default function ProjectTaskPreview({
   const [attachmentVersion, setAttachmentVersion] = useState(0)
   const [feedbackSelection, setFeedbackSelection] = useState<{ taskPath: string; id: number }>()
   const taskPath = `/projects/${projectId}/tasks/${task.id}`
+  const activityRevision = useTaskCommentActivity(taskPath)
   const currentTesterId = task.tester_id
   const previewTester = currentTesterId == null ? undefined : assignees.get(currentTesterId)
   const previewTesterName = previewTester?.name ?? 'Project member'
@@ -90,8 +92,8 @@ export default function ProjectTaskPreview({
         currentUserId={currentUserId}
         canManageProject={canManageProject}
       />
-        <TaskComments key={taskPath} taskPath={taskPath} status={task.status} onViewFeedback={viewFeedback} />
-        <TaskStatusHistory key={task.id} taskPath={taskPath} status={task.status}
+        <TaskComments key={taskPath} taskPath={taskPath} status={task.status} activityRevision={activityRevision} onViewFeedback={viewFeedback} />
+        <TaskStatusHistory key={task.id} taskPath={taskPath} status={task.status} activityRevision={activityRevision}
           feedbackSelection={feedbackSelection?.taskPath === taskPath ? feedbackSelection : undefined}
           onViewFeedback={viewFeedback} />
         {testing && <TaskTestingControls key={task.id} {...testing} taskId={task.id} taskPath={taskPath}
